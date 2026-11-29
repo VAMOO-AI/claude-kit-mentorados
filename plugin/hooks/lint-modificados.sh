@@ -163,10 +163,13 @@ done <<< "$PARES"
 [ "$PENDENTES" -eq 0 ] && exit 0
 
 # JSON montado em bash, sem node: escapa barra, aspas e quebra de linha, e tira o controle
-# que sobrar (cor ANSI de um eslint com FORCE_COLOR quebraria o JSON inteiro).
+# que sobrar (cor ANSI de um eslint com FORCE_COLOR quebraria o JSON inteiro). A sequência
+# de cor (ESC [ … m) sai inteira antes do tr: tirando só o ESC, sobrava "[31merror[39m" no
+# motivo (até a 0.109). LC_ALL=C: o sed do macOS para em byte que não é UTF-8 válido.
+ESC=$(printf '\033')
 json_str() {
   local t
-  t=$(printf '%s' "$1" | tr -d '\000-\010\013\014\016-\037')
+  t=$(printf '%s' "$1" | LC_ALL=C sed "s/${ESC}\[[0-9;?]*[ -\/]*[@-~]//g" | tr -d '\000-\010\013\014\016-\037')
   t="${t//\\/\\\\}"; t="${t//\"/\\\"}"
   t="${t//$'\n'/\\n}"; t="${t//$'\r'/\\r}"; t="${t//$'\t'/\\t}"
   printf '%s' "$t"
