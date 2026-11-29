@@ -10,6 +10,12 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.111.0] — 2026-11-29
+
+### Mudado
+
+- baseline: referências cobrem vencimento e trava do domínio, DNSSEC e o header `X-XSS-Protection` obsoleto.
+
 ## [0.110.0] — 2026-11-29
 
 ### Corrigido
