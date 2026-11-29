@@ -10,6 +10,12 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.110.0] — 2026-11-29
+
+### Corrigido
+
+- **`lint-modificados.sh`** (Stop): com `FORCE_COLOR` no ambiente, o motivo do bloqueio e o aviso saíam com pedaços de cor ANSI (`[31merror[39m`). A sequência agora sai inteira.
+
 ## [0.109.0] — 2026-11-28
 
 ### Corrigido
