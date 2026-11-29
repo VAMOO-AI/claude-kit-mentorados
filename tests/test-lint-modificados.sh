@@ -52,6 +52,8 @@ eslint_falso() { # eslint_falso <dir>: instala <dir>/node_modules/.bin/eslint
 fix=0; for a in "$@"; do [ "$a" = "--fix" ] && fix=1; done
 rc="${ESLINT_EXIT:-0}"
 [ "$rc" -ne 0 ] && echo "erro de lint inventado"
+# Com ESLINT_COR=1, sai como o eslint com FORCE_COLOR: sequências ANSI em volta do texto.
+[ "${ESLINT_COR:-0}" = 1 ] && { printf '  \033[2m1:1\033[22m  \033[31merror\033[39m  erro colorido  \033[2mregra-cor\033[22m\n\033[31m\033[1m✖ 1 problem (1 error, 0 warnings)\033[22m\033[39m\n\033[0m'; rc=1; }
 for a in "$@"; do
   [ -f "$a" ] && grep -q 'ERRO-DE-LINT' "$a" || continue
   if [ "$fix" = 1 ]; then grep -v 'ERRO-DE-LINT' "$a" > "$a.tmp"; mv "$a.tmp" "$a"
@@ -238,6 +240,14 @@ novo_log; ESLINT_EXIT=1 roda s5e "$A"
 [ "$(campo decision)" = block ] && case "$(campo reason)" in *"erro de lint inventado"*) true ;; *) false ;; esac \
   && ok "eslint que sai ≠ 0 sem apontar arquivo também volta ao modelo" || falha "eslint ≠ 0 sem decision:block (saida=$saida)"
 rm -f "$LISTAS/s5e"
+# 6f) eslint colorido (FORCE_COLOR no ambiente): a sequência ANSI sai inteira, não só o ESC.
+# Até a 0.109 o json_str tirava só o byte ESC e sobrava "[31merror[39m" no motivo.
+anota s5f "$A/minha.ts"
+novo_log; ESLINT_COR=1 roda s5f "$A"
+motivo=$(campo reason)
+case "$motivo" in *"1:1  error  erro colorido  regra-cor"*"✖ 1 problem (1 error, 0 warnings)"*) ok "eslint colorido: o motivo traz o texto limpo" ;; *) falha "eslint colorido: texto do erro não veio limpo (reason=$motivo)" ;; esac
+case "$motivo" in *"[31m"*|*"[39m"*|*"[2m"*|*"[22m"*|*"[0m"*|*"[1m"*) falha "sobrou pedaço de sequência ANSI no motivo (reason=$motivo)" ;; *) ok "…sem pedaço de sequência ANSI" ;; esac
+rm -f "$LISTAS/s5f"
 
 echo "== teto, sessão saneada =="
 # 7) teto por Stop: o que passou do teto fica para o próximo
