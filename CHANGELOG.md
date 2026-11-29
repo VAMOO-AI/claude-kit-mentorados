@@ -10,6 +10,12 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.109.0] — 2026-11-28
+
+### Corrigido
+
+- **`lint-modificados.sh`** (Stop): passa ao eslint o `--config`/`-c` do `scripts.lint` do `package.json`, resolvido a partir do diretório do eslint. Projeto sem config de lint (ESLint 9+ "couldn't find an eslint.config") não segura mais o turno.
+
 ## [0.108.0] — 2026-11-27
 
 ### Adicionado
