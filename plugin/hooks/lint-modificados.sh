@@ -32,6 +32,11 @@
 # ~/.claude/.cache/eslint/ (o do projeto sujaria o repo). Teto de 20 arquivos por Stop;
 # o resto fica para o próximo. Só erro segura o Stop: warning (eslint sai 0) passa calado.
 #
+# Config fora da raiz (`"lint": "eslint --config .config/eslint.config.js ."`): o hook lê o
+# `scripts.lint` do package.json do diretório do eslint e passa o mesmo `--config`, resolvido
+# a partir dali. Sem config nenhum, o ESLint 9+ sai 2 com "couldn't find an eslint.config";
+# isso não é erro de lint e o Stop passa calado (até a 0.108 segurava o turno com "reprovou").
+#
 # Lê o payload via node (sem jq). bash 3.2 (macOS): sem mapfile, sem array vazio sob `set -u`.
 set -uo pipefail
 
@@ -103,10 +108,40 @@ PARES=$(
 PENDENTES=0
 RELATORIO=""
 REPROVADOS=""
+# Config apontado pelo `scripts.lint` do package.json do diretório do eslint (`--config x`,
+# `--config=x`, `-c x`), em caminho absoluto. Só a parte depois do primeiro `eslint` conta, e
+# só sai se o arquivo existe: flag de outro comando (`concurrently -c`) não vira config.
+config_de() { # config_de <diretório>
+  [ -f "$1/package.json" ] || return 0
+  node -e '
+    const fs = require("fs"), path = require("path"), dir = process.argv[1];
+    let s = "";
+    try { s = (JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).scripts || {}).lint || ""; } catch { process.exit(0); }
+    if (typeof s !== "string") process.exit(0);
+    const i = s.search(/(^|[\s\/])eslint(\s|$)/);
+    if (i < 0) process.exit(0);
+    const m = s.slice(i).match(/\s(?:--config|-c)(?:=|\s+)("[^"]*"|\x27[^\x27]*\x27|[^\s;&|]+)/);
+    if (!m) process.exit(0);
+    const f = path.resolve(dir, m[1].replace(/^["\x27]|["\x27]$/g, ""));
+    if (fs.existsSync(f) && fs.statSync(f).isFile()) process.stdout.write(f);
+  ' "$1" 2>/dev/null
+}
+
 lint_projeto() { # lint_projeto <diretório> <arquivo>...
-  local dir=$1 saida f
+  local dir=$1 saida f cfg
   shift
-  saida=$(cd "$dir" && "$dir/node_modules/.bin/eslint" --cache --cache-location "$CACHE/" "$@" 2>&1) && return 0
+  cfg=$(config_de "$dir")
+  if [ -n "$cfg" ]; then
+    saida=$(cd "$dir" && "$dir/node_modules/.bin/eslint" --config "$cfg" --cache --cache-location "$CACHE/" "$@" 2>&1) && return 0
+  else
+    saida=$(cd "$dir" && "$dir/node_modules/.bin/eslint" --cache --cache-location "$CACHE/" "$@" 2>&1) && return 0
+  fi
+  # Projeto sem config de lint (ESLint 9+ "couldn't find an eslint.config.*"; 8 "couldn't find
+  # a configuration file"): falta de config não é erro de lint. Calado e fora da lista, senão
+  # voltaria a cada Stop.
+  case "$saida" in
+    *"couldn't find an eslint.config"*|*"couldn't find a configuration file"*) return 0 ;;
+  esac
   PENDENTES=$((PENDENTES + $#))
   RELATORIO="${RELATORIO}${saida}"$'\n'
   for f in "$@"; do REPROVADOS="${REPROVADOS}${f}"$'\n'; done

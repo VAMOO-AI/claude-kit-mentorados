@@ -254,6 +254,73 @@ novo_log; roda "../fora" "$A"
 check_nao "session_id com ../ não lê fora de lint-sessao" "minha.ts"
 [ -e "$FAKE/.claude/.cache/fora" ] && ok "arquivo fora de lint-sessao continua lá" || falha "hook consumiu arquivo fora de lint-sessao"
 
+echo "== config do eslint fora da raiz, e projeto sem config =="
+eslint_flat() { # eslint_flat <dir>: eslint falso que procura o config como o ESLint 9+/10
+  mkdir -p "$1/node_modules/.bin"
+  cat > "$1/node_modules/.bin/eslint" <<'FAKE'
+#!/usr/bin/env bash
+# Sem --config, procura eslint.config.* no cwd; sem achar, sai 2 com a frase real do ESLint 10.
+{ printf 'cwd=%s\n' "$(pwd -P)"; for a in "$@"; do printf '%s\n' "$a"; done; } >> "$ESLINT_LOG"
+cfg=""; prox=0
+for a in "$@"; do
+  if [ "$prox" = 1 ]; then cfg=$a; prox=0; continue; fi
+  case "$a" in --config|-c) prox=1 ;; --config=*) cfg=${a#--config=} ;; esac
+done
+if [ -n "$cfg" ]; then [ -f "$cfg" ] && exit 0; echo "Cannot read config file: $cfg" >&2; exit 2; fi
+for f in eslint.config.js eslint.config.mjs eslint.config.cjs eslint.config.ts; do [ -f "$f" ] && exit 0; done
+printf '\nOops! Something went wrong! :(\n\nESLint: 10.13.0\n\nESLint couldn'"'"'t find an eslint.config.* file.\n' >&2
+exit 2
+FAKE
+  chmod +x "$1/node_modules/.bin/eslint"
+}
+# 10) config em .config/, apontado pelo scripts.lint: o hook passa o --config resolvido
+C="$TMP/cfg"; repo "$C"; eslint_flat "$C"
+mkdir -p "$C/.config" "$C/src"
+echo "export default []" > "$C/.config/eslint.config.js"
+printf '{"scripts":{"lint":"eslint --config .config/eslint.config.js ."}}\n' > "$C/package.json"
+echo "export const c = 1" > "$C/src/c.tsx"
+anota s10 "$C/src/c.tsx"
+novo_log; roda s10 "$C/src"
+[ "$codigo" -eq 0 ] && [ -z "$saida" ] && ok "config em .config/ (scripts.lint --config): o Stop passa calado" \
+  || falha "config em .config/ segurou o Stop (codigo=$codigo saida=$saida)"
+grep -A1 -x -- '--config' "$ESLINT_LOG" | grep -qx -- "$C/.config/eslint.config.js" \
+  && ok "…com --config no caminho absoluto, resolvido a partir do diretório do eslint" \
+  || falha "o eslint não recebeu --config $C/.config/eslint.config.js (log: $(tr '\n' ' ' < "$ESLINT_LOG"))"
+[ -e "$LISTAS/s10" ] && falha "a lista de s10 deveria estar consumida" || ok "…e a lista é consumida"
+# 10b) as outras grafias do scripts.lint: -c, --config=, com aspas
+for script in "eslint -c .config/eslint.config.js ." "eslint --config=.config/eslint.config.js src" \
+              "eslint --config '.config/eslint.config.js' ."; do
+  node -e 'require("fs").writeFileSync(process.argv[1], JSON.stringify({scripts:{lint:process.argv[2]}}))' \
+    "$C/package.json" "$script"
+  anota s10b "$C/src/c.tsx"
+  novo_log; roda s10b "$C"
+  [ "$codigo" -eq 0 ] && [ -z "$saida" ] && grep -qx -- "$C/.config/eslint.config.js" "$ESLINT_LOG" \
+    && ok "scripts.lint \"$script\": config passado e Stop calado" \
+    || falha "scripts.lint \"$script\" (codigo=$codigo saida=$saida)"
+done
+# 10c) --config apontando para arquivo que não existe: não inventa flag
+printf '{"scripts":{"lint":"eslint --config nao-existe.js ."}}\n' > "$C/package.json"
+anota s10c "$C/src/c.tsx"
+novo_log; roda s10c "$C"
+check_nao "config do scripts.lint que não existe não é passado" "nao-existe.js"
+rm -f "$LISTAS/s10c"
+# 11) projeto sem nenhum config: falta de config não é erro de lint, o Stop não é segurado
+N="$TMP/semcfg"; repo "$N"; eslint_flat "$N"
+printf '{"scripts":{"build":"tsc"}}\n' > "$N/package.json"
+echo "export const n = 1" > "$N/n.ts"
+anota s11 "$N/n.ts"
+novo_log; roda s11 "$N"
+check "projeto sem config: o eslint chega a rodar" "$N/n.ts"
+[ "$codigo" -eq 0 ] && [ -z "$(campo decision)" ] && ok "projeto sem config de lint não segura o Stop" \
+  || falha "projeto sem config segurou o Stop (codigo=$codigo saida=$saida)"
+[ -e "$LISTAS/s11" ] && falha "projeto sem config devolveu o arquivo para a lista (voltaria a cada Stop)" \
+  || ok "…e o arquivo não volta para a lista"
+# 11b) com stop_hook_active também fica calado (sem aviso a cada Stop)
+anota s11b "$N/n.ts"
+novo_log; STOP_ATIVO=1 roda s11b "$N"
+[ "$codigo" -eq 0 ] && [ -z "$saida" ] && ok "projeto sem config com stop_hook_active: calado" \
+  || falha "projeto sem config com stop_hook_active falou (codigo=$codigo saida=$saida)"
+
 echo "== o comando do PostToolUse alimenta a lista que o Stop lê =="
 # 9) o comando exato do hooks.json, com a guarda, como o harness roda
 if [ -z "$REG" ]; then
