@@ -20,6 +20,8 @@ não é ofuscação e ofuscação não é segurança. O objetivo aqui não é es
 - [ ] Cinco headers acompanham a CSP: `X-Content-Type-Options`,
       `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`,
       `Strict-Transport-Security`.
+- [ ] **`X-XSS-Protection` ausente ou `0`, nunca `1; mode=block`.** O header é obsoleto
+      (ver "`X-XSS-Protection` está obsoleto"); a defesa é a CSP.
 - [ ] **Isolamento entre origens:** `Cross-Origin-Opener-Policy: same-origin`
       (ou `same-origin-allow-popups` se o login abre popup de OAuth) e
       `Cross-Origin-Resource-Policy: same-origin`. HSTS com `includeSubDomains`
@@ -74,6 +76,15 @@ CSP deste exemplo não serve para Next App Router, e o HSTS sai sem
 `object-src 'none'` e `frame-ancestors 'none'` são baratos e cortam classes
 inteiras de ataque. `style-src 'unsafe-inline'` costuma ser inevitável com
 Tailwind/framer — aceite e registre; `script-src 'unsafe-inline'` **não**.
+
+`script-src 'unsafe-inline'` anula a proteção da CSP contra XSS: um script injetado passa a
+ser indistinguível dos seus. O caminho é nonce por request ou hash do script, não a exceção.
+
+**`X-XSS-Protection` está obsoleto.** O filtro XSS dos navegadores foi removido e o header
+não é padrão. `1` e `1; mode=block` já foram fonte de falha: o filtro pode criar XSS em site
+seguro ao remover um script legítimo, e `1; mode=block` abre canal lateral em página
+embutível em `<iframe>`. Mande `0` ou não mande, e conte com a CSP sem `'unsafe-inline'`
+em `script-src`.
 
 Prefira listar hosts em `img-src`/`connect-src` a usar `https:` curinga. Curinga
 em `connect-src` é o que transforma um XSS em exfiltração.
@@ -156,6 +167,9 @@ grep -rEn '(VITE|NEXT_PUBLIC|PUBLIC|REACT_APP)_[A-Z0-9_]*(KEY|SECRET|TOKEN|PASSW
 # headers realmente servidos (produção)
 curl -sSI https://<dominio> | grep -iE 'content-security-policy|strict-transport|x-frame|x-content-type|referrer-policy|permissions-policy'
 
+# X-XSS-Protection: vazio ou 0 é o esperado; 1 ou 1; mode=block é o achado
+curl -sI https://<dominio> | grep -i x-xss
+
 # unsafe-inline em script-src?
 curl -sSI https://<dominio> | grep -i content-security-policy | grep -o "script-src[^;]*"
 
@@ -176,6 +190,8 @@ CDN na frente pode comer o header.
 | "O secret do webhook está no `.env`, está seguro" | Prefixo `VITE_`/`NEXT_PUBLIC_` faz ele ir pro bundle. Um secret que valida chamada precisa ficar do lado que não é servido |
 | PDF/worker quebra só em produção | `worker-src 'self' blob:` ausente. `script-src` não cobre worker; a diretiva é separada |
 | Bundle cresceu 40% e ninguém viu | `chunkSizeWarningLimit` só avisa no build local; sem gate no CI o aviso rola pra cima e some |
+| Auditoria acusa `X-XSS-Protection: 1; mode=block` e o time o trata como proteção | Header de filtro que os navegadores removeram. Troque por `0` ou tire, e confira a CSP |
+| CSP presente e XSS injetado ainda executa | `script-src` com `'unsafe-inline'`. Troque por nonce ou hash |
 | Deploy "success" mas o app serve código velho | Cache do CDN. O gate correto compara o hash do `index-*.js` do build com o que o domínio devolve |
 
 ## Nota sobre "não vazar lógica interna"
@@ -189,3 +205,5 @@ lógica é **não colocar a lógica no cliente**:
   é do servidor — ver pilar 03.
 - Endpoint interno, host de VPS, nome de bucket e id de projeto aparecem no
   bundle. Trate-os como públicos e proteja por autenticação, não por obscuridade.
+
+Fontes: MDN, página `X-XSS-Protection` (marcada como obsoleta e não padrão; recomenda CSP no lugar), lida em developer.mozilla.org em 28/11/2026; OWASP Cheat Sheet Series, HTTP Headers (recomenda não enviar o header ou enviar `0`), lida em cheatsheetseries.owasp.org em 28/11/2026.
