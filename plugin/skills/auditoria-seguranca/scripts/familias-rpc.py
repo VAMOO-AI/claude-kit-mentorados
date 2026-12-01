@@ -28,6 +28,9 @@ o melhor que dá sem ele, e diz isso na cobertura.
 
 Saída em TSV, uma linha por registro:
   MATRIZ     tabela  função  arquivo:linha  dono=sim|nao  helpers=a,b  definer=sim|nao  exposto=sim|nao
+  EXPOSTA    função  arquivo:linha  definer=sim|nao  limite=sim|nao
+             (anon executa: endpoint público sem login; limite=sim quando o corpo chama um
+              limitador, rate_limit/throttle no nome. O pilar 04 da baseline lê esta linha)
   ACHADO     sev     check   arquivo:linha  título        detalhe
              (exposto=sim quando anon, authenticated ou PUBLIC executa; `revoke from public`
               sozinho não fecha no Supabase)
@@ -278,7 +281,9 @@ for arq in lidos:
             le_segredo = bool(LE_SEGREDO.search(sem_comentario(corpo)))
             FUNCS[nome] = {"onde": f"{arq}:{t.count(chr(10), 0, pos) + 1}", "escreve": escreve,
                            "dono": dono, "helpers": helpers, "cita": cita,
-                           "definer": definer, "exposto": exposto, "le_segredo": le_segredo}
+                           "definer": definer, "exposto": exposto, "le_segredo": le_segredo,
+                           "trigger": bool(re.search(r"\breturns\s+(event_)?trigger\b", cabeca, re.I)),
+                           "limite": bool(re.search(r"rate_?limit|ratelimit|throttl", sem_comentario(corpo), re.I))}
         elif tipo == "drop":
             FUNCS.pop(nome_curto(m.group(1))[1], None)
         elif tipo == "priv":
@@ -386,4 +391,10 @@ SAIDA.append("\t".join(["COBERTURA", "familias_rpc", "medido_migrations",
                         f"{sum(1 for m in familias.values() if len(m) > 1)} famílias com 2+ funções. Estado "
                         "efetivo = última definição nas migrations; o banco vivo vence (pg_proc e "
                         "has_function_privilege). Overload com o mesmo nome conta como uma função só"]))
+# o que anon executa (PUBLIC inclui anon): endpoint sem login, para o pilar 04 cobrar limite
+for nome, f in sorted(FUNCS.items()):
+    if f["exposto"] & {"anon", "public"} and not f["trigger"]:
+        SAIDA.append("\t".join(["EXPOSTA", nome, f["onde"], "definer=" + sn(f["definer"]),
+                                 "limite=" + sn(f["limite"])]))
+
 print("\n".join(SAIDA))

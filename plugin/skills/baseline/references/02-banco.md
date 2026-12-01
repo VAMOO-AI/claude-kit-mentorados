@@ -174,6 +174,51 @@ Cada consulta localiza, e a leitura decide. Para saber o que um papel **de fato*
 total ao lado, use `scripts/matriz-rls.sql` (pilar 03): ele personifica um usuário existente
 numa transação `read only`, sem token e sem criar conta.
 
+**Lint 0008 não é "seguro" sozinho.** RLS ligada sem policy nega o que a RLS cobre; `TRUNCATE`,
+`REFERENCES` e `TRIGGER` ela não cobre, e view definer não tem RLS. Deny-all só vale com a Q2
+sem nada para `anon` e `authenticated` naquele objeto.
+
+### Allowlist versionada: a decisão fica no repo, e vence
+
+A Q1 e a Q2 respondem "o que está aberto hoje". A pergunta seguinte é "alguém decidiu isso?".
+O projeto guarda a resposta em `./scripts/definer-allowlist.json` (função → papéis que executam)
+e `./scripts/privilegios-allowlist.json` (objeto e papel → o que a RLS não segura), e o
+`scripts/allowlist-banco.py` compara com o banco vivo, rodando as mesmas Q1 e Q2 (moram em
+`scripts/sql/`, e o `estado-do-banco.sql` as inclui):
+
+```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/baseline/scripts/allowlist-banco.py" --definer ./scripts/definer-allowlist.json --gerar > ./scripts/definer-allowlist.json
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/baseline/scripts/allowlist-banco.py" --definer ./scripts/definer-allowlist.json
+python3 "${CLAUDE_PLUGIN_ROOT}/skills/baseline/scripts/allowlist-banco.py" --privilegios ./scripts/privilegios-allowlist.json
+```
+
+- O `--gerar` sai com `motivo` vazio de propósito: até alguém escrever motivo, dono e
+  `revisar_em`, o item não vale. A regra é a das exceções do contrato
+  ([contrato-template.md](contrato-template.md)): sem motivo ou vencido, volta como achado.
+- `NAO_LISTADA` é grant vivo sem decisão; `SOBRA` é item que o banco não tem mais (tire, ou o
+  próximo grant com o mesmo nome entra já aceito).
+- O `collect.sh` roda as duas comparações no pilar 02 quando o arquivo existe e há
+  `$SUPABASE_DB_URL_RO`; o gate de migration aceita a mesma allowlist em `--allowlist`.
+- Nasceu de um pentest em que o lint 0029 tinha 120 ocorrências aceitas em bloco e o baseline
+  aceitava views "fechadas por GRANT" que tinham escrita e `TRUNCATE` para `anon`.
+
+### Medição viva agendada: o gate olha o arquivo, o job olha produção
+
+O CI de PR não tem banco, e a medição à mão envelhece: no mesmo pentest, a última passada viva
+tinha três meses e uma tabela sem RLS, com `ALL` para `anon`, estava no ar desde então. O kit
+traz o job para o projeto copiar, em `templates/medicao-viva/`:
+
+- `medicao-viva.sh`: splinter, as duas allowlists, os `*.test.sql` de RLS por papel
+  ([teste-rls-por-papel.md](teste-rls-por-papel.md)), as functions no ar × pasta × `verify_jwt`
+  (`scripts/deploy-diff.sh`) e o Auth com o captcha (`scripts/sonda-auth-viva.sh`). Tudo só
+  leitura; o que falta segredo para medir sai "não medido".
+- `medicao-viva.yml`: cron semanal no GitHub Actions, que faz checkout do kit numa tag fixa e
+  abre ou atualiza **uma** issue só quando o resultado muda em relação à semana anterior, para
+  não virar ruído como o 0029.
+
+Projeto com VPS de CI própria ou routine do Claude roda o mesmo `medicao-viva.sh`; o que muda
+é só quem agenda.
+
 Sem acesso ao banco, o fallback é estático sobre `supabase/migrations/`:
 
 ```bash
@@ -197,13 +242,18 @@ ainda está. Estático é `nao_medido` com ressalva, nunca `conforme`.
 
 **O gate de CI do projeto** é a mesma pergunta feita antes do merge, por arquivo inteiro:
 `templates/gate-migration/check-migration.py` reprova `CREATE TABLE` em `public` sem o
-`ENABLE ROW LEVEL SECURITY` no mesmo arquivo e `SECURITY DEFINER` sem `SET search_path` na
-definição de cada função (statement em várias linhas conta, comentário e corpo de função não).
+`ENABLE ROW LEVEL SECURITY` no mesmo arquivo, a mesma tabela sem `revoke` de `anon` que tire
+`TRUNCATE`, `REFERENCES` e `TRIGGER` (o default privilege dá os três, e a RLS não cobre nenhum;
+`revoke select` ou `revoke ... from public` não bastam), e `SECURITY DEFINER` sem
+`SET search_path` na definição de cada função (statement em várias linhas conta, comentário e
+corpo de função não). Um `alter default privileges ... revoke ... on tables from anon` numa
+migration anterior cobre as tabelas criadas depois dele.
 Também reprova view ou materialized view em `public` que roda como o dono e não foi revogada de
 `anon` (o conserto não é ligar `security_invoker` às cegas: sem a policy equivalente nas
 tabelas, ele zera o dado de todo mundo), `GRANT` de escrita para `anon`, e, com
 `--gates <funções de papel do projeto>`, `SECURITY DEFINER` executável pelo navegador cujo
-corpo não chama nenhuma delas. Exceção de propósito vai marcada no arquivo, com o motivo.
+corpo não chama nenhuma delas (função listada na `definer-allowlist.json`, com `--allowlist`,
+conta como decidida). Exceção de propósito vai marcada no arquivo, com o motivo.
 O projeto copia o script e o `scripts/raizes.sh` desta skill para a mesma pasta, porque o CI
 não tem o plugin. Em projeto com legado, o CI roda `--desde origin/<base>`: só a migration nova
 é julgada. O cabeçalho do script traz o passo do workflow.

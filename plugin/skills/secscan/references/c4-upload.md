@@ -65,3 +65,15 @@ O que é achado:
 - **Upload sem dono**: rota, ou policy de `insert` em `storage.objects`, aceitando `anon` sem
   motivo de produto. A policy em si é da Fase 2; aqui o achado é o boundary aberto. `HIGH` se o
   bucket é público, porque vira hospedagem grátis de qualquer arquivo.
+- **Troca ou apaga arquivo sem ser dono.** Policy de `update`, `delete` ou `all` em
+  `storage.objects` precisa de predicado de **posse**: `owner_id = auth.uid()::text`,
+  `(storage.foldername(name))[1] = auth.uid()::text`, ou o id do dono como prefixo do nome
+  (`starts_with(storage.filename(name), <id> || '-')`). `auth.role() = 'authenticated'` e
+  `auth.uid() is not null` dizem "tem sessão", não "é dono": um usuário troca o avatar do outro.
+  `HIGH`. O `baseline/scripts/quem-entra.py` acusa isso nas migrations (`storage_sem_posse`) e a
+  Q8 do `estado-do-banco.sql` no banco vivo, com o mesmo padrão. Confira também se o app grava no
+  caminho que a policy exige: policy de posse por pasta com upload na raiz quebra o upload.
+- **Leitura de mídia que herda outra RLS.** Policy de `select` em bucket privado que faz
+  `exists (select 1 from <tabela> ...)` libera o arquivo para quem lê a linha da tabela: o raio é
+  o da RLS de lá, com o fail-open dela junto. Meça por papel com `baseline/scripts/matriz-rls.sql`
+  (com denominador); ler só a policy do storage não basta.

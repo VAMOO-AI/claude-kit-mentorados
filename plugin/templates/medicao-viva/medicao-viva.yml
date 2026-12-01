@@ -1,0 +1,57 @@
+# Medição viva semanal: copie para .github/workflows/medicao-viva.yml e o medicao-viva.sh para
+# scripts/. Só leitura contra produção. Abre (ou atualiza) UMA issue com o rótulo medicao-viva
+# quando o resultado muda em relação à semana anterior; semana igual não faz barulho.
+#
+# Segredos do repo (Settings > Secrets and variables > Actions):
+#   SUPABASE_DB_URL_RO     conexão com um papel só de leitura (nunca a do postgres)
+#   SUPABASE_URL, SUPABASE_ANON_KEY
+#   SUPABASE_ACCESS_TOKEN  PAT, para o deploy das functions e o captcha do Auth
+# Variável opcional: PUBLICAS (functions publicadas sem verify_jwt fora do config.toml).
+# Fixe KIT_REF na versão do kit que você usa e suba junto quando atualizar o kit.
+name: medicao-viva
+on:
+  schedule:
+    - cron: '17 11 * * 1'   # segunda, 08:17 em Brasília
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+env:
+  KIT_REF: v0.112.0
+jobs:
+  medir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: VAMOO-AI/claude-kit-mentorados
+          ref: ${{ env.KIT_REF }}
+          path: .kit-vamoo
+          persist-credentials: false
+      - name: Medir (só leitura)
+        env:
+          SUPABASE_DB_URL_RO: ${{ secrets.SUPABASE_DB_URL_RO }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          PUBLICAS: ${{ vars.PUBLICAS }}
+        run: bash scripts/medicao-viva.sh .kit-vamoo/plugin/skills/baseline/scripts > medicao.md
+      - name: Issue só quando muda
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          h="$(sha256sum medicao.md | cut -c1-64)"
+          gh label create medicao-viva --color BFD4F2 --description "medição viva semanal" 2>/dev/null || true
+          n="$(gh issue list --label medicao-viva --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$n" ] && gh issue view "$n" --json body --jq .body | grep -qF "sha256=$h"; then
+            echo "igual à medição anterior (#$n): nada a fazer"; exit 0
+          fi
+          { printf '<!-- medicao-viva:sha256=%s -->\n' "$h"; cat medicao.md; } > corpo.md
+          if [ -n "$n" ]; then
+            gh issue edit "$n" --body-file corpo.md
+            gh issue comment "$n" --body "A medição mudou em relação à anterior (run ${{ github.run_id }})."
+          else
+            gh issue create --label medicao-viva --title "Medição viva: o banco ou o deploy mudou" --body-file corpo.md
+          fi
