@@ -348,6 +348,9 @@ jobs:
       - name: O pilar 04 da baseline reconhece isCronAuthorized como guard e acusa a edge function aberta
         run: bash tests/test-baseline-edge-auth.sh
 
+      - name: A sonda do Auth lê o captcha pela Management API sem vazar o segredo e mede a paridade do recover só com opt-in
+        run: bash tests/test-baseline-sonda-auth.sh
+
       - name: O pilar 03 da baseline acusa quem vira membro (cadastro aberto, papel do metadata, autenticado = membro) pelo estado efetivo das migrations
         run: bash tests/test-baseline-quem-entra.sh
 

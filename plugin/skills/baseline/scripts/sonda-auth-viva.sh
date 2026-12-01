@@ -3,7 +3,12 @@
 #
 # Só GET e HEAD, sem sessão, sem corpo: nada cria conta, nada escreve. Vale para produção
 # do próprio projeto (mesma classe do `curl -sSI` passivo do pilar 08). Não substitui a fase
-# dinâmica, e não testa signup de verdade: senha mínima só sai pela Management API.
+# dinâmica, e não testa signup de verdade: senha mínima e CAPTCHA só saem pela Management API.
+#
+# Exceção única, opt-in: com RECOVER_EMAIL_TESTE, dois POST /auth/v1/recover (um para essa
+# conta de teste DO PRÓPRIO TIME, que recebe o e-mail de redefinição, e um para um endereço
+# .invalid) para ver se a resposta muda conforme a conta existe (enumeração). Nunca em alvo de
+# cliente (08-perimetro-dinamico.md, política de alvo). Nada mais aqui manda corpo.
 #
 # Com APP_URL, também lê na borda CSP, COOP, CORP e HSTS (preload), e se robots.txt e
 # /.well-known/security.txt são servidos ou caem no redirect do login.
@@ -18,6 +23,8 @@
 #   SUPABASE_ANON_KEY      chave anon/publishable (pública por contrato)    (obrigatório)
 #   SUPABASE_ACCESS_TOKEN  PAT do dono, só para GET /v1/projects/<ref>/config/auth (opcional)
 #   APP_URL                https://app.exemplo.com                          (opcional)
+#   RECOVER_EMAIL_TESTE    e-mail de uma conta de teste do próprio time: liga a paridade do
+#                          /auth/v1/recover (opcional; manda um e-mail de redefinição para ela)
 #   SESSAO_COOKIE          cookie de um usuário de TESTE sem permissão: só preview/staging do
 #                          próprio projeto (política do 08-perimetro-dinamico.md), nunca cliente
 # Argumentos: rotas protegidas a conferir sem sessão (ex.: /admin /admin/usuarios /api/diag).
@@ -27,6 +34,7 @@
 set -uo pipefail
 
 : "${SUPABASE_URL:=}" ; : "${SUPABASE_ANON_KEY:=}" ; : "${SUPABASE_ACCESS_TOKEN:=}" ; : "${APP_URL:=}" ; : "${SESSAO_COOKIE:=}"
+: "${RECOVER_EMAIL_TESTE:=}"
 if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
   echo "uso: SUPABASE_URL=… SUPABASE_ANON_KEY=… [SUPABASE_ACCESS_TOKEN=…] [APP_URL=…] $0 [/rota …]" >&2
   exit 2
@@ -75,11 +83,51 @@ if [ -n "$SUPABASE_ACCESS_TOKEN" ]; then
       "$TMP/auth.json"
     min="$(jq -r '.password_min_length // 0' "$TMP/auth.json")"
     [ "${min:-0}" -lt 8 ] 2>/dev/null && echo "VEREDITO senha mínima abaixo de 8: alinhe o painel com a regra do app"
+    # CAPTCHA do Auth: só o booleano e o provedor. A resposta traz security_captcha_secret,
+    # que nunca sai daqui (nem em log, nem no relatório).
+    cap="$(jq -r '.security_captcha_enabled' "$TMP/auth.json")"
+    capp="$(jq -r '.security_captcha_provider // "nenhum"' "$TMP/auth.json")"
+    CAPTCHA="$cap"
+    if [ "$cap" = "true" ]; then
+      echo "VEREDITO captcha LIGADO no Auth (provedor=$capp): signup, login e recover exigem token"
+    elif [ "$cap" = "false" ] || [ "$cap" = "null" ]; then
+      echo "VEREDITO captcha DESLIGADO no Auth (security_captcha_enabled=$cap): login, cadastro e recover sem desafio; o limite é só o rate limit do GoTrue"
+    else
+      echo "NAO_MEDIDO captcha campo security_captcha_enabled ausente na resposta da Management API"
+    fi
   else
     echo "NAO_MEDIDO auth_config Management API → ${cod:-sem resposta} (PAT sem acesso ao projeto?)"
   fi
 else
   echo "NAO_MEDIDO senha_minima sem SUPABASE_ACCESS_TOKEN: confira em Authentication > Password Security no painel"
+  echo "NAO_MEDIDO captcha sem SUPABASE_ACCESS_TOKEN: confira em Authentication > Attack Protection no painel"
+fi
+
+# 2b. Paridade do "esqueci a senha" (opt-in). Conta que existe e conta que não existe têm de
+#     receber a mesma resposta: status e corpo. Corpo diferente = enumeração de e-mail.
+if [ -n "$RECOVER_EMAIL_TESTE" ]; then
+  falso="naoexiste-$(date +%s)-$$@exemplo.invalid"
+  for quem in existe falso; do
+    em="$RECOVER_EMAIL_TESTE"; [ "$quem" = falso ] && em="$falso"
+    jq -nc --arg e "$em" '{email:$e}' > "$TMP/rec-$quem.req"
+    cod="$(curl -sS -o "$TMP/rec-$quem.json" -w '%{http_code}' --max-time 15 -X POST \
+            -H "apikey: $SUPABASE_ANON_KEY" -H 'content-type: application/json' \
+            --data @"$TMP/rec-$quem.req" "$SB/auth/v1/recover" 2>/dev/null)"
+    printf '%s' "$cod" > "$TMP/rec-$quem.cod"
+  done
+  ce="$(cat "$TMP/rec-existe.cod")"; cf="$(cat "$TMP/rec-falso.cod")"
+  ne="$(jq -cS 'del(.request_id?, .error_id?)' "$TMP/rec-existe.json" 2>/dev/null || cat "$TMP/rec-existe.json")"
+  nf="$(jq -cS 'del(.request_id?, .error_id?)' "$TMP/rec-falso.json" 2>/dev/null || cat "$TMP/rec-falso.json")"
+  if [ "$ce" = "429" ] || [ "$cf" = "429" ]; then
+    echo "NAO_MEDIDO recover_paridade 429 (limite do GoTrue: espere 60 s entre rodadas)"
+  elif printf '%s %s' "$ne" "$nf" | grep -qi captcha; then
+    echo "VEREDITO recover exige captcha ($ce/$cf): a paridade sem token não se mede, e o desafio já barra a enumeração em massa"
+  elif [ "$ce" = "$cf" ] && [ "$ne" = "$nf" ]; then
+    echo "VEREDITO recover responde igual para conta que existe e que não existe ($ce)"
+  else
+    echo "VEREDITO recover ENUMERA: conta que existe → $ce $ne · conta que não existe → $cf $nf"
+  fi
+  [ "${CAPTCHA:-}" = "true" ] || echo "VEREDITO recover sem captcha medido: repita em pares alternados antes de falar de diferença de TEMPO (uma chamada de cada é ruído)"
 fi
 
 # 3. Rotas protegidas, sem sessão: o status real, não o que o código diz

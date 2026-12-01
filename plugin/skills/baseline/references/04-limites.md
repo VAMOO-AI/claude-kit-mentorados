@@ -306,6 +306,18 @@ curl -s -X POST "https://<host>/auth/login" -H 'content-type: application/json' 
 # alternados, com repetição: uma chamada de cada não separa o vazamento do ruído da rede.
 ```
 
+**O login próprio não é a única porta.** Com Supabase Auth, o "esqueci a senha" é o
+`/auth/v1/recover` do GoTrue, e o desafio é o CAPTCHA do painel (Attack Protection), que o
+`/auth/v1/settings` não mostra. Num pentest de 11/2026 o login do app tinha paridade e o
+`recover` enumerava, com o captcha desligado. A `sonda-auth-viva.sh` lê os dois:
+
+- `security_captcha_enabled` e o provedor, pela Management API (com `SUPABASE_ACCESS_TOKEN`).
+  A resposta traz `security_captcha_secret`: a sonda nunca o imprime, e você também não.
+- A paridade do `recover`, só com `RECOVER_EMAIL_TESTE` (conta de teste do próprio time, que
+  recebe o e-mail de redefinição) e um endereço `.invalid`: dois POST, status e corpo
+  comparados. É a única exceção da política de alvo para produção própria
+  ([08-perimetro-dinamico.md](08-perimetro-dinamico.md)); em alvo de cliente, nunca.
+
 ## Armadilhas
 
 | Sintoma | Causa real |
