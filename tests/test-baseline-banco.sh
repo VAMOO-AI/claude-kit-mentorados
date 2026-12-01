@@ -551,6 +551,100 @@ $T6"
   [ "$GEXIT" -eq 0 ] && ok "regra 6: default privileges de migration antiga cobre a nova no --desde" || falha "regra 6: --desde ignorou o default privileges antigo ($GEXIT): $GOUT"
 fi
 
+echo "== allowlist-banco.py: banco vivo × allowlist versionada (definer e privilégios) =="
+# Pentest de 26/11: o lint 0029 virou ruído aceito em bloco e o baseline aceitava views "fechadas
+# por GRANT" que tinham escrita e TRUNCATE para anon. Cada grant que a RLS não segura precisa de
+# item com motivo e revisar_em; vencido ou sem motivo volta como achado. O CI não tem banco: o
+# teste usa a saída do psql (-At -F TAB) das consultas Q1 e Q2.
+AB="$(dirname "$SCRIPT")/allowlist-banco.py"
+if [ ! -f "$AB" ]; then
+  falha "script ausente: $AB"
+else
+  for q in q1-definer q2-fora-da-rls; do
+    f="$(dirname "$SCRIPT")/sql/$q.sql"
+    [ -f "$f" ] && grep -q "\\\\ir sql/$q.sql" "$(dirname "$SCRIPT")/estado-do-banco.sql" \
+      && ok "estado-do-banco.sql inclui sql/$q.sql (um dono só para a consulta)" || falha "sql/$q.sql ausente ou não incluído pelo estado-do-banco.sql"
+    escreve="$(grep -vE '^[[:space:]]*(--|\\)' "$f" 2>/dev/null | grep -inE '^[[:space:]]*(insert|update|delete|truncate|drop|alter|create|grant|revoke|copy|call|do|commit|merge)\b' | head -2)"
+    [ -z "$escreve" ] && ok "sql/$q.sql não tem comando que escreve" || falha "sql/$q.sql escreve: $escreve"
+  done
+  A="$TMP/allow"; mkdir -p "$A"
+  printf 'aprova(integer)\tpostgres\tt\tt\tf\tf\naprova(text)\tpostgres\tt\tt\tf\tf\nsolta()\tpostgres\tt\tf\tf\tf\n' > "$A/q1.tsv"
+  printf '{"itens":[
+ {"funcao":"public.aprova","papeis":["anon","authenticated"],"motivo":"chama o gate de papel","dono":"x","revisar_em":"2027-05-30"},
+ {"funcao":"public.velha()","papeis":["authenticated"],"motivo":"x","dono":"x","revisar_em":"2027-05-30"}]}\n' > "$A/def.json"
+  AOUT="$(python3 "$AB" --definer "$A/def.json" --tsv "$A/q1.tsv" --hoje 2026-12-01 2>&1)"; AEXIT=$?
+  [ "$AEXIT" -eq 1 ] && ok "definer: diferença sai 1" || falha "definer saiu $AEXIT: $AOUT"
+  printf '%s' "$AOUT" | grep -q '^OK aprova(integer)' && printf '%s' "$AOUT" | grep -q '^OK aprova(text)' \
+    && ok "definer: nome sem parênteses cobre as sobrecargas" || falha "definer: sobrecargas não cobertas: $AOUT"
+  printf '%s' "$AOUT" | grep -q '^NAO_LISTADA solta(): anon' && ok "definer: função executável fora da allowlist = NAO_LISTADA" || falha "definer: solta() não saiu NAO_LISTADA: $AOUT"
+  printf '%s' "$AOUT" | grep -q '^SOBRA velha()' && ok "definer: item que o banco não tem = SOBRA" || falha "definer: velha() não saiu SOBRA: $AOUT"
+  printf 'vitrine\tview\tf\tanon\tSELECT\tSELECT\ntrunc\ttabela\tt\tanon\tTRUNCATE\tTRUNCATE\naberta\ttabela\tf\tanon\tSELECT, INSERT, TRUNCATE\tSELECT, INSERT, TRUNCATE\n' > "$A/q2.tsv"
+  printf '{"itens":[
+ {"objeto":"public.vitrine","papel":"anon","privilegios":["SELECT"],"motivo":"catálogo","revisar_em":"2026-01-01"},
+ {"objeto":"trunc","papel":"anon","privilegios":["TRUNCATE"],"motivo":"","revisar_em":"2027-01-01"},
+ {"objeto":"aberta","papel":"anon","privilegios":["SELECT"],"motivo":"leitura pública","revisar_em":"2027-01-01"}]}\n' > "$A/priv.json"
+  POUT="$(python3 "$AB" --privilegios "$A/priv.json" --tsv "$A/q2.tsv" --hoje 2026-12-01 2>&1)"
+  printf '%s' "$POUT" | grep -q '^VENCIDA vitrine (anon)' && ok "privilégios: revisar_em passado = VENCIDA" || falha "vitrine vencida não acusada: $POUT"
+  printf '%s' "$POUT" | grep -q '^SEM_MOTIVO trunc (anon)' && ok "privilégios: item sem motivo não vale" || falha "trunc sem motivo não acusado: $POUT"
+  printf '%s' "$POUT" | grep -q '^NAO_LISTADA aberta (anon): INSERT, TRUNCATE' && ok "privilégios: escrita além do listado = NAO_LISTADA só do que sobra" || falha "aberta não saiu NAO_LISTADA de INSERT, TRUNCATE: $POUT"
+  printf '{"itens":[{"objeto":"vitrine","papel":"anon","privilegios":["SELECT"],"motivo":"catálogo","revisar_em":"2027-01-01"}]}\n' > "$A/ok.json"
+  printf 'vitrine\tview\tf\tanon\tSELECT\tSELECT\n' > "$A/q2ok.tsv"
+  python3 "$AB" --privilegios "$A/ok.json" --tsv "$A/q2ok.tsv" --hoje 2026-12-01 >/dev/null 2>&1 && ok "privilégios: tudo listado e válido sai 0" || falha "allowlist que bate não saiu 0"
+  GOUT2="$(python3 "$AB" --definer "$A/def.json" --tsv "$A/q1.tsv" --gerar 2>&1)"
+  printf '%s' "$GOUT2" | jq -e '.itens | length == 3 and all(.motivo == "")' >/dev/null 2>&1 \
+    && ok "--gerar: esqueleto com um item por função e motivo vazio (não vale até alguém escrever)" || falha "--gerar não gerou o esqueleto: $GOUT2"
+  NOUT="$(env -u SUPABASE_DB_URL -u SUPABASE_DB_URL_RO python3 "$AB" --definer "$A/def.json" 2>&1)"; NEXIT=$?
+  [ "$NEXIT" -eq 2 ] && ok "sem banco e sem --tsv: exit 2 (não medido)" || falha "sem banco saiu $NEXIT: $NOUT"
+  NOUT="$(python3 "$AB" --definer "$A/nao-existe.json" --tsv "$A/q1.tsv" 2>&1)"; NEXIT=$?
+  [ "$NEXIT" -eq 2 ] && printf '%s' "$NOUT" | grep -q -- '--gerar' && ok "sem allowlist: exit 2 e aponta o --gerar" || falha "sem allowlist saiu $NEXIT: $NOUT"
+fi
+echo "== collect.sh pilar 02: allowlist versionada × banco vivo =="
+# psql falso: devolve a Q1 ou a Q2 conforme o -f. O collect só roda com allowlist no repo e
+# acesso ao banco; sem um dos dois, a cobertura diz o que falta e como gerar.
+repo allow-collect
+arquivo supabase/migrations/001.sql 'create table public.t (id int);
+alter table public.t enable row level security;'
+PB="$TMP/allow-psql"; mkdir -p "$PB"
+cat > "$PB/psql" <<'PSQL'
+#!/bin/sh
+case "$*" in
+  *q1-definer*) printf 'solta()\tpostgres\tt\tf\tf\tf\n' ;;
+  *q2-fora-da-rls*) printf 't\ttabela\tt\tanon\tTRUNCATE\tTRUNCATE\n' ;;
+  *) exit 1 ;;
+esac
+PSQL
+chmod +x "$PB/psql"
+env -u SUPABASE_DB_URL -u SUPABASE_DB_URL_RO bash "$SCRIPT" --root "$R" --out "$TMP/out-al0" --pilar 02,07 >/dev/null 2>&1
+jq -e '.coverage[] | select(.pilar=="02" and .check=="allowlist_definer" and .status=="nao_medido" and (.reason|test("--gerar")))' "$TMP/out-al0/findings.json" >/dev/null 2>&1 \
+  && ok "sem allowlist no repo: allowlist_definer nao_medido, apontando o --gerar" || falha "sem allowlist: cobertura allowlist_definer ausente ou sem o --gerar"
+arquivo scripts/definer-allowlist.json '{"itens":[]}'
+arquivo scripts/privilegios-allowlist.json '{"itens":[]}'
+PATH="$PB:$PATH" SUPABASE_DB_URL=x bash "$SCRIPT" --root "$R" --out "$TMP/out-al1" --pilar 02,07 >/dev/null 2>&1
+jq -e '.findings[] | select(.pilar=="02" and (.title|test("allowlist")) and (.detail|test("solta")))' "$TMP/out-al1/findings.json" >/dev/null 2>&1 \
+  && ok "função definer fora da allowlist vira finding do pilar 02" || falha "solta() fora da allowlist não virou finding: $(jq -c '[.findings[]|select(.pilar=="02")|.title]' "$TMP/out-al1/findings.json" 2>/dev/null)"
+jq -e '.findings[] | select(.pilar=="02" and .severity=="HIGH" and (.detail|test("TRUNCATE")))' "$TMP/out-al1/findings.json" >/dev/null 2>&1 \
+  && ok "TRUNCATE para anon fora da allowlist vira HIGH" || falha "TRUNCATE fora da allowlist não virou HIGH"
+jq -e '.coverage[] | select(.check=="allowlist_privilegios" and .status=="medido")' "$TMP/out-al1/findings.json" >/dev/null 2>&1 \
+  && ok "cobertura allowlist_privilegios medida" || falha "cobertura allowlist_privilegios não saiu medida"
+env -u SUPABASE_DB_URL -u SUPABASE_DB_URL_RO bash "$SCRIPT" --root "$R" --out "$TMP/out-al2" --pilar 02,07 >/dev/null 2>&1
+jq -e '.coverage[] | select(.check=="allowlist_definer" and .status=="nao_medido" and (.reason|test("banco")))' "$TMP/out-al2/findings.json" >/dev/null 2>&1 \
+  && ok "allowlist sem acesso ao banco: nao_medido dizendo que falta o banco" || falha "allowlist sem banco não saiu nao_medido"
+
+if [ -f "$GATE" ]; then
+  # o gate da regra 5 aceita a mesma allowlist, com a mesma regra de validade
+  printf '{"itens":[{"funcao":"public.apaga(integer)","papeis":["authenticated"],"motivo":"o corpo filtra por dono","revisar_em":"2099-01-01"}]}\n' > "$G/v/def-ok.json"
+  printf '{"itens":[{"funcao":"public.apaga","papeis":["authenticated"],"motivo":"","revisar_em":"2099-01-01"}]}\n' > "$G/v/def-sem-motivo.json"
+  printf '{"itens":[{"funcao":"public.apaga","papeis":["authenticated"],"motivo":"x","revisar_em":"2020-01-01"}]}\n' > "$G/v/def-vencida.json"
+  gate "$G/v" def-sem-gate.sql --gates eh_gestor --allowlist def-ok.json
+  [ "$GEXIT" -eq 0 ] && ok "--allowlist: função listada com motivo e data passa na regra 5" || falha "--allowlist válida não contou ($GEXIT): $GOUT"
+  gate "$G/v" def-sem-gate.sql --gates eh_gestor --allowlist def-sem-motivo.json
+  [ "$GEXIT" -eq 1 ] && ok "--allowlist: item sem motivo não libera a função" || falha "--allowlist sem motivo liberou: $GOUT"
+  gate "$G/v" def-sem-gate.sql --gates eh_gestor --allowlist def-vencida.json
+  [ "$GEXIT" -eq 1 ] && printf '%s' "$GOUT" | grep -qi 'venc' && ok "--allowlist: item vencido não libera e o gate diz que venceu" || falha "--allowlist vencida liberou ou calou: $GOUT"
+  gate "$G/v" def-sem-gate.sql --gates eh_gestor --allowlist nao-existe.json
+  [ "$GEXIT" -eq 2 ] && ok "--allowlist que não existe: exit 2 (não medido)" || falha "--allowlist ausente saiu $GEXIT: $GOUT"
+fi
+
 echo "== drift-policies.py: policy viva × última definição nas migrations =="
 DP="$(dirname "$SCRIPT")/drift-policies.py"
 if [ ! -f "$DP" ]; then

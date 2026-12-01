@@ -42,6 +42,10 @@ Uso:
     check-migration.py --desde origin/main # só as migrations ADICIONADAS desde o ref (legado não trava)
     check-migration.py a.sql b.sql         # só estes arquivos
     check-migration.py --gates eh_gestor,tem_papel   # liga a regra 5
+    check-migration.py --gates eh_gestor --allowlist scripts/definer-allowlist.json
+                       # função listada com motivo e revisar_em em dia conta como marcada na
+                       # regra 5 (o mesmo arquivo que o allowlist-banco.py da baseline compara
+                       # com o banco vivo); item sem motivo ou vencido não libera
 
 No CI (GitHub Actions, checkout com fetch-depth: 0):
     - run: python3 scripts/check-migration.py --desde "origin/${{ github.base_ref }}"
@@ -52,6 +56,8 @@ inválido). Não medido nunca é verde.
 
 Só lê arquivos e o git local. Sem rede, sem banco.
 """
+import datetime
+import json
 import os
 import re
 import subprocess
@@ -182,7 +188,32 @@ def objetos(alvo):
     return {qualifica(a) for a in alvo.split(",") if a.strip() and not a.strip().startswith("all ")}
 
 
-def julga(caminho, gates, default_antes=False):
+def le_allowlist(caminho):
+    """Funções liberadas pela allowlist do projeto: só item com motivo e revisar_em em dia."""
+    try:
+        with open(caminho, encoding="utf-8") as f:
+            itens = json.load(f).get("itens", [])
+    except (OSError, ValueError, AttributeError) as e:
+        nao_medido(f"--allowlist {caminho}: {e}")
+    hoje, livres = datetime.date.today(), set()
+    for i in itens:
+        if not isinstance(i, dict) or not i.get("funcao"):
+            continue
+        fn = qualifica(re.sub(r"\(.*", "", str(i["funcao"]).lower()))
+        try:
+            data = datetime.date.fromisoformat(str(i.get("revisar_em", "")).strip())
+        except ValueError:
+            data = None
+        if not str(i.get("motivo", "")).strip() or data is None:
+            print(f"allowlist: {fn} sem motivo ou sem revisar_em (AAAA-MM-DD) não libera a regra 5")
+        elif data < hoje:
+            print(f"allowlist: {fn} venceu em {data} e não libera a regra 5 até alguém revalidar")
+        else:
+            livres.add(fn)
+    return livres
+
+
+def julga(caminho, gates, default_antes=False, liberadas=frozenset()):
     try:
         with open(caminho, encoding="utf-8", errors="replace") as f:
             bruto = f.read()
@@ -265,7 +296,7 @@ def julga(caminho, gates, default_antes=False):
     for linha, fn, tem_sp, corpo in funcoes:
         if not tem_sp and fn not in fn_com_sp:
             erros.append(f"{caminho}:{linha}: função {fn} SECURITY DEFINER sem SET search_path (fixe search_path = '' e qualifique os nomes)")
-        if {"public", "anon", "authenticated"} <= revogado.get(fn, set()) or marcada("definer", fn):
+        if {"public", "anon", "authenticated"} <= revogado.get(fn, set()) or marcada("definer", fn) or fn in liberadas:
             continue
         if not gates:
             sem_medir += 1; continue
@@ -276,7 +307,7 @@ def julga(caminho, gates, default_antes=False):
 
 
 def main(argv):
-    raizes_arg, desde, arquivos, gates = None, None, [], []
+    raizes_arg, desde, arquivos, gates, allowlist = None, None, [], [], None
     it = iter(argv)
     for a in it:
         if a == "--raizes":
@@ -287,6 +318,10 @@ def main(argv):
                 nao_medido("--desde sem ref")
         elif a == "--gates":
             gates = [g.strip().split(".")[-1] for g in (next(it, None) or "").split(",") if g.strip()]
+        elif a == "--allowlist":
+            allowlist = next(it, None)
+            if not allowlist:
+                nao_medido("--allowlist sem arquivo")
         elif a in ("-h", "--help"):
             print(__doc__); return 0
         elif a.startswith("-"):
@@ -331,9 +366,10 @@ def main(argv):
             pass
     primeiro_default = min(defaults) if defaults else None
 
+    liberadas = le_allowlist(allowlist) if allowlist else frozenset()
     erros, sem_medir = [], 0
     for a in arquivos:
-        e, s = julga(a, gates, bool(primeiro_default) and os.path.basename(a) > primeiro_default)
+        e, s = julga(a, gates, bool(primeiro_default) and os.path.basename(a) > primeiro_default, liberadas)
         erros += e; sem_medir += s
     for e in erros:
         print(f"REPROVA {e}")

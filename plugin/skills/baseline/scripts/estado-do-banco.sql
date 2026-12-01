@@ -15,6 +15,9 @@
 -- leitura da policy, da função ou da view apontada. Resultado vazio numa consulta é resposta
 -- (anote "0 linhas"); consulta que deu erro é nao_medido.
 --
+-- Q1 e Q2 moram em sql/ (incluídas com \ir), porque o allowlist-banco.py roda as mesmas
+-- consultas para comparar com a allowlist versionada do projeto: um dono só para cada uma.
+--
 -- Esquemas lidos: public (e storage.objects na Q8). Projeto com dado em outro esquema exposto
 -- pela API: troque 'public' nas consultas e diga isso no relatório.
 
@@ -31,20 +34,7 @@ begin transaction read only;
 --   · dono com bypassrls e corpo sem auth.uid()/auth.jwt(): o argumento decide de quem é o dado.
 \echo
 \echo '== Q1 · funções SECURITY DEFINER executáveis por anon/authenticated'
-select p.oid::regprocedure                                    as funcao,
-       pg_get_userbyid(p.proowner)                            as dono,
-       has_function_privilege('anon', p.oid, 'execute')       as anon,
-       has_function_privilege('authenticated', p.oid, 'execute') as autenticado,
-       pg_get_functiondef(p.oid) ~* 'auth\.(uid|jwt|role)\(\)|request\.jwt' as cita_chamador,
-       exists (select 1 from pg_policies x
-                where coalesce(x.qual, '') || ' ' || coalesce(x.with_check, '')
-                      ~ ('\m' || p.proname || '\M'))           as usada_em_policy
-  from pg_proc p
-  join pg_namespace n on n.oid = p.pronamespace
- where n.nspname = 'public' and p.prosecdef and p.prokind = 'f'
-   and (has_function_privilege('anon', p.oid, 'execute')
-        or has_function_privilege('authenticated', p.oid, 'execute'))
- order by 3 desc, 5, 1::text;
+\ir sql/q1-definer.sql
 
 \echo
 \echo '== Q1b · default privileges (de onde o grant nasce)'
@@ -68,24 +58,7 @@ select defaclrole::regrole as de_quem_cria, defaclnamespace::regnamespace as esq
 -- navegador apaga a tabela inteira sem passar por policy.
 \echo
 \echo '== Q2 · o que anon/authenticated podem e a RLS não segura'
-select c.relname as objeto,
-       case c.relkind when 'r' then 'tabela' when 'v' then 'view' when 'm' then 'mat. view'
-            when 'p' then 'particionada' end as tipo,
-       c.relrowsecurity as rls,
-       r.rolname as papel,
-       string_agg(p.priv, ', ' order by p.ord)
-         filter (where not (c.relkind in ('r', 'p') and c.relrowsecurity) or p.ord >= 5) as fora_da_rls,
-       string_agg(p.priv, ', ' order by p.ord) as todos
-  from pg_class c
-  join pg_namespace n on n.oid = c.relnamespace and n.nspname = 'public'
- cross join (values ('anon'), ('authenticated')) r(rolname)
- cross join (values ('SELECT', 1), ('INSERT', 2), ('UPDATE', 3), ('DELETE', 4),
-                    ('TRUNCATE', 5), ('REFERENCES', 6), ('TRIGGER', 7)) p(priv, ord)
- where c.relkind in ('r', 'v', 'm', 'p')
-   and has_table_privilege(r.rolname, c.oid, p.priv)
- group by c.relname, c.relkind, c.relrowsecurity, r.rolname
-having count(*) filter (where not (c.relkind in ('r', 'p') and c.relrowsecurity) or p.ord >= 5) > 0
- order by (c.relkind in ('r', 'p') and c.relrowsecurity), c.relkind, (r.rolname = 'anon') desc, 1;
+\ir sql/q2-fora-da-rls.sql
 
 -- ───────────────────────────────────────────────────────────────────────── Q3
 -- Papel global decidindo linha de inquilino.

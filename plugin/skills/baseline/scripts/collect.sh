@@ -359,6 +359,51 @@ if want 02; then
     add_coverage 02 rls_migrations nao_medido - "RLS não medido: sem pasta de migration (procurei supabase/migrations/, migrations/ e toda pasta migrations/, sql/ ou schemas/ com .sql)$(dica_subapp)"
   fi
 
+  # Allowlist versionada × banco vivo (allowlist-banco.py, as mesmas Q1 e Q2 do
+  # estado-do-banco.sql). Cada grant que o navegador tem e a RLS não segura precisa de item com
+  # motivo e revisar_em: o lint 0029 aceito em bloco e as views "fechadas por GRANT" com
+  # TRUNCATE para anon (pentest de 26/11) passaram porque ninguém reconferia. Agregado do
+  # projeto, só leitura: fora do --diff.
+  if global_check; then
+    for tipo in definer privilegios; do
+      al="scripts/$tipo-allowlist.json"
+      if [ ! -f "$al" ]; then
+        add_coverage 02 "allowlist_$tipo" nao_medido allowlist-banco "sem $al: gere o esqueleto com python3 $SK/scripts/allowlist-banco.py --$tipo $al --gerar > $al e escreva motivo, dono e revisar_em de cada item"
+        continue
+      fi
+      if [ -z "${SUPABASE_DB_URL_RO:-}${SUPABASE_DB_URL:-}" ]; then
+        add_coverage 02 "allowlist_$tipo" nao_medido allowlist-banco "$al existe, mas sem acesso ao banco (\$SUPABASE_DB_URL_RO ou \$SUPABASE_DB_URL)"
+        continue
+      fi
+      ab_out="$(python3 -I "$SK/scripts/allowlist-banco.py" --"$tipo" "$al" 2>&1)"; ab_rc=$?
+      if [ $ab_rc -eq 2 ]; then
+        add_coverage 02 "allowlist_$tipo" nao_medido allowlist-banco "$(printf '%s' "$ab_out" | head -1)"
+        continue
+      fi
+      add_coverage 02 "allowlist_$tipo" medido allowlist-banco "$(printf '%s' "$ab_out" | tail -1)"
+      nl="$(printf '%s\n' "$ab_out" | grep '^NAO_LISTADA' )"
+      if [ -n "$nl" ]; then
+        if [ "$tipo" = privilegios ]; then
+          sev=HIGH; tit="Grant fora da RLS sem item na allowlist ($(hits "$nl"))"
+          why="O papel do navegador pode isto e a RLS não segura (escrita em tabela sem RLS ou view, TRUNCATE, REFERENCES, TRIGGER). Revogue, ou ponha na allowlist com motivo e revisar_em."
+        else
+          sev=MEDIUM; tit="SECURITY DEFINER executável pelo navegador sem item na allowlist ($(hits "$nl"))"
+          why="Função que roda como o dono e anon/authenticated executam. Revogue, ou registre na allowlist quem chama e por quê (o corpo precisa de gate de papel)."
+        fi
+        add_finding 02 "$sev" CONFIRMED "$tit" "$al" "$why $(printf '%s' "$nl" | head -8 | tr '\n' ' ')" \
+          "python3 $SK/scripts/allowlist-banco.py --$tipo $al" "allowlist versionada (P3/P4)"
+      fi
+      vc="$(printf '%s\n' "$ab_out" | grep -E '^(VENCIDA|SEM_MOTIVO)')"
+      [ -n "$vc" ] && add_finding 02 MEDIUM CONFIRMED "Item da allowlist vencido ou sem motivo ($(hits "$vc"))" "$al" \
+        "Exceção sem motivo ou com revisar_em passado não vale: rode a prova de novo e grave data nova, ou tire o grant. $(printf '%s' "$vc" | head -8 | tr '\n' ' ')" \
+        "python3 $SK/scripts/allowlist-banco.py --$tipo $al" "contrato: revisar_em"
+      sb="$(printf '%s\n' "$ab_out" | grep '^SOBRA')"
+      [ -n "$sb" ] && add_finding 02 LOW CONFIRMED "Item da allowlist que o banco não tem ($(hits "$sb"))" "$al" \
+        "Item sobrando aceita de antemão o próximo grant com o mesmo nome. $(printf '%s' "$sb" | head -8 | tr '\n' ' ')" \
+        "python3 $SK/scripts/allowlist-banco.py --$tipo $al" "allowlist versionada"
+    done
+  fi
+
   if [ -x scripts/db-query.sh ] || [ -n "${SUPABASE_DB_URL:-}" ]; then
     add_coverage 02 lints_banco nao_medido splinter "acesso disponível — rode splinter.sh para medir no banco real"
   else
