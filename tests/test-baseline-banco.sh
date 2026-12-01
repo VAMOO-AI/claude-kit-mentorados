@@ -645,6 +645,54 @@ if [ -f "$GATE" ]; then
   [ "$GEXIT" -eq 2 ] && ok "--allowlist que não existe: exit 2 (não medido)" || falha "--allowlist ausente saiu $GEXIT: $GOUT"
 fi
 
+echo "== testes-rls.sh e templates/teste-rls: RLS por papel com denominador =="
+# Pentest de 26/11: "0 linhas" sem denominador deu falso positivo, e o fail-open da conta sem
+# carteira passou. O teste falha em SETUP sem dado, o runner roda só leitura e a prova de
+# mordida (ALTER POLICY, lock ACCESS EXCLUSIVE) é recusada fora de banco local.
+TR="$(dirname "$SCRIPT")/testes-rls.sh"
+TT="$RAIZ/plugin/templates/teste-rls"
+for t in papel paridade; do
+  f="$TT/$t.test.sql"
+  [ -f "$f" ] || { falha "template ausente: $f"; continue; }
+  grep -q "SETUP:" "$f" && grep -q "FALHOU:" "$f" && ok "$t.test.sql: falha em SETUP sem dado e em FALHOU com o número" || falha "$t.test.sql sem SETUP:/FALHOU:"
+  escreve="$(grep -vE '^[[:space:]]*--' "$f" | grep -inE '^[[:space:]]*((insert|update|delete|truncate|drop|alter|create|grant|revoke|commit)\b|begin[[:space:]]*((transaction|work)[^;]*)?;)' | head -2)"
+  [ -z "$escreve" ] && ok "$t.test.sql não escreve nem abre/fecha transação" || falha "$t.test.sql: $escreve"
+done
+grep -q "não vínculo\|sem vínculo" "$TT/papel.test.sql" && ok "papel.test.sql tem a conta sem vínculo" || falha "papel.test.sql sem a conta sem vínculo"
+grep -q "'{}'" "$TT/paridade.test.sql" && ok "paridade.test.sql prova que escopo vazio devolve 0" || falha "paridade.test.sql não testa a lista vazia"
+if [ ! -f "$TR" ]; then
+  falha "script ausente: $TR"
+else
+  TB="$TMP/trls"; mkdir -p "$TB/bin" "$TB/t"
+  cat > "$TB/bin/psql" <<'PSQL'
+#!/bin/sh
+case "$*" in *"read only"*) : ;; *) [ -z "$PSQL_RW_OK" ] && { echo "ERROR: escreveu fora da mordida" >&2; exit 3; } ;; esac
+case "$*" in
+  *setup.test.sql*) echo "ERROR:  SETUP: nenhum ator" >&2; exit 3 ;;
+  *falha.test.sql*) echo "ERROR:  FALHOU: vê 8 de 5 dele" >&2; exit 3 ;;
+  *) [ -n "$PSQL_MORDIDA" ] && { echo "ERROR:  FALHOU: vê 8 de 5" >&2; exit 3; }; exit 0 ;;
+esac
+PSQL
+  chmod +x "$TB/bin/psql"
+  : > "$TB/t/ok.test.sql"
+  TO="$(PATH="$TB/bin:$PATH" SUPABASE_DB_URL_RO=x bash "$TR" "$TB/t" 2>&1)"; TE=$?
+  [ "$TE" -eq 0 ] && printf '%s' "$TO" | grep -q '^PASSOU' && ok "runner: teste que passa = PASSOU, exit 0, em transação read only" || falha "runner ok saiu $TE: $TO"
+  : > "$TB/t/setup.test.sql"
+  TO="$(PATH="$TB/bin:$PATH" SUPABASE_DB_URL_RO=x bash "$TR" "$TB/t" 2>&1)"; TE=$?
+  [ "$TE" -eq 2 ] && printf '%s' "$TO" | grep -q '^SETUP' && ok "runner: SETUP é não medido (exit 2), nunca verde" || falha "runner com SETUP saiu $TE: $TO"
+  : > "$TB/t/falha.test.sql"
+  TO="$(PATH="$TB/bin:$PATH" SUPABASE_DB_URL_RO=x bash "$TR" "$TB/t" 2>&1)"; TE=$?
+  [ "$TE" -eq 1 ] && printf '%s' "$TO" | grep -q '^FALHOU.*8 de 5' && ok "runner: FALHOU com a mensagem do teste, exit 1" || falha "runner com falha saiu $TE: $TO"
+  TO="$(PATH="$TB/bin:$PATH" SUPABASE_DB_URL='postgresql://u@db.prod.exemplo.co:5432/postgres' bash "$TR" --mordida "alter policy p on public.t using (true)" "$TB/t/ok.test.sql" 2>&1)"; TE=$?
+  [ "$TE" -eq 2 ] && printf '%s' "$TO" | grep -q '^RECUSADO' && ok "mordida em host remoto é recusada (lock ACCESS EXCLUSIVE)" || falha "mordida remota não foi recusada ($TE): $TO"
+  TO="$(PATH="$TB/bin:$PATH" PSQL_RW_OK=1 PSQL_MORDIDA=1 SUPABASE_DB_URL='postgresql://postgres@127.0.0.1:54322/postgres' bash "$TR" --mordida "alter policy p on public.t using (true)" "$TB/t/ok.test.sql" 2>&1)"; TE=$?
+  [ "$TE" -eq 0 ] && printf '%s' "$TO" | grep -q '^MORDEU' && ok "mordida local: teste vermelho com a policy aberta = MORDEU, exit 0" || falha "mordida local saiu $TE: $TO"
+  TO="$(PATH="$TB/bin:$PATH" PSQL_RW_OK=1 SUPABASE_DB_URL='postgresql://postgres@localhost/postgres' bash "$TR" --mordida "select 1" "$TB/t/ok.test.sql" 2>&1)"; TE=$?
+  [ "$TE" -eq 1 ] && printf '%s' "$TO" | grep -q '^NAO_MORDEU' && ok "mordida: teste que passa com a policy aberta = NAO_MORDEU, exit 1" || falha "não mordeu saiu $TE: $TO"
+  TO="$(env -u SUPABASE_DB_URL -u SUPABASE_DB_URL_RO PATH="$TB/bin:$PATH" bash "$TR" "$TB/t" 2>&1)"; TE=$?
+  [ "$TE" -eq 2 ] && ok "runner sem banco: exit 2" || falha "runner sem banco saiu $TE"
+fi
+
 echo "== drift-policies.py: policy viva × última definição nas migrations =="
 DP="$(dirname "$SCRIPT")/drift-policies.py"
 if [ ! -f "$DP" ]; then

@@ -198,6 +198,10 @@ no roteiro acima: "0 linhas" numa tabela vazia não prova nada.
 psql "$SUPABASE_DB_URL_RO" -X -v ator=<uuid do usuário do papel restrito> -f "${CLAUDE_PLUGIN_ROOT}/skills/baseline/scripts/matriz-rls.sql"
 ```
 
+Para a mesma prova virar teste do projeto, que roda toda semana e fica vermelho quando a
+policy muda de sentido: [teste-rls-por-papel.md](teste-rls-por-papel.md) (formato `*.test.sql`,
+SETUP sem dado, matriz mínima com a conta sem vínculo e prova de mordida).
+
 ### Sessão e CSRF (só leitura)
 
 Os dois primeiros comandos só leem o `Set-Cookie` da resposta de login de uma
