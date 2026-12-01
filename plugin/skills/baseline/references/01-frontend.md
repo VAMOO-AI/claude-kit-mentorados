@@ -131,6 +131,10 @@ O caminho que não derruba o site enquanto ninguém decidiu, em duas camadas:
    `report-uri`/`report-to`. Lidos os relatórios de um período combinado, decida
    entre as três saídas e registre.
 
+A política **aplicada** também reporta: sem `report-to`/`report-uri`, a tentativa de XSS que
+ela barra e o recurso legítimo que ela quebra somem calados. O `collect.sh` acusa (LOW) a CSP
+aplicada sem nenhum dos dois.
+
 O endpoint de relatório é superfície pública nova: teto de corpo, rate limit
 (pilar 04) e fora do redirect para `/login` do proxy. `connect-src` montado no
 `next.config` com variável de ambiente é montado **no build**: build sem a

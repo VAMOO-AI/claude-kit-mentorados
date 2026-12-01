@@ -238,6 +238,82 @@ if [ -f "$COLLECT" ]; then
     && ok "cobertura auth_config no findings.json" || falha "cobertura auth_config ausente no findings.json"
 fi
 
+# ───────────── posse em storage.objects (pentest de 26/11: avatar sem posse)
+# "Estar logado" não é dono do arquivo: UPDATE/DELETE sem predicado de posse deixa um usuário
+# trocar ou apagar o arquivo do outro. SELECT que faz EXISTS em outra tabela herda a RLS dela.
+S="$TMP/storage"
+printf '{"name":"fixture"}\n' | grava "$S/package.json"
+grava "$S/supabase/migrations/0001_storage.sql" <<'EOF'
+create policy "avatar troca" on storage.objects for update to authenticated
+  using (bucket_id = 'avatars' and auth.role() = 'authenticated');
+create policy "avatar apaga" on storage.objects for delete to authenticated
+  using (bucket_id = 'avatars' and auth.uid() is not null);
+create policy "doc troca" on storage.objects for update to authenticated
+  using (bucket_id = 'docs' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "doc apaga" on storage.objects for delete to authenticated
+  using (bucket_id = 'docs' and owner_id = (select auth.uid())::text);
+create policy "foto apaga" on storage.objects for delete to authenticated
+  using (bucket_id = 'fotos' and starts_with(storage.filename(name), public.meu_perfil_id() || '-'));
+create policy "midia le" on storage.objects for select to authenticated
+  using (bucket_id = 'midia' and exists (select 1 from public.conversas c
+                                          where c.id::text = (storage.foldername(name))[1]));
+EOF
+python3 -I "$QE" --root "$S" > "$TMP/s.tsv" 2>&1
+echo "· posse em storage.objects"
+grep "storage_sem_posse" "$TMP/s.tsv" | grep -q "avatar troca" && ok "UPDATE com auth.role() = 'authenticated' é acusado" || falha "UPDATE sem posse não acusado: $(head -3 "$TMP/s.tsv")"
+grep "storage_sem_posse" "$TMP/s.tsv" | grep -q "avatar apaga" && ok "DELETE com auth.uid() is not null é acusado (existir não é ser dono)" || falha "DELETE com is not null não acusado"
+grep "storage_sem_posse" "$TMP/s.tsv" | grep -qE "doc troca|doc apaga|foto apaga" \
+  && falha "posse por pasta, owner_id ou prefixo do nome foi acusada" || ok "posse por pasta, owner_id e prefixo do nome passa"
+grep "storage_herda_rls" "$TMP/s.tsv" | grep -q "midia le" && ok "SELECT com EXISTS em outra tabela avisa que herda a RLS dela" || falha "SELECT com EXISTS não avisou a herança"
+cob "$TMP/s.tsv" storage_posse medido && ok "cobertura storage_posse medida" || falha "cobertura storage_posse ausente"
+
+# ───────────── service_role chamando RPC invoker que lê o chamador (pentest de 26/11, MCP)
+# Com service_role não há auth.uid(): a RPC invoker que decide por "quem chama" devolve vazio
+# ou, pior, o helper que trata service_role/jwt nulo como "pode tudo" falha aberto. E lista
+# vazia tratada como "sem filtro" entrega tudo a quem não tem carteira.
+M="$TMP/mcp"
+printf '{"name":"fixture"}\n' | grava "$M/package.json"
+grava "$M/supabase/migrations/0001_rpc.sql" <<'EOF'
+create function public.resumo_invoker() returns bigint language sql stable security invoker
+  as $$ select count(*) from public.vendas where dono = auth.uid() $$;
+create function public.resumo_definer() returns bigint language sql stable
+  as $$ select count(*) from public.vendas where dono = auth.uid() $$
+  security definer set search_path = '';
+create function public.por_parametro(p_codigos text[]) returns bigint language sql stable
+  as $$ select count(*) from public.vendas where p_codigos is null or codigo = any(p_codigos) $$;
+create function public.pode_tudo() returns boolean language sql stable
+  as $$ select coalesce(auth.jwt() ->> 'role', '') = 'service_role' $$;
+create function public.usa_helper() returns bigint language sql stable
+  as $$ select count(*) from public.vendas where public.pode_tudo() $$;
+create function public.filtra(p_codigos text[]) returns bigint language sql stable
+  as $$ select count(*) from public.vendas where cardinality(p_codigos) = 0 or codigo = any(p_codigos) $$;
+EOF
+grava "$M/supabase/functions/mcp/index.ts" <<'EOF'
+import { createClient } from "npm:@supabase/supabase-js@2";
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+export async function resumo() {
+  const a = await admin.rpc('resumo_invoker');
+  const b = await admin.rpc('resumo_definer');
+  const c = await admin.rpc('por_parametro', { p_codigos: ['A1'] });
+  const d = await admin.rpc("usa_helper");
+  return [a, b, c, d];
+}
+EOF
+grava "$M/src/app.ts" <<'EOF'
+import { supabase } from "./cliente";
+export const x = () => supabase.rpc('resumo_invoker');
+EOF
+python3 -I "$QE" --root "$M" > "$TMP/m.tsv" 2>&1
+echo "· service_role × RPC invoker"
+grep "service_role_rpc_invoker" "$TMP/m.tsv" | grep -q "resumo_invoker" && ok "RPC invoker com auth.uid() chamada com service_role é listada" || falha "resumo_invoker não listada: $(grep -v COBERTURA "$TMP/m.tsv" | head -3)"
+grep "service_role_rpc_invoker" "$TMP/m.tsv" | grep -q "usa_helper" && ok "RPC invoker que chama helper que lê o JWT é listada (um nível)" || falha "usa_helper não listada"
+grep "service_role_rpc_invoker" "$TMP/m.tsv" | grep -qE "resumo_definer|por_parametro" && falha "listou definer ou RPC com escopo por parâmetro" || ok "SECURITY DEFINER e escopo por parâmetro ficam fora"
+grep "service_role_rpc_invoker" "$TMP/m.tsv" | grep -q "src/app.ts" && falha "listou chamada do app (sem service_role)" || ok "chamada do app, sem service_role, fica fora"
+grep "^ACHADO" "$TMP/m.tsv" | grep "service_role_rpc_invoker" | grep -qv "^ACHADO	LOW" && falha "service_role_rpc_invoker saiu acima de LOW (é lista de revisão)" || ok "é lista de revisão (LOW), não bloqueio"
+grep "lista_vazia_sem_filtro" "$TMP/m.tsv" | grep -q "filtra" && ok "cardinality(p) = 0 or … (lista vazia = sem filtro) é acusado" || falha "lista vazia como sem filtro não acusada"
+grep "lista_vazia_sem_filtro" "$TMP/m.tsv" | grep -q "por_parametro" && falha "p is null or … foi acusado (NULL = sem filtro é o contrato)" || ok "p is null or … não é acusado"
+cob "$TMP/m.tsv" service_role_rpc medido && ok "cobertura service_role_rpc medida" || falha "cobertura service_role_rpc ausente"
+
 # migrations em src/db/migrations: a pasta é descoberta (num pentest de 11/2026 ficou de fora)
 D="$TMP/desc"; mkdir -p "$D/src/db/migrations"
 printf '{"name":"fixture"}\n' > "$D/package.json"

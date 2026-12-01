@@ -302,6 +302,7 @@ else
 
   sql "$G/c/certo.sql" 'create table public.a (id int);
 alter table public.a enable row level security;
+revoke all on public.a from anon;
 create function public.fa() returns int language sql security definer set search_path = '"''"' as $$ select 1 $$;'
   gate "$G/c" certo.sql
   [ "$GEXIT" -eq 0 ] && ok "certo: passa" || falha "certo reprovou ($GEXIT): $GOUT"
@@ -322,6 +323,9 @@ ALTER TABLE ONLY
   public.c
   ENABLE ROW LEVEL
   SECURITY;
+REVOKE ALL PRIVILEGES
+  ON "public"."c"
+  FROM anon;
 CREATE OR REPLACE FUNCTION public.fc()
 RETURNS int
 AS $corpo$
@@ -362,7 +366,8 @@ alter function public.fh() set search_path = '"''"';'
   [ "$GEXIT" -eq 0 ] && ok "ALTER FUNCTION ... SET search_path no mesmo arquivo conta" || falha "ALTER FUNCTION com search_path não contou: $GOUT"
 
   sql "$G/c/marcada.sql" '-- gate-migration: sem-rls public.h tabela fora da API, sem grant para anon e authenticated
-create table public.h (id int);'
+create table public.h (id int);
+revoke all on public.h from anon, authenticated;'
   gate "$G/c" marcada.sql
   [ "$GEXIT" -eq 0 ] && ok "sem-rls com motivo passa" || falha "a marcação sem-rls com motivo não passou: $GOUT"
   sql "$G/c/marcada-vazia.sql" '-- gate-migration: sem-rls public.h
@@ -375,7 +380,8 @@ create table public.h (id int);'
   arquivo src/db/migrations/001_velha.sql 'create table public.velha (id int);'
   BASE_G="$(git -C "$R" rev-parse HEAD)"
   arquivo src/db/migrations/002_nova.sql 'create table public.nova (id int);
-alter table public.nova enable row level security;'
+alter table public.nova enable row level security;
+revoke all on public.nova from anon;'
   gate "$R"
   if [ "$GEXIT" -eq 1 ] && printf '%s' "$GOUT" | grep -q 'src/db/migrations/001_velha.sql'; then
     ok "sem argumento: acha src/db/migrations pela raizes.sh e reprova a velha"
@@ -486,6 +492,205 @@ create function public.perfil() returns int language sql security definer set se
   [ "$GEXIT" -eq 0 ] && ok "--gates: definer marcada com motivo passa" || falha "definer marcada reprovou: $GOUT"
   gate "$G/v" def-sem-gate.sql
   [ "$GEXIT" -eq 0 ] && printf '%s' "$GOUT" | grep -q 'não medido' && ok "sem --gates: corpo de definer sai 'não medido', sem reprovar" || falha "sem --gates: esperado exit 0 com 'não medido' ($GEXIT): $GOUT"
+fi
+
+echo "== gate de migration: tabela nova sem revoke de anon (regra 6) =="
+# Pentest de 26/11: a tabela nova tinha RLS e mesmo assim anon e authenticated tinham TRUNCATE,
+# REFERENCES e TRIGGER pelo default privilege do Supabase. A RLS não cobre nenhum dos três: um
+# TRUNCATE pelo navegador apaga a tabela inteira. Revogar só SELECT, ou só de public, não tira.
+if [ -f "$GATE" ]; then
+  T6='create table public.t6 (id int);
+alter table public.t6 enable row level security;'
+  sql "$G/r6/sem-revoke.sql" "$T6"
+  gate "$G/r6" sem-revoke.sql
+  if [ "$GEXIT" -eq 1 ] && printf '%s' "$GOUT" | grep -q 'sem-revoke.sql:1.*public\.t6.*anon'; then
+    ok "regra 6: tabela com RLS e sem revoke de anon reprova"
+  else falha "regra 6: tabela sem revoke de anon passou ($GEXIT): $GOUT"; fi
+  sql "$G/r6/parcial.sql" "$T6
+revoke select on public.t6 from anon;"
+  gate "$G/r6" parcial.sql
+  [ "$GEXIT" -eq 1 ] && ok "regra 6: revoke só de SELECT não basta (TRUNCATE continua)" || falha "regra 6: revoke parcial passou: $GOUT"
+  sql "$G/r6/de-public.sql" "$T6
+revoke all on public.t6 from public;"
+  gate "$G/r6" de-public.sql
+  [ "$GEXIT" -eq 1 ] && ok "regra 6: revoke de public não tira o grant de anon" || falha "regra 6: revoke de public passou: $GOUT"
+  sql "$G/r6/all.sql" "$T6
+revoke all
+  on table public.t6
+  from anon, authenticated;"
+  gate "$G/r6" all.sql
+  [ "$GEXIT" -eq 0 ] && ok "regra 6: revoke all de anon (multilinha) passa" || falha "regra 6: revoke all reprovou: $GOUT"
+  sql "$G/r6/trio.sql" "$T6
+revoke truncate, references, trigger on public.t6 from anon;"
+  gate "$G/r6" trio.sql
+  [ "$GEXIT" -eq 0 ] && ok "regra 6: revoke de truncate, references e trigger passa" || falha "regra 6: revoke do trio reprovou: $GOUT"
+  sql "$G/r6/schema-depois.sql" "$T6
+revoke all on all tables in schema public from anon;"
+  gate "$G/r6" schema-depois.sql
+  [ "$GEXIT" -eq 0 ] && ok "regra 6: revoke em todas as tabelas do schema, depois do create, passa" || falha "regra 6: revoke do schema depois reprovou: $GOUT"
+  sql "$G/r6/schema-antes.sql" "revoke all on all tables in schema public from anon;
+$T6"
+  gate "$G/r6" schema-antes.sql
+  [ "$GEXIT" -eq 1 ] && ok "regra 6: revoke do schema ANTES do create não cobre a tabela nova" || falha "regra 6: revoke do schema antes passou: $GOUT"
+  sql "$G/r6/default.sql" "alter default privileges in schema public
+  revoke all on tables from anon;
+$T6"
+  gate "$G/r6" default.sql
+  [ "$GEXIT" -eq 0 ] && ok "regra 6: alter default privileges antes do create passa" || falha "regra 6: default privileges reprovou: $GOUT"
+  sql "$G/r6/marcada.sql" "-- gate-migration: anon public.t6 catálogo público; anon só lê, RLS de select
+$T6"
+  gate "$G/r6" marcada.sql
+  [ "$GEXIT" -eq 0 ] && ok "regra 6: tabela marcada 'anon' com motivo passa" || falha "regra 6: tabela marcada reprovou: $GOUT"
+
+  # default privileges numa migration ANTIGA vale para a nova (--desde só lê a nova)
+  repo gate-default
+  arquivo supabase/migrations/001_default.sql 'alter default privileges in schema public revoke all on tables from anon;'
+  BASE_D="$(git -C "$R" rev-parse HEAD)"
+  arquivo supabase/migrations/002_nova.sql "$T6"
+  gate "$R" --desde "$BASE_D"
+  [ "$GEXIT" -eq 0 ] && ok "regra 6: default privileges de migration antiga cobre a nova no --desde" || falha "regra 6: --desde ignorou o default privileges antigo ($GEXIT): $GOUT"
+fi
+
+echo "== allowlist-banco.py: banco vivo × allowlist versionada (definer e privilégios) =="
+# Pentest de 26/11: o lint 0029 virou ruído aceito em bloco e o baseline aceitava views "fechadas
+# por GRANT" que tinham escrita e TRUNCATE para anon. Cada grant que a RLS não segura precisa de
+# item com motivo e revisar_em; vencido ou sem motivo volta como achado. O CI não tem banco: o
+# teste usa a saída do psql (-At -F TAB) das consultas Q1 e Q2.
+AB="$(dirname "$SCRIPT")/allowlist-banco.py"
+if [ ! -f "$AB" ]; then
+  falha "script ausente: $AB"
+else
+  for q in q1-definer q2-fora-da-rls; do
+    f="$(dirname "$SCRIPT")/sql/$q.sql"
+    [ -f "$f" ] && grep -q "\\\\ir sql/$q.sql" "$(dirname "$SCRIPT")/estado-do-banco.sql" \
+      && ok "estado-do-banco.sql inclui sql/$q.sql (um dono só para a consulta)" || falha "sql/$q.sql ausente ou não incluído pelo estado-do-banco.sql"
+    escreve="$(grep -vE '^[[:space:]]*(--|\\)' "$f" 2>/dev/null | grep -inE '^[[:space:]]*(insert|update|delete|truncate|drop|alter|create|grant|revoke|copy|call|do|commit|merge)\b' | head -2)"
+    [ -z "$escreve" ] && ok "sql/$q.sql não tem comando que escreve" || falha "sql/$q.sql escreve: $escreve"
+  done
+  A="$TMP/allow"; mkdir -p "$A"
+  printf 'aprova(integer)\tpostgres\tt\tt\tf\tf\naprova(text)\tpostgres\tt\tt\tf\tf\nsolta()\tpostgres\tt\tf\tf\tf\n' > "$A/q1.tsv"
+  printf '{"itens":[
+ {"funcao":"public.aprova","papeis":["anon","authenticated"],"motivo":"chama o gate de papel","dono":"x","revisar_em":"2027-05-30"},
+ {"funcao":"public.velha()","papeis":["authenticated"],"motivo":"x","dono":"x","revisar_em":"2027-05-30"}]}\n' > "$A/def.json"
+  AOUT="$(python3 "$AB" --definer "$A/def.json" --tsv "$A/q1.tsv" --hoje 2026-12-01 2>&1)"; AEXIT=$?
+  [ "$AEXIT" -eq 1 ] && ok "definer: diferença sai 1" || falha "definer saiu $AEXIT: $AOUT"
+  printf '%s' "$AOUT" | grep -q '^OK aprova(integer)' && printf '%s' "$AOUT" | grep -q '^OK aprova(text)' \
+    && ok "definer: nome sem parênteses cobre as sobrecargas" || falha "definer: sobrecargas não cobertas: $AOUT"
+  printf '%s' "$AOUT" | grep -q '^NAO_LISTADA solta(): anon' && ok "definer: função executável fora da allowlist = NAO_LISTADA" || falha "definer: solta() não saiu NAO_LISTADA: $AOUT"
+  printf '%s' "$AOUT" | grep -q '^SOBRA velha()' && ok "definer: item que o banco não tem = SOBRA" || falha "definer: velha() não saiu SOBRA: $AOUT"
+  printf 'vitrine\tview\tf\tanon\tSELECT\tSELECT\ntrunc\ttabela\tt\tanon\tTRUNCATE\tTRUNCATE\naberta\ttabela\tf\tanon\tSELECT, INSERT, TRUNCATE\tSELECT, INSERT, TRUNCATE\n' > "$A/q2.tsv"
+  printf '{"itens":[
+ {"objeto":"public.vitrine","papel":"anon","privilegios":["SELECT"],"motivo":"catálogo","revisar_em":"2026-01-01"},
+ {"objeto":"trunc","papel":"anon","privilegios":["TRUNCATE"],"motivo":"","revisar_em":"2027-01-01"},
+ {"objeto":"aberta","papel":"anon","privilegios":["SELECT"],"motivo":"leitura pública","revisar_em":"2027-01-01"}]}\n' > "$A/priv.json"
+  POUT="$(python3 "$AB" --privilegios "$A/priv.json" --tsv "$A/q2.tsv" --hoje 2026-12-01 2>&1)"
+  printf '%s' "$POUT" | grep -q '^VENCIDA vitrine (anon)' && ok "privilégios: revisar_em passado = VENCIDA" || falha "vitrine vencida não acusada: $POUT"
+  printf '%s' "$POUT" | grep -q '^SEM_MOTIVO trunc (anon)' && ok "privilégios: item sem motivo não vale" || falha "trunc sem motivo não acusado: $POUT"
+  printf '%s' "$POUT" | grep -q '^NAO_LISTADA aberta (anon): INSERT, TRUNCATE' && ok "privilégios: escrita além do listado = NAO_LISTADA só do que sobra" || falha "aberta não saiu NAO_LISTADA de INSERT, TRUNCATE: $POUT"
+  printf '{"itens":[{"objeto":"vitrine","papel":"anon","privilegios":["SELECT"],"motivo":"catálogo","revisar_em":"2027-01-01"}]}\n' > "$A/ok.json"
+  printf 'vitrine\tview\tf\tanon\tSELECT\tSELECT\n' > "$A/q2ok.tsv"
+  python3 "$AB" --privilegios "$A/ok.json" --tsv "$A/q2ok.tsv" --hoje 2026-12-01 >/dev/null 2>&1 && ok "privilégios: tudo listado e válido sai 0" || falha "allowlist que bate não saiu 0"
+  GOUT2="$(python3 "$AB" --definer "$A/def.json" --tsv "$A/q1.tsv" --gerar 2>&1)"
+  printf '%s' "$GOUT2" | jq -e '.itens | length == 3 and all(.motivo == "")' >/dev/null 2>&1 \
+    && ok "--gerar: esqueleto com um item por função e motivo vazio (não vale até alguém escrever)" || falha "--gerar não gerou o esqueleto: $GOUT2"
+  NOUT="$(env -u SUPABASE_DB_URL -u SUPABASE_DB_URL_RO python3 "$AB" --definer "$A/def.json" 2>&1)"; NEXIT=$?
+  [ "$NEXIT" -eq 2 ] && ok "sem banco e sem --tsv: exit 2 (não medido)" || falha "sem banco saiu $NEXIT: $NOUT"
+  NOUT="$(python3 "$AB" --definer "$A/nao-existe.json" --tsv "$A/q1.tsv" 2>&1)"; NEXIT=$?
+  [ "$NEXIT" -eq 2 ] && printf '%s' "$NOUT" | grep -q -- '--gerar' && ok "sem allowlist: exit 2 e aponta o --gerar" || falha "sem allowlist saiu $NEXIT: $NOUT"
+fi
+echo "== collect.sh pilar 02: allowlist versionada × banco vivo =="
+# psql falso: devolve a Q1 ou a Q2 conforme o -f. O collect só roda com allowlist no repo e
+# acesso ao banco; sem um dos dois, a cobertura diz o que falta e como gerar.
+repo allow-collect
+arquivo supabase/migrations/001.sql 'create table public.t (id int);
+alter table public.t enable row level security;'
+PB="$TMP/allow-psql"; mkdir -p "$PB"
+cat > "$PB/psql" <<'PSQL'
+#!/bin/sh
+case "$*" in
+  *q1-definer*) printf 'solta()\tpostgres\tt\tf\tf\tf\n' ;;
+  *q2-fora-da-rls*) printf 't\ttabela\tt\tanon\tTRUNCATE\tTRUNCATE\n' ;;
+  *) exit 1 ;;
+esac
+PSQL
+chmod +x "$PB/psql"
+env -u SUPABASE_DB_URL -u SUPABASE_DB_URL_RO bash "$SCRIPT" --root "$R" --out "$TMP/out-al0" --pilar 02,07 >/dev/null 2>&1
+jq -e '.coverage[] | select(.pilar=="02" and .check=="allowlist_definer" and .status=="nao_medido" and (.reason|test("--gerar")))' "$TMP/out-al0/findings.json" >/dev/null 2>&1 \
+  && ok "sem allowlist no repo: allowlist_definer nao_medido, apontando o --gerar" || falha "sem allowlist: cobertura allowlist_definer ausente ou sem o --gerar"
+arquivo scripts/definer-allowlist.json '{"itens":[]}'
+arquivo scripts/privilegios-allowlist.json '{"itens":[]}'
+PATH="$PB:$PATH" SUPABASE_DB_URL=x bash "$SCRIPT" --root "$R" --out "$TMP/out-al1" --pilar 02,07 >/dev/null 2>&1
+jq -e '.findings[] | select(.pilar=="02" and (.title|test("allowlist")) and (.detail|test("solta")))' "$TMP/out-al1/findings.json" >/dev/null 2>&1 \
+  && ok "função definer fora da allowlist vira finding do pilar 02" || falha "solta() fora da allowlist não virou finding: $(jq -c '[.findings[]|select(.pilar=="02")|.title]' "$TMP/out-al1/findings.json" 2>/dev/null)"
+jq -e '.findings[] | select(.pilar=="02" and .severity=="HIGH" and (.detail|test("TRUNCATE")))' "$TMP/out-al1/findings.json" >/dev/null 2>&1 \
+  && ok "TRUNCATE para anon fora da allowlist vira HIGH" || falha "TRUNCATE fora da allowlist não virou HIGH"
+jq -e '.coverage[] | select(.check=="allowlist_privilegios" and .status=="medido")' "$TMP/out-al1/findings.json" >/dev/null 2>&1 \
+  && ok "cobertura allowlist_privilegios medida" || falha "cobertura allowlist_privilegios não saiu medida"
+env -u SUPABASE_DB_URL -u SUPABASE_DB_URL_RO bash "$SCRIPT" --root "$R" --out "$TMP/out-al2" --pilar 02,07 >/dev/null 2>&1
+jq -e '.coverage[] | select(.check=="allowlist_definer" and .status=="nao_medido" and (.reason|test("banco")))' "$TMP/out-al2/findings.json" >/dev/null 2>&1 \
+  && ok "allowlist sem acesso ao banco: nao_medido dizendo que falta o banco" || falha "allowlist sem banco não saiu nao_medido"
+
+if [ -f "$GATE" ]; then
+  # o gate da regra 5 aceita a mesma allowlist, com a mesma regra de validade
+  printf '{"itens":[{"funcao":"public.apaga(integer)","papeis":["authenticated"],"motivo":"o corpo filtra por dono","revisar_em":"2099-01-01"}]}\n' > "$G/v/def-ok.json"
+  printf '{"itens":[{"funcao":"public.apaga","papeis":["authenticated"],"motivo":"","revisar_em":"2099-01-01"}]}\n' > "$G/v/def-sem-motivo.json"
+  printf '{"itens":[{"funcao":"public.apaga","papeis":["authenticated"],"motivo":"x","revisar_em":"2020-01-01"}]}\n' > "$G/v/def-vencida.json"
+  gate "$G/v" def-sem-gate.sql --gates eh_gestor --allowlist def-ok.json
+  [ "$GEXIT" -eq 0 ] && ok "--allowlist: função listada com motivo e data passa na regra 5" || falha "--allowlist válida não contou ($GEXIT): $GOUT"
+  gate "$G/v" def-sem-gate.sql --gates eh_gestor --allowlist def-sem-motivo.json
+  [ "$GEXIT" -eq 1 ] && ok "--allowlist: item sem motivo não libera a função" || falha "--allowlist sem motivo liberou: $GOUT"
+  gate "$G/v" def-sem-gate.sql --gates eh_gestor --allowlist def-vencida.json
+  [ "$GEXIT" -eq 1 ] && printf '%s' "$GOUT" | grep -qi 'venc' && ok "--allowlist: item vencido não libera e o gate diz que venceu" || falha "--allowlist vencida liberou ou calou: $GOUT"
+  gate "$G/v" def-sem-gate.sql --gates eh_gestor --allowlist nao-existe.json
+  [ "$GEXIT" -eq 2 ] && ok "--allowlist que não existe: exit 2 (não medido)" || falha "--allowlist ausente saiu $GEXIT: $GOUT"
+fi
+
+echo "== testes-rls.sh e templates/teste-rls: RLS por papel com denominador =="
+# Pentest de 26/11: "0 linhas" sem denominador deu falso positivo, e o fail-open da conta sem
+# carteira passou. O teste falha em SETUP sem dado, o runner roda só leitura e a prova de
+# mordida (ALTER POLICY, lock ACCESS EXCLUSIVE) é recusada fora de banco local.
+TR="$(dirname "$SCRIPT")/testes-rls.sh"
+TT="$RAIZ/plugin/templates/teste-rls"
+for t in papel paridade; do
+  f="$TT/$t.test.sql"
+  [ -f "$f" ] || { falha "template ausente: $f"; continue; }
+  grep -q "SETUP:" "$f" && grep -q "FALHOU:" "$f" && ok "$t.test.sql: falha em SETUP sem dado e em FALHOU com o número" || falha "$t.test.sql sem SETUP:/FALHOU:"
+  escreve="$(grep -vE '^[[:space:]]*--' "$f" | grep -inE '^[[:space:]]*((insert|update|delete|truncate|drop|alter|create|grant|revoke|commit)\b|begin[[:space:]]*((transaction|work)[^;]*)?;)' | head -2)"
+  [ -z "$escreve" ] && ok "$t.test.sql não escreve nem abre/fecha transação" || falha "$t.test.sql: $escreve"
+done
+grep -q "não vínculo\|sem vínculo" "$TT/papel.test.sql" && ok "papel.test.sql tem a conta sem vínculo" || falha "papel.test.sql sem a conta sem vínculo"
+grep -q "'{}'" "$TT/paridade.test.sql" && ok "paridade.test.sql prova que escopo vazio devolve 0" || falha "paridade.test.sql não testa a lista vazia"
+if [ ! -f "$TR" ]; then
+  falha "script ausente: $TR"
+else
+  TB="$TMP/trls"; mkdir -p "$TB/bin" "$TB/t"
+  cat > "$TB/bin/psql" <<'PSQL'
+#!/bin/sh
+case "$*" in *"read only"*) : ;; *) [ -z "$PSQL_RW_OK" ] && { echo "ERROR: escreveu fora da mordida" >&2; exit 3; } ;; esac
+case "$*" in
+  *setup.test.sql*) echo "ERROR:  SETUP: nenhum ator" >&2; exit 3 ;;
+  *falha.test.sql*) echo "ERROR:  FALHOU: vê 8 de 5 dele" >&2; exit 3 ;;
+  *) [ -n "$PSQL_MORDIDA" ] && { echo "ERROR:  FALHOU: vê 8 de 5" >&2; exit 3; }; exit 0 ;;
+esac
+PSQL
+  chmod +x "$TB/bin/psql"
+  : > "$TB/t/ok.test.sql"
+  TO="$(PATH="$TB/bin:$PATH" SUPABASE_DB_URL_RO=x bash "$TR" "$TB/t" 2>&1)"; TE=$?
+  [ "$TE" -eq 0 ] && printf '%s' "$TO" | grep -q '^PASSOU' && ok "runner: teste que passa = PASSOU, exit 0, em transação read only" || falha "runner ok saiu $TE: $TO"
+  : > "$TB/t/setup.test.sql"
+  TO="$(PATH="$TB/bin:$PATH" SUPABASE_DB_URL_RO=x bash "$TR" "$TB/t" 2>&1)"; TE=$?
+  [ "$TE" -eq 2 ] && printf '%s' "$TO" | grep -q '^SETUP' && ok "runner: SETUP é não medido (exit 2), nunca verde" || falha "runner com SETUP saiu $TE: $TO"
+  : > "$TB/t/falha.test.sql"
+  TO="$(PATH="$TB/bin:$PATH" SUPABASE_DB_URL_RO=x bash "$TR" "$TB/t" 2>&1)"; TE=$?
+  [ "$TE" -eq 1 ] && printf '%s' "$TO" | grep -q '^FALHOU.*8 de 5' && ok "runner: FALHOU com a mensagem do teste, exit 1" || falha "runner com falha saiu $TE: $TO"
+  TO="$(PATH="$TB/bin:$PATH" SUPABASE_DB_URL='postgresql://u@db.prod.exemplo.co:5432/postgres' bash "$TR" --mordida "alter policy p on public.t using (true)" "$TB/t/ok.test.sql" 2>&1)"; TE=$?
+  [ "$TE" -eq 2 ] && printf '%s' "$TO" | grep -q '^RECUSADO' && ok "mordida em host remoto é recusada (lock ACCESS EXCLUSIVE)" || falha "mordida remota não foi recusada ($TE): $TO"
+  TO="$(PATH="$TB/bin:$PATH" PSQL_RW_OK=1 PSQL_MORDIDA=1 SUPABASE_DB_URL='postgresql://postgres@127.0.0.1:54322/postgres' bash "$TR" --mordida "alter policy p on public.t using (true)" "$TB/t/ok.test.sql" 2>&1)"; TE=$?
+  [ "$TE" -eq 0 ] && printf '%s' "$TO" | grep -q '^MORDEU' && ok "mordida local: teste vermelho com a policy aberta = MORDEU, exit 0" || falha "mordida local saiu $TE: $TO"
+  TO="$(PATH="$TB/bin:$PATH" PSQL_RW_OK=1 SUPABASE_DB_URL='postgresql://postgres@localhost/postgres' bash "$TR" --mordida "select 1" "$TB/t/ok.test.sql" 2>&1)"; TE=$?
+  [ "$TE" -eq 1 ] && printf '%s' "$TO" | grep -q '^NAO_MORDEU' && ok "mordida: teste que passa com a policy aberta = NAO_MORDEU, exit 1" || falha "não mordeu saiu $TE: $TO"
+  TO="$(env -u SUPABASE_DB_URL -u SUPABASE_DB_URL_RO PATH="$TB/bin:$PATH" bash "$TR" "$TB/t" 2>&1)"; TE=$?
+  [ "$TE" -eq 2 ] && ok "runner sem banco: exit 2" || falha "runner sem banco saiu $TE"
 fi
 
 echo "== drift-policies.py: policy viva × última definição nas migrations =="

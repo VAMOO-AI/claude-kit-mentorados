@@ -21,6 +21,9 @@ banco.
       header — nunca em query string, nunca em body.
 - [ ] **Função sem verificação de JWT está em allowlist explícita**, e cada uma
       tem auth própria *provada*.
+      O `verify_jwt` que vale é o do deploy, não o do `config.toml`: o
+      `scripts/deploy-diff.sh` compara as functions no ar (Management API) com a pasta
+      e com o declarado, e acusa a função publicada sem pasta (código morto no ar).
 - [ ] Job agendado autentica com segredo próprio, não com a anon key.
 - [ ] Falha de limite retorna `429` com `Retry-After`, e é logada.
 - [ ] **O login tem limite próprio, por IP e por identidade.** O gatilho deste
@@ -41,7 +44,10 @@ imports locais e o middleware/proxy (lista de rotas públicas e exclusão do
 matcher) e separa: rota pública com token no caminho, busca, escrita ou
 chamada paga sem limite (MEDIUM); rota com sessão que faz busca livre ou
 consulta em lote (LOW); segredo de máquina que autentica rotas de duas ou mais
-famílias (LOW).
+famílias (LOW). A RPC `SECURITY DEFINER` que `anon` executa é rota pública sem arquivo
+de rota: o `collect.sh` lê o estado efetivo das migrations (`familias-rpc.py` da
+auditoria-seguranca, com o grant padrão do Supabase) e acusa (MEDIUM) a que não chama um
+limitador no corpo.
 
 ```bash
 python3 -I "${CLAUDE_PLUGIN_ROOT}/skills/baseline/scripts/rotas-next.py" --root . | grep '04'
@@ -305,6 +311,18 @@ curl -s -X POST "https://<host>/auth/login" -H 'content-type: application/json' 
 # corpos diferentes = enumeração de usuário. Diferença de tempo só conta medida em pares
 # alternados, com repetição: uma chamada de cada não separa o vazamento do ruído da rede.
 ```
+
+**O login próprio não é a única porta.** Com Supabase Auth, o "esqueci a senha" é o
+`/auth/v1/recover` do GoTrue, e o desafio é o CAPTCHA do painel (Attack Protection), que o
+`/auth/v1/settings` não mostra. Num pentest de 11/2026 o login do app tinha paridade e o
+`recover` enumerava, com o captcha desligado. A `sonda-auth-viva.sh` lê os dois:
+
+- `security_captcha_enabled` e o provedor, pela Management API (com `SUPABASE_ACCESS_TOKEN`).
+  A resposta traz `security_captcha_secret`: a sonda nunca o imprime, e você também não.
+- A paridade do `recover`, só com `RECOVER_EMAIL_TESTE` (conta de teste do próprio time, que
+  recebe o e-mail de redefinição) e um endereço `.invalid`: dois POST, status e corpo
+  comparados. É a única exceção da política de alvo para produção própria
+  ([08-perimetro-dinamico.md](08-perimetro-dinamico.md)); em alvo de cliente, nunca.
 
 ## Armadilhas
 

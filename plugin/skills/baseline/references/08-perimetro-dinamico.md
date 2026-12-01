@@ -18,7 +18,7 @@ chama.
 | `preview` | ZAP + as seis sondas | Deploy de preview da Vercel **do próprio projeto** (o time de quem audita), listado no contrato |
 | `staging` | ZAP + as seis sondas | Ambiente de staging **do próprio projeto**, listado no contrato |
 | `cliente-autorizado` | ZAP sem formulário + sondas só de leitura (tabela abaixo) | Autorização por escrito do cliente registrada no `.context` do projeto, com o host no escopo e a data dentro da janela |
-| produção (própria ou de cliente) | nada desta fase | O `curl -sSI` passivo do `08-perimetro.md` continua valendo; o resto, não |
+| produção (própria ou de cliente) | nada desta fase | O `curl -sSI` passivo do `08-perimetro.md` continua valendo; o resto, não. Única exceção, só em produção **própria**: a paridade do `/auth/v1/recover` da `sonda-auth-viva.sh` com `RECOVER_EMAIL_TESTE` (dois POST, um para conta de teste do time, um para endereço `.invalid`), porque projeto que só tem produção não teria outro lugar para medir a enumeração |
 | qualquer outro host | nada | Pare e diga à pessoa que o alvo está fora da política |
 
 **Em ambiente de cliente nada escreve:** só `GET`, `HEAD` e `OPTIONS`, sem sessão autenticada.

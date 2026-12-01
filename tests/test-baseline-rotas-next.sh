@@ -412,6 +412,12 @@ FIM
   ( cd "$H" && git add -A && git commit -qm headers ) >/dev/null 2>&1
   bash "$COLLECT" --root "$H" --out "$TMP/c-h2" --pilar 01,04,07 >/dev/null 2>&1
   t1 c-h2 | grep -qE "Headers de segurança|Report-Only|Nenhuma CSP" && falha "com tudo declarado ainda acusa: $(t1 c-h2 | tr '\n' '|')" || ok "com os headers e a CSP aplicada, nada disso é acusado"
+  # pentest de 26/11: CSP aplicada sem report-to, a tentativa de XSS barrada não chega a ninguém
+  t1 c-h2 | grep -q "CSP aplicada sem report-to" && ok "CSP aplicada sem report-to/report-uri é acusada" || falha "CSP aplicada sem report-to não acusada: $(t1 c-h2 | tr '\n' '|')"
+  sed -i.bak "s#frame-ancestors 'none'#frame-ancestors 'none'; report-to csp#" "$H/next.config.ts" && rm -f "$H/next.config.ts.bak"
+  ( cd "$H" && git add -A && git commit -qm report ) >/dev/null 2>&1
+  bash "$COLLECT" --root "$H" --out "$TMP/c-h3" --pilar 01,04,07 >/dev/null 2>&1
+  t1 c-h3 | grep -q "CSP aplicada sem report-to" && falha "CSP com report-to ainda acusada" || ok "CSP aplicada com report-to não é acusada"
 fi
 
 echo

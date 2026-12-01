@@ -123,6 +123,12 @@ create policy "financeiro exige aal2" on public.faturamento
 Sem essa função na policy, o MFA é uma tela: o token de AAL1 continua valendo no
 PostgREST.
 
+**A edge function é a outra porta.** Edge que valida o usuário (`getUser`) e depois usa a chave
+de serviço passa por cima da RLS que cobra o aal2: com token AAL1, ela entrega o que a policy
+negaria. Cada edge assim confere o claim `aal` (ou `getAuthenticatorAssuranceLevel`), ou leva
+no `index.ts` o comentário `baseline: sem-aal2 <motivo>`. O `collect.sh` (pilar 04) acusa a
+que não faz nenhum dos dois, só em projeto que cita aal2.
+
 **Quantas contas privilegiadas têm fator cadastrado.** "MFA obrigatório" na tela não diz
 nada sobre o estado real: em dois pentests de 11/2026 havia admin sem fator, e num deles a
 página de configurações dizia "2FA obrigatório e ativo". Conte, só leitura, e devolva a
@@ -197,6 +203,10 @@ no roteiro acima: "0 linhas" numa tabela vazia não prova nada.
 ```bash
 psql "$SUPABASE_DB_URL_RO" -X -v ator=<uuid do usuário do papel restrito> -f "${CLAUDE_PLUGIN_ROOT}/skills/baseline/scripts/matriz-rls.sql"
 ```
+
+Para a mesma prova virar teste do projeto, que roda toda semana e fica vermelho quando a
+policy muda de sentido: [teste-rls-por-papel.md](teste-rls-por-papel.md) (formato `*.test.sql`,
+SETUP sem dado, matriz mínima com a conta sem vínculo e prova de mordida).
 
 ### Sessão e CSRF (só leitura)
 

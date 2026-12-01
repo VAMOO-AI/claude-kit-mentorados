@@ -56,5 +56,14 @@ Manual, depois do merge e dos gates verdes, da raiz do projeto:
 <ex.: npx vercel@59.25.0 deploy --prod>
 ```
 
+## Revisão de segurança do diff (projeto com Supabase; apague se não tem banco)
+O `/security-review` só vê o diff, não o banco. Em toda revisão de PR, pergunte também:
+- Migration com `CREATE TABLE`: tem `ENABLE ROW LEVEL SECURITY` e `revoke all ... from anon` no mesmo arquivo? (o grant padrão dá TRUNCATE a anon, e a RLS não cobre)
+- `CREATE VIEW`: roda como o dono? Então tem predicado de escopo no `WHERE` e `revoke ... from anon`. Trocar para `security_invoker` sem a policy equivalente zera o dado de todos.
+- `SECURITY DEFINER`: tem `set search_path`, o corpo chama o gate de papel (`auth.uid() is null` não é gate), e quem executa está revogado de `public, anon` (e de `authenticated`, se só o servidor chama)?
+- Policy nova: em `storage.objects`, `update`/`delete` exigem posse (`owner_id`/pasta = `auth.uid()`), não só "estar logado". Tem teste por papel com denominador (`*.test.sql`)?
+- Edge ou job com `service_role`: de onde vem o escopo do ator? Tem de ir por parâmetro, com teste de paridade contra o JWT do ator.
+- Função que devolve booleano de acesso: o que ela devolve para `service_role`, para JWT nulo e para lista vazia? Lista vazia é "nada", nunca "sem filtro".
+
 ## Limites
 - <o que o agente não faz sem pedir: deploy, migration em produção, mensagem para cliente>
