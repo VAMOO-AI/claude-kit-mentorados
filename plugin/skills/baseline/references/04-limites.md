@@ -44,7 +44,10 @@ imports locais e o middleware/proxy (lista de rotas públicas e exclusão do
 matcher) e separa: rota pública com token no caminho, busca, escrita ou
 chamada paga sem limite (MEDIUM); rota com sessão que faz busca livre ou
 consulta em lote (LOW); segredo de máquina que autentica rotas de duas ou mais
-famílias (LOW).
+famílias (LOW). A RPC `SECURITY DEFINER` que `anon` executa é rota pública sem arquivo
+de rota: o `collect.sh` lê o estado efetivo das migrations (`familias-rpc.py` da
+auditoria-seguranca, com o grant padrão do Supabase) e acusa (MEDIUM) a que não chama um
+limitador no corpo.
 
 ```bash
 python3 -I "${CLAUDE_PLUGIN_ROOT}/skills/baseline/scripts/rotas-next.py" --root . | grep '04'

@@ -53,6 +53,43 @@ case "$det" in *cron-antigo*) falha "verifyCronSecret deixou de contar como guar
 cob="$(jq -r '.coverage[]? | select(.pilar=="04" and .check=="edge_auth") | .reason' "$J" 2>/dev/null)"
 case "$cob" in "3 funções"*) ok "_shared fica fora da contagem (3 funções)" ;; *) falha "cobertura inesperada: ${cob:-<vazia>}" ;; esac
 
+echo "== pilar 04: aal2 por edge sensível e rate limit por RPC anônima (F10) =="
+# Pentest de 26/11: o projeto exigia aal2 nas policies, mas a edge com service_role que agia em
+# nome do usuário não conferia o aal; e o rate limit "existia" porque havia um 429 em algum lugar.
+A="$TMP/aal"; mkdir -p "$A/supabase/functions/"{exporta,publica,_shared} "$A/supabase/migrations"
+printf '{"name":"fixture"}\n' > "$A/package.json"
+cat > "$A/supabase/migrations/001.sql" <<'SQL'
+create function public.auth_has_aal2() returns boolean language sql stable as $$ select (auth.jwt() ->> 'aal') = 'aal2' $$;
+create function public.busca_cpf(p text) returns int language plpgsql security definer set search_path = '' as $$ begin return 1; end $$;
+create function public.busca_ok(p text) returns int language plpgsql security definer set search_path = '' as $$ begin perform public.rate_limit_take('b', 5); return 1; end $$;
+SQL
+cat > "$A/supabase/functions/exporta/index.ts" <<'TS'
+import { createClient } from "npm:@supabase/supabase-js@2";
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+Deno.serve(async (req) => { const { data } = await admin.auth.getUser(req.headers.get("authorization")!); return new Response(JSON.stringify(data)); });
+TS
+cat > "$A/supabase/functions/publica/index.ts" <<'TS'
+// baseline: sem-aal2 webhook do provedor de pagamento, autentica por HMAC
+import { createClient } from "npm:@supabase/supabase-js@2";
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+Deno.serve(async (req) => { const u = await admin.auth.getUser(req.headers.get("authorization")!); return new Response("ok"); });
+TS
+( cd "$A" && git init -q -b main . && git config user.email t@t && git config user.name t && git config commit.gpgsign false && git add -A && git commit -qm base ) >/dev/null 2>&1
+bash "$SCRIPT" --root "$A" --out "$TMP/out-aal" --pilar 04 >/dev/null 2>&1
+JA="$TMP/out-aal/findings.json"
+d="$(jq -r '.findings[] | select(.pilar=="04" and (.title|test("aal2"))) | .detail' "$JA" 2>/dev/null)"
+case "$d" in *exporta*) ok "edge com service_role e getUser sem aal = achado, no projeto que usa aal2" ;; *) falha "edge sem aal2 não acusada: ${d:-<sem finding>}" ;; esac
+case "$d" in *publica*) falha "a marca 'baseline: sem-aal2 <motivo>' não valeu: $d" ;; *) ok "marca 'baseline: sem-aal2 <motivo>' tira a edge da lista" ;; esac
+r="$(jq -r '.findings[] | select(.pilar=="04" and (.title|test("RPC .*anon"))) | .detail' "$JA" 2>/dev/null)"
+case "$r" in *busca_cpf*) ok "RPC SECURITY DEFINER que anon executa sem rate limit = achado" ;; *) falha "busca_cpf não acusada: ${r:-<sem finding>}" ;; esac
+case "$r" in *busca_ok*) falha "RPC com rate_limit no corpo foi acusada: $r" ;; *) ok "RPC com limitador no corpo não é acusada" ;; esac
+B="$TMP/semaal"; mkdir -p "$B/supabase/functions/exporta"; printf '{"name":"f"}\n' > "$B/package.json"
+cp "$A/supabase/functions/exporta/index.ts" "$B/supabase/functions/exporta/"
+( cd "$B" && git init -q -b main . && git config user.email t@t && git config user.name t && git config commit.gpgsign false && git add -A && git commit -qm base ) >/dev/null 2>&1
+bash "$SCRIPT" --root "$B" --out "$TMP/out-semaal" --pilar 04 >/dev/null 2>&1
+jq -e '.findings[] | select(.title|test("aal2"))' "$TMP/out-semaal/findings.json" >/dev/null 2>&1 && falha "projeto sem MFA recebeu achado de aal2" || ok "projeto que não usa aal2 não recebe o achado"
+jq -e '.coverage[] | select(.check=="edge_aal2" and .status=="nao_medido")' "$TMP/out-semaal/findings.json" >/dev/null 2>&1 && ok "sem aal2 no projeto: edge_aal2 nao_medido, dizendo por quê" || falha "cobertura edge_aal2 ausente no projeto sem MFA"
+
 echo "== deploy-diff.sh: functions no ar × pasta × verify_jwt =="
 # Pentest de 26/11: functions apagadas do repo continuavam no ar e o gate lia o diretório, não o
 # deploy. O verify_jwt que vale é o do deploy, não o do config.toml.

@@ -240,6 +240,27 @@ acha "$TMP/g.out" definer_le_segredo_sem_chamador "cofre_ler" \
 grep '^ACHADO' "$TMP/g.out" | grep -q "cofre_fechada" && falha "função revogada dos três papéis foi acusada" || ok "revoke de public, anon e authenticated fecha"
 grep '^ACHADO' "$TMP/g.out" | grep -q "cofre_do_dono" && falha "função que filtra por auth.uid() foi acusada" || ok "leitura filtrada por auth.uid() não é acusada"
 
+# ───────────── EXPOSTA: o que anon executa, e se o corpo tem rate limit (pentest de 26/11, F10)
+# A RPC que anon chama é endpoint público sem login: sem limite, enumeração e custo à vontade.
+E="$TMP/exposta"
+grava "$E/supabase/migrations/0001.sql" <<'EOF'
+create function public.busca_cpf(p text) returns int language plpgsql security definer set search_path = '' as $$
+begin return 1; end $$;
+create function public.busca_limitada(p text) returns int language plpgsql security definer set search_path = '' as $$
+begin perform public.rate_limit_take('busca', 10); return 1; end $$;
+create function public.fechada() returns int language sql security definer set search_path = '' as $$ select 1 $$;
+revoke execute on function public.fechada() from public, anon, authenticated;
+create function public.so_logado() returns int language sql security definer set search_path = '' as $$ select 1 $$;
+revoke execute on function public.so_logado() from public, anon;
+create function public.no_cadastro() returns trigger language plpgsql security definer set search_path = '' as $$
+begin return new; end $$;
+EOF
+python3 -I "$FR" --root "$E" > "$TMP/e.out" 2>&1
+grep -q "$(printf 'EXPOSTA\tbusca_cpf\t')" "$TMP/e.out" && grep "$(printf 'EXPOSTA\tbusca_cpf\t')" "$TMP/e.out" | grep -q "limite=nao" \
+  && ok "EXPOSTA: definer que anon executa, sem rate limit" || falha "busca_cpf não saiu EXPOSTA limite=nao: $(grep EXPOSTA "$TMP/e.out")"
+grep "$(printf 'EXPOSTA\tbusca_limitada\t')" "$TMP/e.out" | grep -q "limite=sim" && ok "EXPOSTA: chamada ao limitador no corpo vira limite=sim" || falha "busca_limitada sem limite=sim"
+grep -qE "$(printf 'EXPOSTA\t')(fechada|so_logado|no_cadastro)" "$TMP/e.out" && falha "listou revogada de anon ou função de trigger: $(grep EXPOSTA "$TMP/e.out")" || ok "revogada de anon e função de trigger ficam fora"
+
 echo
 [ $falhas -eq 0 ] && echo "test-auditoria-familias: tudo ok" || echo "test-auditoria-familias: $falhas falha(s)"
 exit $falhas

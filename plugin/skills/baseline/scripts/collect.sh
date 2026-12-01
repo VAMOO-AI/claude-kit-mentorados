@@ -233,6 +233,15 @@ if want 01; then
       "curl -sSI https://<dominio> | grep -i content-security-policy" "pilar 01"
   elif [ -n "$csp_src" ]; then
     add_coverage 01 csp medido grep "declarada em:$csp_src${csp_ro:+ (Report-Only também em:$csp_ro)}"
+    # CSP aplicada também precisa reportar: sem report-to/report-uri, o XSS que ela barra (e o
+    # recurso legítimo que ela quebra) não chega a ninguém (pentest de 26/11).
+    # shellcheck disable=SC2086
+    if ! grep -qiE 'report-uri|report-to' $csp_enf 2>/dev/null; then
+      add_finding 01 LOW heuristic "CSP aplicada sem report-to/report-uri" \
+        "$(printf '%s' "$csp_enf" | awk '{print $1}')" \
+        "A política bloqueia e ninguém fica sabendo: tentativa de XSS barrada e recurso legítimo quebrado somem calados. Acrescente report-to (com o header Reporting-Endpoints) ou report-uri apontando para um coletor (Sentry, report-uri.com, uma rota própria)." \
+        "grep -iE 'report-(uri|to)' $csp_enf" "pilar 01"
+    fi
     if grep -hoi "script-src[^;\"]*" $csp_src 2>/dev/null | grep -qi "unsafe-inline"; then
       # Com as duas no repo, o grep não sabe de qual política é o script-src: sai heuristic.
       add_finding 01 MEDIUM "$( [ -n "$csp_ro" ] && echo heuristic || echo CONFIRMED )" "CSP com 'unsafe-inline' em script-src" \
@@ -495,6 +504,60 @@ if want 04; then
     add_coverage 04 llm_max_tokens medido grep ""
   else
     add_coverage 04 edge_auth nao_medido - "sem supabase/functions"
+  fi
+
+  # aal2 por edge sensível. Projeto que exige aal2 nas policies e tem edge com service_role que
+  # age em nome do usuário (getUser) contorna o MFA por ali: a edge passa por cima da RLS e não
+  # confere o aal (pentest de 26/11). Só mede em projeto que usa aal2 em algum lugar. Exceção:
+  # "baseline: sem-aal2 <motivo>" num comentário do index.ts.
+  if [ -d supabase/functions ]; then
+    # shellcheck disable=SC2086
+    usa_aal2="$(grep -rlE 'aal2' supabase src app lib $MIG_DIRS 2>/dev/null | grep -v node_modules | head -1)"
+    if [ -z "$usa_aal2" ]; then
+      add_coverage 04 edge_aal2 nao_medido grep "o projeto não cita aal2 (sem MFA exigido no banco): nada a cobrar das edges"
+    else
+      sem_aal="" ; n_sens=0
+      for d in supabase/functions/*/; do
+        n="$(basename "$d")"; case "$n" in _*) continue ;; esac
+        [ -f "$d/index.ts" ] || continue
+        if [ $DIFF_MODE -eq 1 ]; then grep -q "^$d" "$SCOPE_FILE" 2>/dev/null || continue; fi
+        grep -qE 'SERVICE_ROLE|service_role' "$d/index.ts" 2>/dev/null || continue
+        grep -qE 'getUser|requireUser|requireAuth|assertAuth' "$d/index.ts" 2>/dev/null || continue
+        n_sens=$((n_sens+1))
+        grep -qE 'baseline:[[:space:]]*sem-aal2[[:space:]]+[^[:space:]]' "$d/index.ts" 2>/dev/null && continue
+        achou=0
+        for f in "$d/index.ts" $(grep -oE "from ['\"]\.\./_shared/[^'\"]+" "$d/index.ts" 2>/dev/null | sed -E "s#from ['\"]\.\./#supabase/functions/#"); do
+          grep -qE '\baal\b|aal2|getAuthenticatorAssuranceLevel' "$f" 2>/dev/null && { achou=1; break; }
+        done
+        [ $achou -eq 0 ] && sem_aal="$sem_aal $n"
+      done
+      if [ -n "$sem_aal" ]; then
+        add_finding 04 MEDIUM heuristic "Edge com service_role que age pelo usuário sem conferir aal2" "supabase/functions" \
+          "O projeto exige aal2 (citado em $usa_aal2), mas estas edges validam o usuário e usam a chave de serviço sem olhar o aal do JWT:$sem_aal. A chave de serviço passa por cima da RLS que cobra o MFA. Confira o aal (claim 'aal' do JWT ou getAuthenticatorAssuranceLevel) ou marque 'baseline: sem-aal2 <motivo>' no index.ts." \
+          "grep -L aal supabase/functions/*/index.ts" "pilar 04"
+      fi
+      add_coverage 04 edge_aal2 medido grep "$n_sens edges com service_role e getUser; o aal é procurado no index.ts e no _shared que ele importa"
+    fi
+  fi
+
+  # Rate limit por RPC que anon executa. O check de baixo passa com UMA ocorrência em qualquer
+  # lugar do repo; a RPC SECURITY DEFINER que o navegador chama sem login é endpoint público
+  # sem rota, e cada uma precisa do limite dela (pentest de 26/11). Quem executa sai do
+  # familias-rpc.py da auditoria-seguranca, que modela o grant padrão do Supabase.
+  if global_check && [ -n "$MIG_DIRS" ]; then
+    FR="$SK/../auditoria-seguranca/scripts/familias-rpc.py"
+    if ! command -v python3 >/dev/null 2>&1 || [ ! -f "$FR" ]; then
+      add_coverage 04 rpc_anon_limite nao_medido familias-rpc "python3 ou familias-rpc.py ausente"
+    else
+      exp="$(python3 -I "$FR" --root "$ROOT" 2>/dev/null | grep '^EXPOSTA')"
+      sem_lim="$(printf '%s\n' "$exp" | awk -F'\t' '$4=="definer=sim" && $5=="limite=nao" {print $2}')"
+      if [ -n "$sem_lim" ]; then
+        add_finding 04 MEDIUM heuristic "RPC SECURITY DEFINER que anon executa sem rate limit ($(hits "$sem_lim"))" "$(printf '%s\n' "$exp" | awk -F'\t' '$4=="definer=sim" && $5=="limite=nao" {print $3; exit}')" \
+          "Endpoint público sem login (/rest/v1/rpc/<nome>), e o corpo não chama limitador: enumeração e custo à vontade. Revogue de anon se o navegador sem login não precisa, ou chame o limitador no corpo. Funções: $(printf '%s' "$sem_lim" | head -15 | tr '\n' ' ')" \
+          "python3 -I $FR --root . | grep ^EXPOSTA" "pilar 04"
+      fi
+      add_coverage 04 rpc_anon_limite medido familias-rpc "$(hits "$exp") RPCs que anon executa (estado efetivo das migrations); limite = o corpo chama rate_limit/throttle"
+    fi
   fi
 
   # Rate limit IMPOSTO, não SOFRIDO. Tratar o 429 de um fornecedor
