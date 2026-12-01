@@ -10,6 +10,20 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.112.0] — 2026-11-30
+
+### Adicionado
+
+- **`baseline`**: allowlist versionada de privilégios e de SECURITY DEFINER comparada com o banco vivo (`allowlist-banco.py`, motivo e `revisar_em` obrigatórios), teste de RLS por papel com denominador e prova de mordida (`testes-rls.sh`, `templates/teste-rls`), diff das edge functions no ar × repo × `verify_jwt` (`deploy-diff.sh`) e modelo de medição viva semanal (`templates/medicao-viva`).
+- **`baseline`**: sonda do Auth lê o captcha e mede a paridade do `/auth/v1/recover` (opt-in).
+- **`baseline`**: pilar 04 cobra aal2 por edge sensível e rate limit por RPC que anon executa; pilar 01 cobra `report-to` na CSP aplicada; `quem-entra.py` acusa posse em `storage.objects`, `service_role` chamando RPC invoker e lista vazia tratada como "sem filtro".
+- **`gate-migration`**: regra 6 (tabela nova sem revoke de anon) e `--allowlist` na regra 5.
+
+### Mudado
+
+- **`secscan`**: C2.5 reescrito (escopo por parâmetro com `service_role`, paridade) e regras de posse no `c4-upload`.
+- **`templates`**: checklist de revisão de segurança do diff no modelo de AGENTS.md.
+
 ## [0.111.0] — 2026-11-29
 
 ### Mudado

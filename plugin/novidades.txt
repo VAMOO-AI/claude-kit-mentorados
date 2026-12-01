@@ -7,6 +7,7 @@
 # linha torta antes do release é o tests/test-versao-changelog.sh (2 ou 3 campos).
 # Podar as linhas de baixo é seguro: quem vem de uma versão mais velha que a última linha
 # que sobrou recebe o pedido de rodar o setup, porque a linha podada podia ser `setup`.
+0.112.0|A baseline agora compara os grants do banco com uma allowlist datada, testa a RLS por papel com denominador e traz um job semanal de medição viva para o seu projeto
 0.111.0|O raio-x de domínio da baseline agora confere vencimento, trava de transferência e DNSSEC, e avisa que `X-XSS-Protection` não protege mais ninguém
 0.110.0|O aviso de lint do fim do turno chega limpo, sem os códigos de cor do ESLint no meio do texto
 0.109.0|O lint do fim do turno passou a respeitar o config apontado no script `lint` do projeto e não trava mais o turno em projeto sem config de ESLint
