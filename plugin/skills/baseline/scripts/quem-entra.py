@@ -209,8 +209,11 @@ for arq in sqls:
         fim = t.find(d.group(0), ini)
         if fim < 0:
             continue
+        fim_st = t.find(";", fim + len(d.group(0)))
+        resto = t[fim + len(d.group(0)):fim_st if fim_st > 0 else len(t)]
         ev.append((m.start(), "fn+", norm(m.group(1)),
-                   {"arq": arq, "linha": linha_de(t, m.start()), "corpo": t[ini:fim], "cab": t[m.start():ini]}))
+                   {"arq": arq, "linha": linha_de(t, m.start()), "corpo": t[ini:fim], "cab": t[m.start():ini],
+                    "definer": bool(re.search(r"\bsecurity\s+definer\b", t[m.start():ini] + resto, re.I))}))
     for m in re.finditer(r"drop\s+function\s+(?:if\s+exists\s+)?" + RE_NOME, t, re.I):
         ev.append((m.start(), "fn-", norm(m.group(1)), None))
     # policies, inclusive dentro de execute format('create policy ... on %I ...') em laço
@@ -603,5 +606,60 @@ if cegas:
            "segue como se tivesse gravado. Peça a linha de volta (.select()) ou { count: 'exact' } "
            "e trate zero como 'sem permissão'. Exemplos: " + ", ".join(cegas[:3]))
 cobertura("escrita_sem_conferir", "medido" if fontes else "nao_medido", f"{len(cegas)} escritas cegas")
+
+# 3h. cliente service_role chamando RPC que decide pelo chamador (pentest de 26/11: MCP/edge
+# admin). Com service_role não há auth.uid(): a RPC SECURITY INVOKER que filtra por "quem chama"
+# devolve vazio, e o helper que trata role = service_role ou jwt nulo como "pode tudo" falha
+# aberto e entrega tudo. O escopo tem de ir por parâmetro, provado pelo paridade.test.sql
+# (templates/teste-rls). Estático: é lista de revisão (LOW), não bloqueio.
+LE_CHAMADOR = re.compile(r"auth\.(uid|jwt|role)\s*\(|request\.jwt|current_setting\s*\(\s*'request\.jwt", re.I)
+
+
+def le_chamador(nome, nivel=0):
+    f = funcoes.get(nome)
+    if not f:
+        return False
+    if LE_CHAMADOR.search(f["corpo"]):
+        return True
+    if nivel == 0:
+        return any(le_chamador(c, 1) for c in chamadas(f["corpo"]) if c != nome)
+    return False
+
+
+n_srv, revisar = 0, []
+for p in fontes:
+    t = le(p)
+    if not re.search(r"SERVICE_ROLE|service_role", t):
+        continue
+    n_srv += 1
+    for m in re.finditer(r"\.rpc\(\s*['\"`](\w+)['\"`]", t):
+        fn = m.group(1).lower()
+        f = funcoes.get(fn)
+        if f and not f.get("definer") and le_chamador(fn):
+            revisar.append((f"{p}:{linha_de(t, m.start())}", fn, f))
+for onde, fn, f in revisar:
+    achado("LOW", "service_role_rpc_invoker", onde,
+           f"Cliente service_role chama {fn}(), SECURITY INVOKER que decide pelo chamador",
+           f"{fn}() ({f['arq']}:{f['linha']}) lê auth.uid()/auth.jwt(), direto ou num helper. Chamada com "
+           "service_role não tem usuário: o filtro devolve vazio, ou o helper que aceita service_role "
+           "como 'pode tudo' entrega tudo. Passe o escopo do ator por parâmetro (NULL = sem filtro só "
+           "para quem pode tudo; lista vazia = nada) e prove com templates/teste-rls/paridade.test.sql.")
+cobertura("service_role_rpc", "medido" if fontes and sqls else "nao_medido",
+          f"{n_srv} arquivos com service_role, {len(revisar)} chamadas para revisar" if fontes and sqls
+          else "precisa de código e de migrations")
+
+# 3i. lista vazia tratada como "sem filtro": quem não tem carteira vê tudo
+n_lv = 0
+for nome, f in funcoes.items():
+    m = re.search(r"(cardinality\s*\(\s*\w+\s*\)|coalesce\s*\(\s*array_length\s*\(\s*\w+\s*,\s*1\s*\)\s*,\s*0\s*\)"
+                  r"|array_length\s*\(\s*\w+\s*,\s*1\s*\)\s+is\s+null)\s*(=\s*0\s*)?\)?\s*or\b", f["corpo"], re.I)
+    if m:
+        n_lv += 1
+        achado("MEDIUM", "lista_vazia_sem_filtro", f"{f['arq']}:{f['linha']}",
+               f"{nome}() trata lista vazia como 'sem filtro'",
+               f"'{limpa(m.group(0))}' libera tudo quando a lista chega vazia, e a lista chega vazia "
+               "justamente para quem não tem carteira ou código. Contrato: NULL = sem filtro (só para "
+               "quem pode tudo), lista vazia = nada. Prove com o bloco 2 do paridade.test.sql.")
+cobertura("lista_vazia_sem_filtro", "medido" if sqls else "nao_medido", f"{n_lv} funções" if sqls else "sem migrations")
 
 print("\n".join(SAIDA))
