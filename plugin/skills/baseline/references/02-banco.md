@@ -197,8 +197,12 @@ ainda está. Estático é `nao_medido` com ressalva, nunca `conforme`.
 
 **O gate de CI do projeto** é a mesma pergunta feita antes do merge, por arquivo inteiro:
 `templates/gate-migration/check-migration.py` reprova `CREATE TABLE` em `public` sem o
-`ENABLE ROW LEVEL SECURITY` no mesmo arquivo e `SECURITY DEFINER` sem `SET search_path` na
-definição de cada função (statement em várias linhas conta, comentário e corpo de função não).
+`ENABLE ROW LEVEL SECURITY` no mesmo arquivo, a mesma tabela sem `revoke` de `anon` que tire
+`TRUNCATE`, `REFERENCES` e `TRIGGER` (o default privilege dá os três, e a RLS não cobre nenhum;
+`revoke select` ou `revoke ... from public` não bastam), e `SECURITY DEFINER` sem
+`SET search_path` na definição de cada função (statement em várias linhas conta, comentário e
+corpo de função não). Um `alter default privileges ... revoke ... on tables from anon` numa
+migration anterior cobre as tabelas criadas depois dele.
 Também reprova view ou materialized view em `public` que roda como o dono e não foi revogada de
 `anon` (o conserto não é ligar `security_invoker` às cegas: sem a policy equivalente nas
 tabelas, ele zera o dado de todo mundo), `GRANT` de escrita para `anon`, e, com

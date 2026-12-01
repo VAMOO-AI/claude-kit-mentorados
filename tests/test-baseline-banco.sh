@@ -302,6 +302,7 @@ else
 
   sql "$G/c/certo.sql" 'create table public.a (id int);
 alter table public.a enable row level security;
+revoke all on public.a from anon;
 create function public.fa() returns int language sql security definer set search_path = '"''"' as $$ select 1 $$;'
   gate "$G/c" certo.sql
   [ "$GEXIT" -eq 0 ] && ok "certo: passa" || falha "certo reprovou ($GEXIT): $GOUT"
@@ -322,6 +323,9 @@ ALTER TABLE ONLY
   public.c
   ENABLE ROW LEVEL
   SECURITY;
+REVOKE ALL PRIVILEGES
+  ON "public"."c"
+  FROM anon;
 CREATE OR REPLACE FUNCTION public.fc()
 RETURNS int
 AS $corpo$
@@ -362,7 +366,8 @@ alter function public.fh() set search_path = '"''"';'
   [ "$GEXIT" -eq 0 ] && ok "ALTER FUNCTION ... SET search_path no mesmo arquivo conta" || falha "ALTER FUNCTION com search_path não contou: $GOUT"
 
   sql "$G/c/marcada.sql" '-- gate-migration: sem-rls public.h tabela fora da API, sem grant para anon e authenticated
-create table public.h (id int);'
+create table public.h (id int);
+revoke all on public.h from anon, authenticated;'
   gate "$G/c" marcada.sql
   [ "$GEXIT" -eq 0 ] && ok "sem-rls com motivo passa" || falha "a marcação sem-rls com motivo não passou: $GOUT"
   sql "$G/c/marcada-vazia.sql" '-- gate-migration: sem-rls public.h
@@ -375,7 +380,8 @@ create table public.h (id int);'
   arquivo src/db/migrations/001_velha.sql 'create table public.velha (id int);'
   BASE_G="$(git -C "$R" rev-parse HEAD)"
   arquivo src/db/migrations/002_nova.sql 'create table public.nova (id int);
-alter table public.nova enable row level security;'
+alter table public.nova enable row level security;
+revoke all on public.nova from anon;'
   gate "$R"
   if [ "$GEXIT" -eq 1 ] && printf '%s' "$GOUT" | grep -q 'src/db/migrations/001_velha.sql'; then
     ok "sem argumento: acha src/db/migrations pela raizes.sh e reprova a velha"
@@ -486,6 +492,63 @@ create function public.perfil() returns int language sql security definer set se
   [ "$GEXIT" -eq 0 ] && ok "--gates: definer marcada com motivo passa" || falha "definer marcada reprovou: $GOUT"
   gate "$G/v" def-sem-gate.sql
   [ "$GEXIT" -eq 0 ] && printf '%s' "$GOUT" | grep -q 'não medido' && ok "sem --gates: corpo de definer sai 'não medido', sem reprovar" || falha "sem --gates: esperado exit 0 com 'não medido' ($GEXIT): $GOUT"
+fi
+
+echo "== gate de migration: tabela nova sem revoke de anon (regra 6) =="
+# Pentest de 26/11: a tabela nova tinha RLS e mesmo assim anon e authenticated tinham TRUNCATE,
+# REFERENCES e TRIGGER pelo default privilege do Supabase. A RLS não cobre nenhum dos três: um
+# TRUNCATE pelo navegador apaga a tabela inteira. Revogar só SELECT, ou só de public, não tira.
+if [ -f "$GATE" ]; then
+  T6='create table public.t6 (id int);
+alter table public.t6 enable row level security;'
+  sql "$G/r6/sem-revoke.sql" "$T6"
+  gate "$G/r6" sem-revoke.sql
+  if [ "$GEXIT" -eq 1 ] && printf '%s' "$GOUT" | grep -q 'sem-revoke.sql:1.*public\.t6.*anon'; then
+    ok "regra 6: tabela com RLS e sem revoke de anon reprova"
+  else falha "regra 6: tabela sem revoke de anon passou ($GEXIT): $GOUT"; fi
+  sql "$G/r6/parcial.sql" "$T6
+revoke select on public.t6 from anon;"
+  gate "$G/r6" parcial.sql
+  [ "$GEXIT" -eq 1 ] && ok "regra 6: revoke só de SELECT não basta (TRUNCATE continua)" || falha "regra 6: revoke parcial passou: $GOUT"
+  sql "$G/r6/de-public.sql" "$T6
+revoke all on public.t6 from public;"
+  gate "$G/r6" de-public.sql
+  [ "$GEXIT" -eq 1 ] && ok "regra 6: revoke de public não tira o grant de anon" || falha "regra 6: revoke de public passou: $GOUT"
+  sql "$G/r6/all.sql" "$T6
+revoke all
+  on table public.t6
+  from anon, authenticated;"
+  gate "$G/r6" all.sql
+  [ "$GEXIT" -eq 0 ] && ok "regra 6: revoke all de anon (multilinha) passa" || falha "regra 6: revoke all reprovou: $GOUT"
+  sql "$G/r6/trio.sql" "$T6
+revoke truncate, references, trigger on public.t6 from anon;"
+  gate "$G/r6" trio.sql
+  [ "$GEXIT" -eq 0 ] && ok "regra 6: revoke de truncate, references e trigger passa" || falha "regra 6: revoke do trio reprovou: $GOUT"
+  sql "$G/r6/schema-depois.sql" "$T6
+revoke all on all tables in schema public from anon;"
+  gate "$G/r6" schema-depois.sql
+  [ "$GEXIT" -eq 0 ] && ok "regra 6: revoke em todas as tabelas do schema, depois do create, passa" || falha "regra 6: revoke do schema depois reprovou: $GOUT"
+  sql "$G/r6/schema-antes.sql" "revoke all on all tables in schema public from anon;
+$T6"
+  gate "$G/r6" schema-antes.sql
+  [ "$GEXIT" -eq 1 ] && ok "regra 6: revoke do schema ANTES do create não cobre a tabela nova" || falha "regra 6: revoke do schema antes passou: $GOUT"
+  sql "$G/r6/default.sql" "alter default privileges in schema public
+  revoke all on tables from anon;
+$T6"
+  gate "$G/r6" default.sql
+  [ "$GEXIT" -eq 0 ] && ok "regra 6: alter default privileges antes do create passa" || falha "regra 6: default privileges reprovou: $GOUT"
+  sql "$G/r6/marcada.sql" "-- gate-migration: anon public.t6 catálogo público; anon só lê, RLS de select
+$T6"
+  gate "$G/r6" marcada.sql
+  [ "$GEXIT" -eq 0 ] && ok "regra 6: tabela marcada 'anon' com motivo passa" || falha "regra 6: tabela marcada reprovou: $GOUT"
+
+  # default privileges numa migration ANTIGA vale para a nova (--desde só lê a nova)
+  repo gate-default
+  arquivo supabase/migrations/001_default.sql 'alter default privileges in schema public revoke all on tables from anon;'
+  BASE_D="$(git -C "$R" rev-parse HEAD)"
+  arquivo supabase/migrations/002_nova.sql "$T6"
+  gate "$R" --desde "$BASE_D"
+  [ "$GEXIT" -eq 0 ] && ok "regra 6: default privileges de migration antiga cobre a nova no --desde" || falha "regra 6: --desde ignorou o default privileges antigo ($GEXIT): $GOUT"
 fi
 
 echo "== drift-policies.py: policy viva × última definição nas migrations =="
