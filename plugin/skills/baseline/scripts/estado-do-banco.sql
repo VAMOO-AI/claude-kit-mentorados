@@ -200,12 +200,18 @@ select tablename as tabela, cmd, count(*) as policies
 -- deixa um usuário trocar ou apagar o arquivo do outro.
 -- Leitura: `cita_posse = false` em UPDATE, DELETE ou ALL é o candidato. Posse aceita:
 -- owner/owner_id = auth.uid(), (storage.foldername(name))[1] = auth.uid()::text, ou o id do
--- perfil no nome do arquivo. Policy de SELECT que faz EXISTS em outra tabela herda a RLS
--- daquela tabela: meça o raio pela matriz.
+-- dono como prefixo do nome (starts_with(storage.filename(name), ...)). `auth.uid() is not
+-- null` e `auth.role() = 'authenticated'` dizem "tem sessão", não "é dono": saem false. O
+-- mesmo padrão está no quem-entra.py (check storage_sem_posse): mude os dois juntos.
+-- Policy de SELECT que faz EXISTS em outra tabela herda a RLS daquela tabela: meça o raio
+-- pela matriz.
 \echo
 \echo '== Q8 · policies de storage.objects e se citam posse'
 select policyname as policy, cmd, roles::text as papeis,
-       (coalesce(qual, '') || ' ' || coalesce(with_check, '')) ~* 'auth\.uid\(\)|owner' as cita_posse,
+       (coalesce(qual, '') || ' ' || coalesce(with_check, ''))
+         ~* ('(owner(_id)?|foldername\s*\(\s*name\s*\)\s*\)?\s*\[\s*[0-9]+\s*\]|filename\s*\(\s*name\s*\))[\s):a-z_]{0,20}=[\s(]*(select\s+)?auth\.uid\s*\('
+             '|auth\.uid\s*\(\s*\)[\s):a-z_]{0,20}=[\s(]*(storage\.)?(owner|foldername|filename)'
+             '|starts_with\s*\(\s*(storage\.)?(filename\s*\(\s*)?name') as cita_posse,
        left(coalesce(qual, with_check, ''), 200) as predicado
   from pg_policies
  where schemaname = 'storage' and tablename = 'objects'

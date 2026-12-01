@@ -382,6 +382,37 @@ for (tab, nome), p in sorted(policies.items(), key=lambda kv: (kv[1]["arq"], kv[
 cobertura("autenticado_e_membro", "medido" if sqls else "nao_medido",
           f"{n_pred} policies com predicado de existência" if sqls else "sem migrations")
 
+# 2c'. posse em storage.objects. "Estar logado" não é ser dono do arquivo: policy de UPDATE ou
+# DELETE sem predicado de posse deixa um usuário trocar ou apagar o arquivo do outro (pentest de
+# 26/11, avatar). O mesmo padrão está na Q8 do estado-do-banco.sql: mude os dois juntos.
+POSSE = re.compile(
+    r"(owner(_id)?|foldername\s*\(\s*name\s*\)\s*\)?\s*\[\s*[0-9]+\s*\]|filename\s*\(\s*name\s*\))[\s):a-z_]{0,20}=[\s(]*(select\s+)?auth\.uid\s*\("
+    r"|auth\.uid\s*\(\s*\)[\s):a-z_]{0,20}=[\s(]*(storage\.)?(owner|foldername|filename)"
+    r"|starts_with\s*\(\s*(storage\.)?(filename\s*\(\s*)?name", re.I)
+n_sto = 0
+for (tab, nome), p in sorted(policies.items(), key=lambda kv: (kv[1]["arq"], kv[1]["linha"])):
+    if tab != "storage.objects":
+        continue
+    n_sto += 1
+    if p["cmd"] in ("update", "delete", "all") and not POSSE.search(p["texto"]):
+        achado("HIGH", "storage_sem_posse", f"{p['arq']}:{p['linha']}",
+               f"Policy '{nome}' em storage.objects ({p['cmd']}) não exige posse do arquivo",
+               "Sem predicado de posse, qualquer sessão que passa no resto do USING troca ou apaga o "
+               "arquivo de outro usuário. auth.role() = 'authenticated' e auth.uid() is not null "
+               "dizem 'tem sessão', não 'é dono'. Posse aceita: owner_id = auth.uid()::text, "
+               "(storage.foldername(name))[1] = auth.uid()::text, ou o id do dono como prefixo do "
+               "nome (starts_with(storage.filename(name), <id> || '-')). Confirme na Q8 do "
+               "estado-do-banco.sql.")
+    elif p["cmd"] in ("select", "all") and re.search(r"\bexists\s*\(", p["texto"], re.I):
+        outras = sorted({norm(t) for t in re.findall(r"\bfrom\s+" + RE_NOME, p["texto"], re.I)} - {"storage.objects"})
+        achado("INFO", "storage_herda_rls", f"{p['arq']}:{p['linha']}",
+               f"Policy '{nome}' em storage.objects lê arquivo por EXISTS em {', '.join(outras) or 'outra tabela'}",
+               "Quem lê a linha daquela tabela lê o arquivo: o raio desta policy é o da RLS de lá. Se "
+               "a RLS de lá tem fail-open ou papel global em OR, o vazamento chega à mídia. Meça por "
+               "papel com matriz-rls.sql (com denominador), não só a policy daqui.")
+cobertura("storage_posse", "medido" if sqls else "nao_medido",
+          f"{n_sto} policies efetivas em storage.objects" if sqls else "sem migrations")
+
 # 2d. helper de papel que ignora conta desativada
 n_help = 0
 for nome, f in funcoes.items():

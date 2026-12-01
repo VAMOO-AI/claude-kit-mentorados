@@ -238,6 +238,35 @@ if [ -f "$COLLECT" ]; then
     && ok "cobertura auth_config no findings.json" || falha "cobertura auth_config ausente no findings.json"
 fi
 
+# ───────────── posse em storage.objects (pentest de 26/11: avatar sem posse)
+# "Estar logado" não é dono do arquivo: UPDATE/DELETE sem predicado de posse deixa um usuário
+# trocar ou apagar o arquivo do outro. SELECT que faz EXISTS em outra tabela herda a RLS dela.
+S="$TMP/storage"
+printf '{"name":"fixture"}\n' | grava "$S/package.json"
+grava "$S/supabase/migrations/0001_storage.sql" <<'EOF'
+create policy "avatar troca" on storage.objects for update to authenticated
+  using (bucket_id = 'avatars' and auth.role() = 'authenticated');
+create policy "avatar apaga" on storage.objects for delete to authenticated
+  using (bucket_id = 'avatars' and auth.uid() is not null);
+create policy "doc troca" on storage.objects for update to authenticated
+  using (bucket_id = 'docs' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "doc apaga" on storage.objects for delete to authenticated
+  using (bucket_id = 'docs' and owner_id = (select auth.uid())::text);
+create policy "foto apaga" on storage.objects for delete to authenticated
+  using (bucket_id = 'fotos' and starts_with(storage.filename(name), public.meu_perfil_id() || '-'));
+create policy "midia le" on storage.objects for select to authenticated
+  using (bucket_id = 'midia' and exists (select 1 from public.conversas c
+                                          where c.id::text = (storage.foldername(name))[1]));
+EOF
+python3 -I "$QE" --root "$S" > "$TMP/s.tsv" 2>&1
+echo "· posse em storage.objects"
+grep "storage_sem_posse" "$TMP/s.tsv" | grep -q "avatar troca" && ok "UPDATE com auth.role() = 'authenticated' é acusado" || falha "UPDATE sem posse não acusado: $(head -3 "$TMP/s.tsv")"
+grep "storage_sem_posse" "$TMP/s.tsv" | grep -q "avatar apaga" && ok "DELETE com auth.uid() is not null é acusado (existir não é ser dono)" || falha "DELETE com is not null não acusado"
+grep "storage_sem_posse" "$TMP/s.tsv" | grep -qE "doc troca|doc apaga|foto apaga" \
+  && falha "posse por pasta, owner_id ou prefixo do nome foi acusada" || ok "posse por pasta, owner_id e prefixo do nome passa"
+grep "storage_herda_rls" "$TMP/s.tsv" | grep -q "midia le" && ok "SELECT com EXISTS em outra tabela avisa que herda a RLS dela" || falha "SELECT com EXISTS não avisou a herança"
+cob "$TMP/s.tsv" storage_posse medido && ok "cobertura storage_posse medida" || falha "cobertura storage_posse ausente"
+
 # migrations em src/db/migrations: a pasta é descoberta (num pentest de 11/2026 ficou de fora)
 D="$TMP/desc"; mkdir -p "$D/src/db/migrations"
 printf '{"name":"fixture"}\n' > "$D/package.json"
