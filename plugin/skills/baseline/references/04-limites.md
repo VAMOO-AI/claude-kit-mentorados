@@ -21,6 +21,9 @@ banco.
       header — nunca em query string, nunca em body.
 - [ ] **Função sem verificação de JWT está em allowlist explícita**, e cada uma
       tem auth própria *provada*.
+      O `verify_jwt` que vale é o do deploy, não o do `config.toml`: o
+      `scripts/deploy-diff.sh` compara as functions no ar (Management API) com a pasta
+      e com o declarado, e acusa a função publicada sem pasta (código morto no ar).
 - [ ] Job agendado autentica com segredo próprio, não com a anon key.
 - [ ] Falha de limite retorna `429` com `Retry-After`, e é logada.
 - [ ] **O login tem limite próprio, por IP e por identidade.** O gatilho deste

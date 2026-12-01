@@ -53,6 +53,52 @@ case "$det" in *cron-antigo*) falha "verifyCronSecret deixou de contar como guar
 cob="$(jq -r '.coverage[]? | select(.pilar=="04" and .check=="edge_auth") | .reason' "$J" 2>/dev/null)"
 case "$cob" in "3 funções"*) ok "_shared fica fora da contagem (3 funções)" ;; *) falha "cobertura inesperada: ${cob:-<vazia>}" ;; esac
 
+echo "== deploy-diff.sh: functions no ar × pasta × verify_jwt =="
+# Pentest de 26/11: functions apagadas do repo continuavam no ar e o gate lia o diretório, não o
+# deploy. O verify_jwt que vale é o do deploy, não o do config.toml.
+DD="$(cd "$(dirname "$0")/.." && pwd)/plugin/skills/baseline/scripts/deploy-diff.sh"
+P="$TMP/deploy"; mkdir -p "$P/bin" "$P/supabase/functions/"{ok,publica,so-repo,webhook,_shared}
+cat > "$P/supabase/config.toml" <<'TOML'
+[functions.publica]
+verify_jwt = false
+
+[functions.ok]
+import_map = "./x.json"
+TOML
+cat > "$P/bin/curl" <<'CURL'
+#!/usr/bin/env bash
+out=/dev/stdout; h=""
+while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift 2;; -H) h="$2"; shift 2;; -w|--max-time) shift 2;; -*) shift;; *) url="$1"; shift;; esac; done
+case "$h" in @*) grep -q 'Bearer pat-teste' "${h#@}" || { printf '401'; exit 0; } ;; *) printf '401'; exit 0 ;; esac
+printf '%s' '[{"slug":"ok","verify_jwt":true},{"slug":"publica","verify_jwt":false},{"slug":"morta","verify_jwt":true},{"slug":"webhook","verify_jwt":false}]' > "$out"
+printf '200'
+CURL
+chmod +x "$P/bin/curl"
+DOUT="$(PATH="$P/bin:$PATH" SUPABASE_URL=https://abc.supabase.co SUPABASE_ACCESS_TOKEN=pat-teste bash "$DD" --root "$P" 2>&1)"; DEX=$?
+[ "$DEX" -eq 1 ] && ok "diferença sai 1" || falha "deploy-diff saiu $DEX: $DOUT"
+printf '%s' "$DOUT" | grep -q '^SO_NO_AR morta' && ok "função no ar sem pasta = SO_NO_AR" || falha "morta não saiu SO_NO_AR: $DOUT"
+printf '%s' "$DOUT" | grep -q '^SO_NO_REPO so-repo' && ok "pasta sem deploy = SO_NO_REPO" || falha "so-repo não saiu SO_NO_REPO: $DOUT"
+printf '%s' "$DOUT" | grep -q '^VERIFY_JWT_DIFERE webhook' && ok "verify_jwt=false no ar sem declaração = VERIFY_JWT_DIFERE" || falha "webhook não saiu VERIFY_JWT_DIFERE: $DOUT"
+printf '%s' "$DOUT" | grep -qE '^(SO_NO_AR|SO_NO_REPO|VERIFY_JWT_DIFERE) (ok|publica|_shared):' && falha "acusou função que bate ou _shared: $DOUT" || ok "ok, publica (config.toml) e _shared não aparecem"
+DOUT="$(PATH="$P/bin:$PATH" SUPABASE_URL=https://abc.supabase.co SUPABASE_ACCESS_TOKEN=pat-teste PUBLICAS="webhook" bash "$DD" --root "$P" 2>&1)"
+printf '%s' "$DOUT" | grep -q 'VERIFY_JWT_DIFERE webhook' && falha "PUBLICAS não declarou o webhook: $DOUT" || ok "PUBLICAS declara a função pública fora do config.toml"
+printf '%s' "$DOUT" | grep -q 'pat-teste' && falha "o PAT apareceu na saída" || ok "o PAT não aparece na saída"
+DOUT="$(PATH="$P/bin:$PATH" SUPABASE_URL=https://abc.supabase.co SUPABASE_ACCESS_TOKEN=errado bash "$DD" --root "$P" 2>&1)"; DEX=$?
+[ "$DEX" -eq 2 ] && ok "PAT sem acesso: exit 2 (não medido)" || falha "PAT errado saiu $DEX: $DOUT"
+DOUT="$(env -u SUPABASE_ACCESS_TOKEN PATH="$P/bin:$PATH" SUPABASE_URL=https://abc.supabase.co bash "$DD" --root "$P" 2>&1)"; DEX=$?
+[ "$DEX" -eq 2 ] && ok "sem PAT: exit 2" || falha "sem PAT saiu $DEX"
+
+echo "== templates/medicao-viva: o job semanal diz o que não mediu =="
+MV="$(cd "$(dirname "$0")/.." && pwd)/plugin/templates/medicao-viva"
+KITB="$(cd "$(dirname "$0")/.." && pwd)/plugin/skills/baseline/scripts"
+MOUT="$(cd "$P" && env -u SUPABASE_DB_URL_RO -u SUPABASE_URL -u SUPABASE_ANON_KEY -u SUPABASE_ACCESS_TOKEN bash "$MV/medicao-viva.sh" "$KITB" 2>&1)"; MEX=$?
+[ "$MEX" -eq 0 ] && [ "$(printf '%s' "$MOUT" | grep -c 'não medido')" -ge 3 ] && ok "sem segredo nenhum: sai 0 e cada bloco diz 'não medido'" || falha "medicao-viva sem segredo ($MEX): $MOUT"
+printf '%s' "$MOUT" | grep -qE '[0-9]{2}:[0-9]{2}:[0-9]{2}' && falha "a saída tem horário (a comparação semanal ia sempre mudar)" || ok "saída sem horário (estável para comparar com a semana anterior)"
+grep -qE 'uses: actions/checkout@[0-9a-f]{40}' "$MV/medicao-viva.yml" && ! grep -qE 'uses: [^ ]+@v[0-9]' "$MV/medicao-viva.yml" \
+  && ok "medicao-viva.yml fixa as actions por SHA" || falha "medicao-viva.yml com action sem SHA"
+grep -q 'issues: write' "$MV/medicao-viva.yml" && grep -q 'contents: read' "$MV/medicao-viva.yml" && ok "permissões mínimas (contents read, issues write)" || falha "permissões do workflow"
+grep -q 'sha256=' "$MV/medicao-viva.yml" && ok "issue só quando muda (hash da medição no corpo)" || falha "o workflow não compara com a medição anterior"
+
 echo
 if [ "$falhas" -eq 0 ]; then echo "TODOS OS CHECKS PASSARAM"; else echo "$falhas FALHA(S)"; fi
 exit "$falhas"

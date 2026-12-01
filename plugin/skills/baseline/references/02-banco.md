@@ -202,6 +202,23 @@ python3 "${CLAUDE_PLUGIN_ROOT}/skills/baseline/scripts/allowlist-banco.py" --pri
 - Nasceu de um pentest em que o lint 0029 tinha 120 ocorrências aceitas em bloco e o baseline
   aceitava views "fechadas por GRANT" que tinham escrita e `TRUNCATE` para `anon`.
 
+### Medição viva agendada: o gate olha o arquivo, o job olha produção
+
+O CI de PR não tem banco, e a medição à mão envelhece: no mesmo pentest, a última passada viva
+tinha três meses e uma tabela sem RLS, com `ALL` para `anon`, estava no ar desde então. O kit
+traz o job para o projeto copiar, em `templates/medicao-viva/`:
+
+- `medicao-viva.sh`: splinter, as duas allowlists, os `*.test.sql` de RLS por papel
+  ([teste-rls-por-papel.md](teste-rls-por-papel.md)), as functions no ar × pasta × `verify_jwt`
+  (`scripts/deploy-diff.sh`) e o Auth com o captcha (`scripts/sonda-auth-viva.sh`). Tudo só
+  leitura; o que falta segredo para medir sai "não medido".
+- `medicao-viva.yml`: cron semanal no GitHub Actions, que faz checkout do kit numa tag fixa e
+  abre ou atualiza **uma** issue só quando o resultado muda em relação à semana anterior, para
+  não virar ruído como o 0029.
+
+Projeto com VPS de CI própria ou routine do Claude roda o mesmo `medicao-viva.sh`; o que muda
+é só quem agenda.
+
 Sem acesso ao banco, o fallback é estático sobre `supabase/migrations/`:
 
 ```bash
