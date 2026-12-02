@@ -3,13 +3,16 @@ name: limpeza-mac
 description: >-
   Limpeza profunda de um Mac de desenvolvimento (só macOS). Cobre worktrees órfãs e
   mergeadas, branches já mergeadas, node_modules e .next de repo parado, caches de
-  npm/uv/bun/yarn, versões velhas de CLIs de IA, a VM do Claude Desktop e os restos do
-  OrbStack. Primeiro um inventário que não apaga nada; o SHA de cada branch vai para um
-  ledger antes de apagar. Só manual: "/kit-vamoo:limpeza-mac".
+  npm/uv/bun/yarn (pelo CLI do CleanMyMac quando instalado), versões velhas de CLIs de IA,
+  a VM do Claude Desktop e os restos do OrbStack. Primeiro um inventário que não apaga
+  nada; o SHA de cada branch vai para um ledger antes de apagar. Só manual:
+  "/kit-vamoo:limpeza-mac".
 disable-model-invocation: true
 allowed-tools:
   - 'Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/inventario.sh" *)'
   - 'Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/inventario.sh *)'
+  - 'Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/cleanmymac.sh" *)'
+  - 'Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/cleanmymac.sh *)'
 ---
 
 # Limpeza do Mac
@@ -64,6 +67,20 @@ lugar do tamanho é um `du` que não voltou em 60 s (`POCO_TIMEOUT` troca): o ma
 um aviso de privacidade do macOS esperando resposta. Peça à pessoa para responder o aviso e
 rode o inventário de novo.
 
+Com o CLI do CleanMyMac instalado (`command -v cleanmymac`, cask `cleanmymac-cli`), meça
+também o que ele acha. O script roda `clean dev|ai|junk|trash` sem TTY e sem `--force`, lê o
+review e sai sem confirmar nada. Sem o CLI, ele avisa e sai sem escrever.
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/cleanmymac.sh" <ledger>/plano
+```
+
+Em `cleanmymac.tsv`, a coluna `x` marca o pré-selecionado: é o que o `--force` do passo 3
+apagaria. `lista-cortada` em `cleanmymac-total.tsv` quer dizer que a lista sem TTY não mostrou
+tudo. Nesse caso, a pessoa revê com `cleanmymac clean <categoria>` no terminal dela antes de
+qualquer `--force`. O `cleanmymac-ignore-faltando.txt` lista os caminhos das Regras duras que
+o ignore list do CLI não cobre.
+
 Antes de apagar, mostre à pessoa só o que exige decisão dela:
 - worktrees e branches `LOCAL(+N)` e `pushed(+N)`: trabalho que não chegou ao default;
 - repos com `sem-origin`: as branches são a única cópia;
@@ -111,7 +128,33 @@ cerca de duas semanas.
 
 ## 3. Caches
 
-São regeneráveis e custam só um novo download:
+São regeneráveis e custam só um novo download.
+
+**Com o CLI do CleanMyMac.** Antes do primeiro `--force`, todo caminho de
+`cleanmymac-ignore-faltando.txt` entra no ignore list com
+`cleanmymac ignore add <caminho>`. É config que fica na máquina: só com o OK da pessoa. Sem
+esse OK, use o bloco manual abaixo. Mostre à pessoa as linhas `x` de `cleanmymac.tsv` e, com o
+OK dela:
+
+```bash
+cleanmymac clean dev --force    # caches de npm, yarn, pnpm, pip, uv, bun, go, cargo…
+cleanmymac clean junk --force   # logs do usuário, DerivedData e simuladores do Xcode
+brew cleanup -s --prune=all     # o CLI não cobre o cache do Homebrew por inteiro
+```
+
+O `--force` escaneia de novo e apaga o que estiver pré-selecionado nessa hora, sem review.
+Item que apareceu depois da medição também sai. Se a pessoa quer tirar um item, ela roda sem
+`--force` no terminal dela e desmarca.
+
+Do CLI, estes nunca rodam com `--force`:
+- **`clean ai`**: nada vem pré-selecionado, e o item "Claude" pode ser o app em que esta
+  sessão roda. A pessoa revê item a item com `cleanmymac clean ai` no terminal dela.
+- **`clean trash`**: esvaziar a lixeira é apagar para sempre. Só com o OK explícito, dizendo
+  quanto sai.
+- **`purge`**: não rode nas raízes dos repos. Ele não tem as travas do `aplicar.sh`
+  (`DIAS_NM`, worktree `ativa`, `--verificar`), e builds são do passo 2.
+
+**Sem o CLI**, o mesmo pelo caminho manual:
 
 ```bash
 npm cache clean --force
@@ -162,4 +205,6 @@ pronto para ela rodar com sudo no terminal dela:
 
 Mostre o `df -h /System/Volumes/Data` de antes e de depois e o que saiu em cada fase. Feche
 com um bloco `PENDENTE:` com o que ficou para a pessoa decidir: branches LOCAL, repos sem
-origin, clones duplicados, apps que estavam abertos e o comando com sudo.
+origin, clones duplicados, apps que estavam abertos e o comando com sudo. Com o CLI do
+CleanMyMac, entram também a revisão de `clean ai`, a lixeira e as categorias
+`lista-cortada`.

@@ -310,6 +310,60 @@ env -u LIMPEZA_WORKTREE_GC bash "$TMP/fake/skills/limpeza-mac/scripts/aplicar.sh
 check "o gc vizinho foi chamado para o worktree" "$(grep -qxF -- "--verificar $WT/gcantigo" "$TMP/gc-vizinho.log" 2>/dev/null && echo ok || echo fail)"
 check "e o keep dele segurou o worktree"       "$(existe "$WT/gcantigo")"
 
+echo "== cleanmymac.sh: mede pelo CLI do CleanMyMac sem apagar nada =="
+# O CLI de verdade pode estar na máquina de quem roda: o teste sempre aponta CMM_BIN para um
+# stub, que anota os args, acusa --force e stdin em TTY, e imprime o quadro final de cada scan
+# como o CLI 1.0 sem TTY (clean ai/dev/junk saem 1 com bodyDidNotComplete, trash sai 0).
+CMM="$TMP/cmm"; mkdir -p "$CMM"
+cat > "$CMM/cleanmymac" <<STUB
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$CMM/args.log"
+case " \$* " in *" --force "*) echo force >> "$CMM/proibido.log"; exit 0 ;; esac
+[ -t 0 ] && echo tty >> "$CMM/proibido.log"
+case "\$1 \$2" in
+  "clean dev") printf ' Scanning…\n    + npm\n Scan complete.\n 5,28 GB of items found\n \n Scan results\n Select items\n \n  > [x] npm                   3,25 GB  >\n    [x] Go                   954,6 MB  >\n    [x] uv                   311,1 MB  >\n    [x] Bun                  760,3 MB  >\n \n 1573 items selected (5,28 GB)\nError: bodyDidNotComplete\n'; exit 1 ;;
+  "clean ai") printf ' Scan complete.\n 54,8 MB of items found\n Scan results\n  > [ ] Claude Code            311 KB  >\n    [ ] Claude                54,5 MB  >\n 0 items selected (Zero KB)\nError: bodyDidNotComplete\n'; exit 1 ;;
+  "clean junk") printf ' Scan complete.\n 12 GB of items found\n Scan results\n  > [x] User Logs               49 KB  >\n    [x] Derived Data          2,1 GB  >\nError: bodyDidNotComplete\n'; exit 1 ;;
+  "clean trash") [ -f "$CMM/trash-lento" ] && exec sleep 20
+               printf ' +---+\n   + Nothing to clean\n   All trash bins are already empty.\n'; exit 0 ;;
+  "ignore list") printf ' < Ignore list -- 2 items\n  > [ ] %s/.claude/projects\n    [ ] %s/.cache\nError: bodyDidNotComplete\n' "\$HOME" "\$HOME"; exit 1 ;;
+esac
+echo "inesperado: \$*" >> "$CMM/proibido.log"; exit 2
+STUB
+chmod +x "$CMM/cleanmymac"
+CMM_BIN="$CMM/cleanmymac" bash "$SCR/cleanmymac.sh" "$TMP/plano-cmm" > "$CMM/out" 2>&1; rc=$?
+T="$TMP/plano-cmm/cleanmymac.tsv"; TT="$TMP/plano-cmm/cleanmymac-total.tsv"
+check "cmm: sai 0"                                  "$([ "$rc" = 0 ] && echo ok || echo fail)"
+check "cmm: nunca passa --force, nem roda em TTY, nem subcomando fora da lista" \
+  "$([ -s "$CMM/args.log" ] && [ ! -s "$CMM/proibido.log" ] && echo ok || echo fail)"
+check "cmm: escaneia dev, ai, junk e trash"         \
+  "$([ "$(grep -cxE 'clean (dev|ai|junk|trash)' "$CMM/args.log" 2>/dev/null)" = 4 ] && echo ok || echo fail)"
+check "cmm: exit 1 com Scan complete é medição, não erro (4 itens de dev)" \
+  "$([ "$(grep -c '^dev	' "$T" 2>/dev/null)" = 4 ] && echo ok || echo fail)"
+check "cmm: guarda o pré-selecionado do --force e o tamanho em KB" \
+  "$(grep -qx 'dev	x	3250000	npm' "$T" 2>/dev/null && grep -qx 'dev	x	954600	Go' "$T" && echo ok || echo fail)"
+check "cmm: item não marcado sai com - e KB sem vírgula" \
+  "$(grep -qx 'ai	-	311	Claude Code' "$T" 2>/dev/null && grep -qx 'ai	-	54500	Claude' "$T" && echo ok || echo fail)"
+check "cmm: soma bate com o total → completa"       "$(grep -qx 'dev	5280000	completa' "$TT" 2>/dev/null && echo ok || echo fail)"
+check "cmm: soma não bate → lista-cortada, e avisa" \
+  "$(grep -qx 'junk	12000000	lista-cortada' "$TT" 2>/dev/null && grep -q 'junk.*cortad' "$CMM/out" && echo ok || echo fail)"
+check "cmm: Nothing to clean → vazio, sem linha no tsv" \
+  "$(grep -qx 'trash	0	vazio' "$TT" 2>/dev/null && ! grep -q '^trash	' "$T" && echo ok || echo fail)"
+check "cmm: ignore do pai (~/.cache) cobre huggingface e whisper-cpp; faltam só Downloads" \
+  "$([ "$(cat "$TMP/plano-cmm/cleanmymac-ignore-faltando.txt" 2>/dev/null)" = "$HOME/Downloads" ] && echo ok || echo fail)"
+: > "$CMM/trash-lento"
+CMM_BIN="$CMM/cleanmymac" CMM_TIMEOUT=2 bash "$SCR/cleanmymac.sh" "$TMP/plano-cmm2" >/dev/null 2>&1
+check "cmm: scan que não volta em CMM_TIMEOUT vira timeout" \
+  "$(grep -qx 'trash	0	timeout' "$TMP/plano-cmm2/cleanmymac-total.tsv" 2>/dev/null && echo ok || echo fail)"
+rm -f "$CMM/trash-lento"
+out="$(CMM_BIN="$TMP/nao-existe" bash "$SCR/cleanmymac.sh" "$TMP/plano-semcmm" 2>&1)"; rc=$?
+check "cmm: sem o CLI sai 0, diz por quê e não escreve nada" \
+  "$([ "$rc" = 0 ] && printf '%s' "$out" | grep >/dev/null 'sem o CLI' && [ ! -e "$TMP/plano-semcmm" ] && echo ok || echo fail)"
+echo Linux > "$TMP/uname-s"
+out="$(CMM_BIN="$CMM/cleanmymac" bash "$SCR/cleanmymac.sh" "$TMP/plano-cmm-linux" 2>&1)"; rc=$?
+check "cmm: fora do Darwin sai 0 sem escrever"      "$([ "$rc" = 0 ] && printf '%s' "$out" | grep >/dev/null 'só macOS' && [ ! -e "$TMP/plano-cmm-linux" ] && echo ok || echo fail)"
+echo Darwin > "$TMP/uname-s"
+
 echo "== uname de verdade =="
 if [ "$UNAME_REAL" = Darwin ]; then
   PATH="${PATH#"$TMP/bin:"}" bash "$SCR/inventario.sh" "$TMP/plano-real" "$TMP/ws" >/dev/null 2>&1
