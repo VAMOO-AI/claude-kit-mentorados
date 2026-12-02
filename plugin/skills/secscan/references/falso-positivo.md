@@ -50,11 +50,6 @@ saíram dessa rodada:
   | `scripts/build-*.cjs service_role` | risco aceito | ver EX-01 em `.context/docs/baseline.md` | dev responsável | 2026-08-22 |
   ```
 
-**Precedentes.** [references/checklist-incidentes.md](checklist-incidentes.md)
-traz 27 checks de C2, C3, C5 e C6 que nasceram de incidente real, cada um com como achar a
-ferramenta equivalente no repo auditado: consulte durante as Fases 2 a 5, ou quando um
-finding precisar de precedente.
-
 **Calibração da casa.** Se existir `~/.claude/docs/secscan-casa.md` (ou
 `.context/docs/security/calibracao.md` no projeto), leia durante as Fases 2 a 5: ele traz
 os incidentes datados e as contagens medidas num repo de verdade, com o comando de cada
