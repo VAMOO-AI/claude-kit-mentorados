@@ -3,13 +3,16 @@ name: limpeza-mac
 description: >-
   Limpeza profunda de um Mac de desenvolvimento (só macOS). Cobre worktrees órfãs e
   mergeadas, branches já mergeadas, node_modules e .next de repo parado, caches de
-  npm/uv/bun/yarn, versões velhas de CLIs de IA, a VM do Claude Desktop e os restos do
-  OrbStack. Primeiro um inventário que não apaga nada; o SHA de cada branch vai para um
-  ledger antes de apagar. Só manual: "/kit-vamoo:limpeza-mac".
+  npm/uv/bun/yarn (pelo CLI do CleanMyMac quando instalado), versões velhas de CLIs de IA,
+  a VM do Claude Desktop e os restos do OrbStack. Primeiro um inventário que não apaga
+  nada; o SHA de cada branch vai para um ledger antes de apagar. Só manual:
+  "/kit-vamoo:limpeza-mac".
 disable-model-invocation: true
 allowed-tools:
   - 'Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/inventario.sh" *)'
   - 'Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/inventario.sh *)'
+  - 'Bash(bash "${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/cleanmymac.sh" *)'
+  - 'Bash(bash ${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/cleanmymac.sh *)'
 ---
 
 # Limpeza do Mac
@@ -64,6 +67,13 @@ lugar do tamanho é um `du` que não voltou em 60 s (`POCO_TIMEOUT` troca): o ma
 um aviso de privacidade do macOS esperando resposta. Peça à pessoa para responder o aviso e
 rode o inventário de novo.
 
+Com o CLI do CleanMyMac instalado, meça também o que ele acha (não apaga nada) e **leia
+[references/cleanmymac.md](references/cleanmymac.md)**:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/cleanmymac.sh" <ledger>/plano
+```
+
 Antes de apagar, mostre à pessoa só o que exige decisão dela:
 - worktrees e branches `LOCAL(+N)` e `pushed(+N)`: trabalho que não chegou ao default;
 - repos com `sem-origin`: as branches são a única cópia;
@@ -111,7 +121,13 @@ cerca de duas semanas.
 
 ## 3. Caches
 
-São regeneráveis e custam só um novo download:
+São regeneráveis e custam só um novo download.
+
+**Com o CLI do CleanMyMac**, siga [references/cleanmymac.md](references/cleanmymac.md):
+`--force` só em `clean dev` e `clean junk`, com o OK da pessoa e o ignore list cobrindo as
+Regras duras.
+
+**Sem o CLI**, o mesmo pelo caminho manual:
 
 ```bash
 npm cache clean --force
