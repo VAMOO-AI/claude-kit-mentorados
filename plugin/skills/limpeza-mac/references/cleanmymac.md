@@ -26,6 +26,12 @@ cleanmymac clean junk --force   # logs do usuário, DerivedData e simuladores do
 brew cleanup -s --prune=all     # o CLI não cobre o cache do Homebrew por inteiro
 ```
 
+O item `npm` do `clean dev` inclui `~/.npm/_npx`, a pasta de onde roda o servidor MCP
+baixado sob demanda. Antes do `clean dev --force`, rode o `lixo-apps.sh`: com algum pacote
+dessa pasta em uso, o
+`--force` fica para quando esses processos estiverem fechados, ou a pessoa desmarca o npm no
+terminal dela e o `_npx` sai pelo `lixo-apps.sh --apagar`.
+
 O `--force` escaneia de novo e apaga sem review o que estiver pré-selecionado nessa hora, até
 item que apareceu depois da medição. Para tirar um item, a pessoa roda sem `--force` no
 terminal dela e desmarca.

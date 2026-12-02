@@ -364,6 +364,71 @@ out="$(CMM_BIN="$CMM/cleanmymac" bash "$SCR/cleanmymac.sh" "$TMP/plano-cmm-linux
 check "cmm: fora do Darwin sai 0 sem escrever"      "$([ "$rc" = 0 ] && printf '%s' "$out" | grep >/dev/null 'só macOS' && [ ! -e "$TMP/plano-cmm-linux" ] && echo ok || echo fail)"
 echo Darwin > "$TMP/uname-s"
 
+echo "== lixo-apps.sh: crash, cache Electron e npx saem só com o app fechado =="
+# lsof de mentira: $TMP/lsof-uso tem "<caminho><TAB><processo>"; pasta pedida que contém o
+# caminho responde como o lsof -Fc de verdade (p<pid> / c<comando>)
+cat > "$TMP/lsof-stub" <<STUB
+#!/usr/bin/env bash
+d="\${@: -1}"
+[ -f "$TMP/lsof-uso" ] || exit 1
+while IFS=\$'\\t' read -r p c; do case "\$p/" in "\$d"/*) printf 'p1\nc%s\n' "\$c"; exit 0;; esac; done < "$TMP/lsof-uso"
+exit 1
+STUB
+# ps de mentira: o servidor MCP lançado por npx roda `node ~/.npm/_npx/<hash>/node_modules/.bin/x`
+# e não deixa arquivo aberto ali; o lsof diz livre, só a linha de comando denuncia
+printf '#!/usr/bin/env bash\ncat "%s/ps-args" 2>/dev/null\n' "$TMP" > "$TMP/ps-stub"
+chmod +x "$TMP/lsof-stub" "$TMP/ps-stub"
+export LIMPEZA_LSOF="$TMP/lsof-stub" LIMPEZA_PS="$TMP/ps-stub" LIXO_MIN_KB=1
+AS="$HOME/Library/Application Support"; NPXD="$HOME/.npm/_npx"
+enche() { mkdir -p "$1"; head -c 8192 /dev/zero > "$1/f"; }
+enche "$AS/AppCrash/Crashpad/completed"
+enche "$AS/AppE/GPUCache"; enche "$AS/AppE/Cache"; enche "$AS/AppE/Local Storage"
+enche "$AS/Dados/Cache"                                   # sem GPUCache/Code Cache: não é Chromium
+enche "$AS/Aberto/Code Cache"
+enche "$AS/Irmao/Cache"; enche "$AS/Irmao/GPUCache"           # app aberto que só segura o Cache
+enche "$NPXD/mcp-vivo/node_modules"; enche "$NPXD/velho/node_modules"; enche "$NPXD/mcp-ps/node_modules"
+printf 'node %s/mcp-ps/node_modules/.bin/servidor\n/usr/bin/outra coisa\n' "$NPXD" > "$TMP/ps-args"
+enche "$TMP/fora"; mkdir -p "$AS/AppL"; ln -s "$TMP/fora" "$AS/AppL/GPUCache"
+enche "$HOME/Documents/importante"
+printf '%s\t%s\n' "$AS/Aberto/Code Cache/f" Aberto "$NPXD/mcp-vivo/node_modules/f" node \
+  "$AS/Irmao/Cache/f" Irmao > "$TMP/lsof-uso"
+bash "$SCR/lixo-apps.sh" "$TMP/plano-lixo" 2>/dev/null
+LX="$TMP/plano-lixo/lixo-apps.tsv"
+linha() { awk -F'\t' -v t="$1" -v u="$2" -v p="$3" '$2==t && $3==u && $4==p {f=1} END{exit !f}' "$LX" 2>/dev/null && echo ok || echo fail; }
+check "lixo: Crashpad/completed é crash livre"        "$(linha crash - "$AS/AppCrash/Crashpad/completed")"
+check "lixo: GPUCache e Cache de app Chromium são electron" \
+  "$([ "$(linha electron - "$AS/AppE/GPUCache")$(linha electron - "$AS/AppE/Cache")" = okok ] && echo ok || echo fail)"
+check "lixo: pasta Cache de app sem marca Chromium fica fora" "$(grep -qF "$AS/Dados" "$LX" && echo fail || echo ok)"
+check "lixo: Local Storage (dado do app) fica fora"   "$(grep -qF 'Local Storage' "$LX" && echo fail || echo ok)"
+check "lixo: app aberto sai com o nome do processo"   "$(linha electron Aberto "$AS/Aberto/Code Cache")"
+check "lixo: app aberto segura também o cache irmão que o lsof não vê" "$(linha electron Irmao "$AS/Irmao/GPUCache")"
+check "lixo: pacote do npx em uso por um MCP fica marcado" "$(linha pacote-npx node "$NPXD/mcp-vivo")"
+check "lixo: npx em uso só pela linha de comando (lsof cego) fica marcado" "$(linha pacote-npx node "$NPXD/mcp-ps")"
+check "lixo: cache que é symlink fica fora"           "$(grep -qF "$AS/AppL" "$LX" && echo fail || echo ok)"
+printf '9\telectron\t-\t%s\n' "$HOME/Documents/importante" >> "$LX"   # TSV adulterado
+DRY=1 bash "$SCR/lixo-apps.sh" "$TMP/plano-lixo" --apagar > "$TMP/lixo-dry.out" 2>&1
+check "lixo: DRY=1 não apaga nada" \
+  "$([ -e "$AS/AppE/GPUCache/f" ] && [ -e "$NPXD/velho" ] && grep -q '^\[dry\]' "$TMP/lixo-dry.out" && echo ok || echo fail)"
+printf '%s\tAppE\n' "$AS/AppE/Cache/f" >> "$TMP/lsof-uso"            # abriu entre a medição e o --apagar
+bash "$SCR/lixo-apps.sh" "$TMP/plano-lixo" --apagar > "$TMP/lixo.out" 2>&1
+check "lixo: livre sai o conteúdo e a pasta fica" \
+  "$([ ! -e "$AS/AppCrash/Crashpad/completed/f" ] && [ -d "$AS/AppCrash/Crashpad/completed" ] && echo ok || echo fail)"
+check "lixo: pacote livre do npx sai inteiro"         "$(sumiu "$NPXD/velho")"
+check "lixo: em uso na medição fica (app aberto e MCP)" \
+  "$([ -e "$AS/Aberto/Code Cache/f" ] && [ -e "$AS/Irmao/GPUCache/f" ] && [ -e "$NPXD/mcp-vivo/node_modules/f" ] && [ -e "$NPXD/mcp-ps/node_modules/f" ] && echo ok || echo fail)"
+check "lixo: o lsof é refeito na hora do --apagar, e o app aberto segura os dois caches" \
+  "$([ -e "$AS/AppE/Cache/f" ] && [ -e "$AS/AppE/GPUCache/f" ] && grep -q 'em uso agora por AppE' "$TMP/lixo.out" && echo ok || echo fail)"
+check "lixo: linha fora dos padrões no TSV não apaga" \
+  "$([ -e "$HOME/Documents/importante/f" ] && grep -q 'fora do padrão' "$TMP/lixo.out" && echo ok || echo fail)"
+check "lixo: nada de Local Storage, Dados nem do alvo do symlink" \
+  "$([ -e "$AS/AppE/Local Storage/f" ] && [ -e "$AS/Dados/Cache/f" ] && [ -e "$TMP/fora/f" ] && echo ok || echo fail)"
+echo Linux > "$TMP/uname-s"
+out="$(bash "$SCR/lixo-apps.sh" "$TMP/plano-lixo-linux" 2>&1)"; rc=$?
+check "lixo: fora do Darwin sai 0 sem escrever" \
+  "$([ "$rc" = 0 ] && printf '%s' "$out" | grep >/dev/null 'só macOS' && [ ! -e "$TMP/plano-lixo-linux" ] && echo ok || echo fail)"
+echo Darwin > "$TMP/uname-s"
+unset LIMPEZA_LSOF LIMPEZA_PS LIXO_MIN_KB
+
 echo "== uname de verdade =="
 if [ "$UNAME_REAL" = Darwin ]; then
   PATH="${PATH#"$TMP/bin:"}" bash "$SCR/inventario.sh" "$TMP/plano-real" "$TMP/ws" >/dev/null 2>&1

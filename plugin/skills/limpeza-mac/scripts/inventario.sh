@@ -190,7 +190,7 @@ done < <(find -H "$@" -maxdepth 6 -type d \( \( -name .vercel -o -name .tools -o
   | sort -n > "$OUT/builds.tsv"
 
 for p in \
-  "$HOME/.npm" "$HOME/.cache/uv" "$HOME/.bun/install/cache" "$HOME/.yarn/berry/cache" \
+  "$HOME/.npm" "$HOME/.npm/_npx" "$HOME/Library/Caches/go-build" "$HOME/go/pkg/mod" "$HOME/Library/Caches/deno" "$HOME/.cache/uv" "$HOME/.bun/install/cache" "$HOME/.yarn/berry/cache" \
   "$HOME/Library/Caches/ms-playwright" "$HOME/.cache/puppeteer" "$HOME/.cache/codex-runtimes" \
   "$HOME/.local/share/claude/versions" "$HOME/.local/share/cursor-agent/versions" \
   "$HOME/Library/Application Support/Claude/vm_bundles" \

@@ -74,6 +74,13 @@ Com o CLI do CleanMyMac instalado, meça também o que ele acha (não apaga nada
 bash "${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/cleanmymac.sh" <ledger>/plano
 ```
 
+Crash, cache de app Electron e `~/.npm/_npx` só saem sem processo usando: meça e **leia
+[references/lixo-apps.md](references/lixo-apps.md)**:
+
+```bash
+bash "${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/lixo-apps.sh" <ledger>/plano
+```
+
 Antes de apagar, mostre à pessoa só o que exige decisão dela:
 - worktrees e branches `LOCAL(+N)` e `pushed(+N)`: trabalho que não chegou ao default;
 - repos com `sem-origin`: as branches são a única cópia;
@@ -134,7 +141,10 @@ npm cache clean --force
 uv cache clean
 rm -rf ~/.bun/install/cache ~/.yarn/berry/cache   # `bun pm cache rm` exige estar num projeto
 brew cleanup -s --prune=all
+go clean -cache -modcache; deno clean             # só se a ferramenta existir
 ```
+
+Com o OK da pessoa, o `lixo-apps.sh <ledger>/plano --apagar` (na referência).
 
 Em cada ferramenta abaixo, mantenha a versão que o binário usa e apague o resto. Rode só as
 que existirem na máquina:
