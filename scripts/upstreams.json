@@ -11,11 +11,11 @@
     },
     {
       "repo": "garrytan/gstack",
-      "lido_em": "2026-11-27T01:33:50Z",
-      "lido_versao": "v1.104.1.0",
+      "lido_em": "2026-12-02T20:00:00Z",
+      "lido_versao": "v1.106.4.0",
       "tag": "",
       "commits_minimo": 40,
-      "que_trouxemos": "Checklist de migration (data-migration). 1.104: grep de marcador de conflito antes do push e nunca --auto no merge (ship); verde com 0 testes rodados não é verde (verificacao). Descartados: trava de causa raiz por hook e 'Use when'/'Done means' (o gstack cortou o /investigate e a trava na 1.98 por eval sem ganho; reescrita de descrição sozinha deu 0 de 80). Aberto: A/B do secscan contra pedido simples. O CHANGELOG anda sem tag: a contagem de commits é o sinal."
+      "que_trouxemos": "Checklist de migration (data-migration). 1.104: grep de marcador de conflito antes do push e nunca --auto no merge (ship); verde com 0 testes rodados não é verde (verificacao). 1.106: docs/cut-skills.md publica a eval do /cso (pedido simples achou 12/51 contra 8/51), o mesmo empate do nosso A/B do secscan (#399). Aberto para o #399: Stage-0 do /eval-plan (skill usada sozinha em >=50% e baseline <75% antes de eval cara) e achado só com guarda do caller conferida e dano nomeado (1.106.3/1.106.4, falso-positivo.md do secscan). Descartados: trava de causa raiz por hook, 'Use when'/'Done means', core-10, crew, receipt, Capy (infra deles). O CHANGELOG anda sem tag: a contagem de commits é o sinal."
     },
     {
       "repo": "DietrichGebert/ponytail",
@@ -27,27 +27,27 @@
     },
     {
       "repo": "JuliusBrussee/caveman",
-      "lido_em": "2026-11-27T01:33:50Z",
-      "lido_versao": "v4.2.0",
+      "lido_em": "2026-12-02T20:00:00Z",
+      "lido_versao": "v5.1.0",
       "tag": "^v",
       "commits_minimo": 0,
-      "que_trouxemos": "Nada. Descartado (CLI que mexe no settings, roteamento por proxy, telemetria). A 4.2 reforça isso: o wrap --codemode grava overlay nos configs dos hosts. Só reabrir se mudar isso."
+      "que_trouxemos": "Nada. Descartado (CLI que mexe no settings, roteamento por proxy, telemetria). A v5 aprofunda isso: trim-2 e smart_max por padrão no proxy e adaptadores que gravam a config de 10 hosts. Só reabrir se mudar isso."
     },
     {
-      "repo": "safishamsi/graphify",
-      "lido_em": "2026-11-27T01:33:50Z",
-      "lido_versao": "v0.9.121",
+      "repo": "Graphify-Labs/graphify",
+      "lido_em": "2026-12-02T20:00:00Z",
+      "lido_versao": "v0.9.125",
       "tag": "^v",
       "commits_minimo": 0,
-      "que_trouxemos": "CLI fixado em graphifyy[sql]==0.9.121 (era 0.8.36), recorte affected/explain, sempre com GRAPHIFY_NO_AUTO_REFRESH=1. Sem [sql] o SQL some só com warning. Skill fora (ainda traz 'MANDATORY'). Guia: docs/historico/graphify-avaliacao-2026-08-28.md do kit do time."
+      "que_trouxemos": "CLI fixado em graphifyy[sql]==0.9.121 (era 0.8.36), recorte affected/explain, sempre com GRAPHIFY_NO_AUTO_REFRESH=1. Sem [sql] o SQL some só com warning. Skill fora (ainda traz 'MANDATORY'). Aberto no kit do time: subir o pin para 0.9.124 (corrige perda silenciosa no incremental, Bash e Actions no grafo; sem breaking, o cache re-extrai uma vez), com smoke de .sql antes. Guia: docs/historico/graphify-avaliacao-2026-08-28.md do kit do time."
     },
     {
       "repo": "anthropics/skills",
-      "lido_em": "2026-11-27T01:33:50Z",
-      "lido_versao": "e4bb5d9",
+      "lido_em": "2026-12-02T20:00:00Z",
+      "lido_versao": "6e83444",
       "tag": "^v",
       "commits_minimo": 1,
-      "que_trouxemos": "Nada vendorizado: o host entrega skill-creator, mcp-builder, claude-api, frontend-design e as de Office (Apache 2.0 desde 06/11)."
+      "que_trouxemos": "Nada vendorizado: o host entrega skill-creator, mcp-builder, claude-api, frontend-design e as de Office (Apache 2.0 desde 06/11). 6e83444 só atualiza a claude-api (Fable 5.2, API 2026-10-21)."
     }
   ]
 }
