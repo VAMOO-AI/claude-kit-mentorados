@@ -1,4 +1,4 @@
-<!-- secscan: lido na Fase 2.5 (C4), junto de c4-validacao.md -->
+<!-- secscan: lido na Fase 2.5 (C4) -->
 
 ## Fase 2.5 — Validação de entrada (C4)
 
@@ -19,10 +19,8 @@ validação é `heuristic` por construção (você detecta uma chamada que *não
 `CONFIRMED` pelo critério único das regras de ferro, e aqui um teste do projeto que
 exercita o boundary conta.
 
-Os boundaries a caçar (server action e form, fila, webhook de automação, valor que decide
-dinheiro/permissão/identidade, policy permissiva sem constraint, identidade sem
-normalização, limite de entrada, mass assignment, merge profundo, confusão de tipo) estão em
-[references/c4-validacao.md](c4-validacao.md). Corrida entre ler e gravar recurso contável e
+Os boundaries a caçar: server action e form, fila, webhook de automação, valor que decide
+dinheiro/permissão/identidade, limite de entrada, mass assignment, merge profundo. Corrida entre ler e gravar recurso contável e
 webhook sem idempotência estão em [references/c4-concorrencia.md](c4-concorrencia.md); upload
 (tipo, tamanho, quem serve o arquivo) em [references/c4-upload.md](c4-upload.md). Cada um traz o
 veredito: leia
