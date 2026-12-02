@@ -7,6 +7,7 @@
 # linha torta antes do release é o tests/test-versao-changelog.sh (2 ou 3 campos).
 # Podar as linhas de baixo é seguro: quem vem de uma versão mais velha que a última linha
 # que sobrou recebe o pedido de rodar o setup, porque a linha podada podia ser `setup`.
+0.115.0|A secscan ficou 45% menor: saiu o checklist que um pedido simples já cobria, e ficaram as travas e o relatório que diz o que não foi medido
 0.114.0|A limpeza-mac agora tira relatório de crash, cache de app Electron, o `_npx` do npm, atualização já baixada e log velho sem derrubar app aberto nem MCP rodando, e aponta snapshots do Time Machine e instaladores esquecidos em Downloads
 0.113.0|A limpeza-mac agora usa o CLI do CleanMyMac (quando instalado) para medir e limpar caches, sem nunca passar `--force` sozinha
 0.112.0|A baseline agora compara os grants do banco com uma allowlist datada, testa a RLS por papel com denominador e traz um job semanal de medição viva para o seu projeto
