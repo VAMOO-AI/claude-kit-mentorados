@@ -512,7 +512,9 @@ if want 04; then
   # "baseline: sem-aal2 <motivo>" num comentário do index.ts.
   if [ -d supabase/functions ]; then
     # shellcheck disable=SC2086
-    usa_aal2="$(grep -rlE 'aal2' supabase src app lib $MIG_DIRS 2>/dev/null | grep -v node_modules | head -1)"
+    # A marca de exceção ("baseline: sem-aal2 …") contém "aal2" e não é uso: sai antes do head.
+    usa_aal2="$(grep -rnE 'aal2' supabase src app lib $MIG_DIRS 2>/dev/null | grep -v node_modules \
+      | grep -vE 'baseline:[[:space:]]*sem-aal2' | head -1 | cut -d: -f1)"
     if [ -z "$usa_aal2" ]; then
       add_coverage 04 edge_aal2 nao_medido grep "o projeto não cita aal2 (sem MFA exigido no banco): nada a cobrar das edges"
     else

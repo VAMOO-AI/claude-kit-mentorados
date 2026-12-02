@@ -79,7 +79,11 @@ bash "$SCRIPT" --root "$A" --out "$TMP/out-aal" --pilar 04 >/dev/null 2>&1
 JA="$TMP/out-aal/findings.json"
 d="$(jq -r '.findings[] | select(.pilar=="04" and (.title|test("aal2"))) | .detail' "$JA" 2>/dev/null)"
 case "$d" in *exporta*) ok "edge com service_role e getUser sem aal = achado, no projeto que usa aal2" ;; *) falha "edge sem aal2 não acusada: ${d:-<sem finding>}" ;; esac
-case "$d" in *publica*) falha "a marca 'baseline: sem-aal2 <motivo>' não valeu: $d" ;; *) ok "marca 'baseline: sem-aal2 <motivo>' tira a edge da lista" ;; esac
+# Só a lista de edges conta: o "citado em <arquivo>" do começo da mensagem pode ser o
+# publica/index.ts, conforme a ordem em que o disco lista os arquivos (o CI do 0.115.0 caiu aí).
+lista="${d#*sem olhar o aal do JWT:}"; lista="${lista%%. A chave*}"
+case "$lista" in *publica*) falha "a marca 'baseline: sem-aal2 <motivo>' não valeu: $d" ;; *) ok "marca 'baseline: sem-aal2 <motivo>' tira a edge da lista" ;; esac
+case "$d" in *"citado em supabase/functions/publica"*) falha "a própria marca sem-aal2 virou prova de que o projeto usa aal2: $d" ;; *) ok "a marca sem-aal2 não é citada como uso de aal2" ;; esac
 r="$(jq -r '.findings[] | select(.pilar=="04" and (.title|test("RPC .*anon"))) | .detail' "$JA" 2>/dev/null)"
 case "$r" in *busca_cpf*) ok "RPC SECURITY DEFINER que anon executa sem rate limit = achado" ;; *) falha "busca_cpf não acusada: ${r:-<sem finding>}" ;; esac
 case "$r" in *busca_ok*) falha "RPC com rate_limit no corpo foi acusada: $r" ;; *) ok "RPC com limitador no corpo não é acusada" ;; esac
@@ -89,6 +93,13 @@ cp "$A/supabase/functions/exporta/index.ts" "$B/supabase/functions/exporta/"
 bash "$SCRIPT" --root "$B" --out "$TMP/out-semaal" --pilar 04 >/dev/null 2>&1
 jq -e '.findings[] | select(.title|test("aal2"))' "$TMP/out-semaal/findings.json" >/dev/null 2>&1 && falha "projeto sem MFA recebeu achado de aal2" || ok "projeto que não usa aal2 não recebe o achado"
 jq -e '.coverage[] | select(.check=="edge_aal2" and .status=="nao_medido")' "$TMP/out-semaal/findings.json" >/dev/null 2>&1 && ok "sem aal2 no projeto: edge_aal2 nao_medido, dizendo por quê" || falha "cobertura edge_aal2 ausente no projeto sem MFA"
+# A marca de exceção contém "aal2". Projeto em que ela é a única menção não exige MFA.
+M="$TMP/somarca"; mkdir -p "$M/supabase/functions/"{exporta,publica}; printf '{"name":"f"}\n' > "$M/package.json"
+cp "$A/supabase/functions/exporta/index.ts" "$M/supabase/functions/exporta/"
+cp "$A/supabase/functions/publica/index.ts" "$M/supabase/functions/publica/"
+( cd "$M" && git init -q -b main . && git config user.email t@t && git config user.name t && git config commit.gpgsign false && git add -A && git commit -qm base ) >/dev/null 2>&1
+bash "$SCRIPT" --root "$M" --out "$TMP/out-somarca" --pilar 04 >/dev/null 2>&1
+jq -e '.findings[] | select(.title|test("aal2"))' "$TMP/out-somarca/findings.json" >/dev/null 2>&1 && falha "só a marca sem-aal2 cita aal2 e o projeto recebeu achado de aal2" || ok "a marca sem-aal2 sozinha não faz o projeto 'usar aal2'"
 
 echo "== deploy-diff.sh: functions no ar × pasta × verify_jwt =="
 # Pentest de 26/11: functions apagadas do repo continuavam no ar e o gate lia o diretório, não o
