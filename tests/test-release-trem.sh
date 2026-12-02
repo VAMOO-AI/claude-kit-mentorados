@@ -156,5 +156,29 @@ check "close que falha: sai 1 e diz qual" "$([ "$rc" = 1 ] && grep -q 'não fech
 out="$(cd "$R/clone" && bash "$S" --fechar abc 2>&1)"; rc=$?
 check "--fechar sem número sai 2" "$([ "$rc" = 2 ] && echo ok || echo fail)"
 
+# O workflow release achava o PR pelo `commits/<sha>/pulls`, índice que o GitHub preenche quando
+# quer: no 0.114.0 (#426) ele voltou vazio e o job saiu verde com "nada a fechar", deixando o #425
+# aberto. O --achar lê o (#N) do assunto do squash e confere o mergeCommit no próprio PR.
+echo "== --achar: acha o PR de release pelo assunto do squash =="
+prj() { python3 -c 'import json,sys;json.dump({"number":int(sys.argv[1]),"state":sys.argv[2],"title":sys.argv[3],"body":"","mergeCommit":{"oid":sys.argv[4]}},open(sys.argv[5],"w"))' "$1" "$2" "$3" "$4" "$FIX/pr-$1.json"; }
+commit() { git -C "$R/clone" commit -q --allow-empty -m "$1" && git -C "$R/clone" rev-parse HEAD; }
+sha="$(commit "release: 0.6.0 (#80)")"; prj 80 MERGED "release: 0.6.0" "$sha"
+out="$(cd "$R/clone" && bash "$S" --achar "$sha" 2>&1)"; rc=$?
+check "squash de release: imprime 80 (rc=$rc)" "$([ "$rc" = 0 ] && [ "$out" = 80 ] && echo ok || { printf '%s\n' "$out" >&2; echo fail; })"
+sha="$(commit "feat: qualquer (#81)")"
+out="$(cd "$R/clone" && bash "$S" --achar "$sha" 2>/dev/null)"; rc=$?
+check "commit que não é release: sai 0 sem número" "$([ "$rc" = 0 ] && [ -z "$out" ] && echo ok || echo fail)"
+sha="$(commit "release: 0.7.0 (#82)")"; prj 82 MERGED "release: 0.7.0" "0000000000000000000000000000000000000000"
+out="$(cd "$R/clone" && bash "$S" --achar "$sha" 2>&1)"; rc=$?
+check "mergeCommit do #82 não é este commit: sai 1" "$([ "$rc" = 1 ] && grep -q 'mergeCommit' <<< "$out" && echo ok || echo fail)"
+sha="$(commit "release: 0.8.0 (#83)")"; prj 83 OPEN "release: 0.8.0" "$sha"
+out="$(cd "$R/clone" && bash "$S" --achar "$sha" 2>&1)"; rc=$?
+check "PR de release não MERGED: sai 1" "$([ "$rc" = 1 ] && echo ok || echo fail)"
+sha="$(commit "release: 0.9.0")"
+out="$(cd "$R/clone" && bash "$S" --achar "$sha" 2>&1)"; rc=$?
+check "cara de release sem (#N): sai 1, não 'nada a fechar'" "$([ "$rc" = 1 ] && echo ok || echo fail)"
+out="$(cd "$R/clone" && bash "$S" --achar xyz 2>&1)"; rc=$?
+check "--achar com sha inválido sai 2" "$([ "$rc" = 2 ] && echo ok || echo fail)"
+
 echo
 if [ "$falhas" -eq 0 ]; then echo "tudo verde"; else echo "$falhas falha(s)"; exit 1; fi
