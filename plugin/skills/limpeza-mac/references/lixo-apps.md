@@ -1,6 +1,6 @@
 # limpeza-mac: lixo de app que só sai sem processo usando
 
-Lido nos passos 1 e 3. O `lixo-apps.sh` cobre três coisas que o bloco manual não pega:
+Lido nos passos 1 e 3. O `lixo-apps.sh` cobre o que o bloco manual não pega:
 
 - **crash**: `Crashpad/{pending,completed,new}` de qualquer app, em `Application Support` e
   em `Caches`. Relatório de crash é lixo puro e passa de 100 MB no Chrome.
@@ -11,10 +11,15 @@ Lido nos passos 1 e 3. O `lixo-apps.sh` cobre três coisas que o bloco manual n�
   `Local Storage`, `IndexedDB` e afins são dado do app e nunca entram.
 - **pacote-npx**: cada pacote em `~/.npm/_npx`. O `npm cache clean --force` não limpa essa pasta,
   e ela passa de 1 GB numa máquina com vários MCPs.
+- **shipit**: atualização de app já baixada e esquecida em `~/Library/Caches/*ShipIt`.
+- **logs-antigos**: arquivos de `~/Library/Logs` (inclusive `DiagnosticReports`) sem mudar
+  há `LOG_DIAS` dias (padrão 30). A linha é a pasta e o tamanho é só o dos velhos; as
+  subpastas ficam.
 
 ## Em uso
 
-Uma linha só sai com `em-uso` igual a `-`. Duas provas, e qualquer uma segura a pasta:
+Uma linha só sai com `em-uso` igual a `-`. Duas provas, e qualquer uma segura a pasta (o
+`logs-antigos` não passa por elas: log que alguém escreve mudou hoje):
 
 - processo com a pasta na linha de comando (`ps -axo args=`). É a que pega o servidor MCP
   baixado sob demanda: o node lê o script em `_npx/<hash>/node_modules/.bin/` e fecha o arquivo,
@@ -34,6 +39,6 @@ DRY=1 bash "${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/lixo-apps.sh" <ledg
 bash "${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/lixo-apps.sh" <ledger>/plano --apagar         # só com o OK dela
 ```
 
-O `--apagar` não confia no TSV: refaz as duas provas na hora, recusa caminho fora dos três
-padrões e symlink, e diz o que manteve e por quê. A pasta de cache fica e sai o conteúdo; o
+O `--apagar` não confia no TSV: refaz as duas provas na hora, recusa caminho fora dos padrões
+e symlink, e diz o que manteve e por quê. A pasta de cache fica e sai o conteúdo; o
 pacote de `_npx` sai inteiro e é baixado de novo no próximo uso.

@@ -74,7 +74,8 @@ Com o CLI do CleanMyMac instalado, meça também o que ele acha (não apaga nada
 bash "${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/cleanmymac.sh" <ledger>/plano
 ```
 
-Crash, cache de app Electron e `~/.npm/_npx` só saem sem processo usando: meça e **leia
+Crash, cache de app Electron, `~/.npm/_npx`, atualização já baixada e log velho saem pelo
+`lixo-apps.sh`: meça e **leia
 [references/lixo-apps.md](references/lixo-apps.md)**:
 
 ```bash
@@ -82,6 +83,8 @@ bash "${CLAUDE_PLUGIN_ROOT}/skills/limpeza-mac/scripts/lixo-apps.sh" <ledger>/pl
 ```
 
 Antes de apagar, mostre à pessoa só o que exige decisão dela:
+- `snapshots.txt` e `instaladores.tsv`: só lista, e o que fazer está em
+  [references/so-lista.md](references/so-lista.md);
 - worktrees e branches `LOCAL(+N)` e `pushed(+N)`: trabalho que não chegou ao default;
 - repos com `sem-origin`: as branches são a única cópia;
 - clones duplicados do mesmo remote (`git remote get-url` igual): apagar clone inteiro está
@@ -170,22 +173,11 @@ PENDENTE:
 
 ## 4. OrbStack
 
-Com o app instalado, `orb stop` encolhe o disco esparso. Containers removidos não devolvem
-espaço antes disso. Para a remoção completa, com o app já desinstalado e com o OK da pessoa:
-
-```bash
-rm -rf ~/Library/Group\ Containers/*.dev.orbstack ~/.orbstack
-chmod u+w ~/OrbStack && rm -rf ~/OrbStack        # ponto de montagem, read-only
-sed -i '' '/\.orbstack\/shell\/init.zsh/d' ~/.zprofile
-```
-
-Os links `docker`, `docker-compose`, `docker-credential-osxkeychain`, `kubectl`, `orb` e
-`orbctl` em `/usr/local/bin` são do root e ficam quebrados. Entregue à pessoa o comando
-pronto para ela rodar com sudo no terminal dela:
-`sudo rm -f /usr/local/bin/{docker,docker-compose,docker-credential-osxkeychain,kubectl,orb,orbctl}`.
+`orb stop` encolhe o disco da VM; a remoção completa, com o app já desinstalado e o OK da
+pessoa, está em [references/orbstack.md](references/orbstack.md).
 
 ## 5. Relatório
 
 Mostre o `df -h /System/Volumes/Data` de antes e de depois e o que saiu em cada fase. Feche
 com um bloco `PENDENTE:` com o que ficou para a pessoa decidir: branches LOCAL, repos sem
-origin, clones duplicados, apps que estavam abertos e o comando com sudo.
+origin, clones duplicados, apps que estavam abertos, snapshots, instaladores e o comando com sudo.

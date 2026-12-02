@@ -189,6 +189,12 @@ mkdir -p "$R/.next/cache" "$R/.vercel/output/functions/x.func/.next"
 
 # poço cujo du nunca responde, como o de ~/Library/Group Containers/*.dev.orbstack que parou
 # minutos num Mac: o corte mata o du e o inventário segue
+# só lista: snapshot local do Time Machine (apagar pede sudo) e instalador velho em Downloads
+printf '#!/usr/bin/env bash\n[ "$1 $2" = "listlocalsnapshots /" ] || exit 2\nprintf "Snapshots for disk /:\\ncom.apple.TimeMachine.2026-11-30-101010.local\\ncom.apple.TimeMachine.2026-12-01-101010.local\\n"\n' > "$TMP/bin/tmutil"
+chmod +x "$TMP/bin/tmutil"
+mkdir -p "$HOME/Downloads/sub"
+for f in velho.dmg sub/velho.pkg velho.txt novo.dmg; do head -c 4096 /dev/zero > "$HOME/Downloads/$f"; done
+touch -t 202001010000 "$HOME/Downloads/velho.dmg" "$HOME/Downloads/sub/velho.pkg" "$HOME/Downloads/velho.txt"
 mkdir -p "$HOME/.cache/uv"
 ini=$(date +%s)
 POCO_TIMEOUT=2 bash "$SCR/inventario.sh" "$TMP/plano" "$TMP/ws" 2>/dev/null
@@ -196,6 +202,13 @@ dur=$(( $(date +%s) - ini ))
 check "poços: du que não volta é cortado e marcado (${dur}s)" \
   "$([ "$dur" -lt 15 ] && grep -qxF "timeout	$HOME/.cache/uv" "$TMP/plano/pocos.tsv" && echo ok || echo fail)"
 rm -rf "$HOME/.cache/uv"
+check "snapshots: lista os do Time Machine e não apaga nada" \
+  "$([ "$(grep -c '^com.apple.TimeMachine' "$TMP/plano/snapshots.txt" 2>/dev/null)" = 2 ] && echo ok || echo fail)"
+check "instaladores: só .dmg/.pkg velhos de Downloads, com subpasta" \
+  "$(cut -f3 "$TMP/plano/instaladores.tsv" 2>/dev/null | sort | tr '\n' ' ' | grep -qx "$HOME/Downloads/sub/velho.pkg $HOME/Downloads/velho.dmg " && echo ok || echo fail)"
+check "instaladores: Downloads fica intacto" \
+  "$([ "$(find "$HOME/Downloads" -type f | wc -l | tr -d ' ')" = 4 ] && echo ok || echo fail)"
+rm -f "$TMP/bin/tmutil"
 check "inventário marca worktree recém-criada como ativa" \
   "$(grep -F "$WT/nova" "$TMP/plano/worktrees.tsv" | cut -f6 | grep -q '^ativa' && echo ok || echo fail)"
 check "inventário não lista .next dentro de .vercel" \
@@ -390,6 +403,10 @@ enche "$NPXD/mcp-vivo/node_modules"; enche "$NPXD/velho/node_modules"; enche "$N
 printf 'node %s/mcp-ps/node_modules/.bin/servidor\n/usr/bin/outra coisa\n' "$NPXD" > "$TMP/ps-args"
 enche "$TMP/fora"; mkdir -p "$AS/AppL"; ln -s "$TMP/fora" "$AS/AppL/GPUCache"
 enche "$HOME/Documents/importante"
+enche "$HOME/Library/Caches/com.app.ShipIt"
+mkdir -p "$HOME/Library/Logs/App"
+head -c 8192 /dev/zero > "$HOME/Library/Logs/App/velho.log"; head -c 8192 /dev/zero > "$HOME/Library/Logs/App/novo.log"
+touch -t 202001010000 "$HOME/Library/Logs/App/velho.log"
 printf '%s\t%s\n' "$AS/Aberto/Code Cache/f" Aberto "$NPXD/mcp-vivo/node_modules/f" node \
   "$AS/Irmao/Cache/f" Irmao > "$TMP/lsof-uso"
 bash "$SCR/lixo-apps.sh" "$TMP/plano-lixo" 2>/dev/null
@@ -404,6 +421,9 @@ check "lixo: app aberto sai com o nome do processo"   "$(linha electron Aberto "
 check "lixo: app aberto segura também o cache irmão que o lsof não vê" "$(linha electron Irmao "$AS/Irmao/GPUCache")"
 check "lixo: pacote do npx em uso por um MCP fica marcado" "$(linha pacote-npx node "$NPXD/mcp-vivo")"
 check "lixo: npx em uso só pela linha de comando (lsof cego) fica marcado" "$(linha pacote-npx node "$NPXD/mcp-ps")"
+check "lixo: atualização já baixada (ShipIt) é shipit livre" "$(linha shipit - "$HOME/Library/Caches/com.app.ShipIt")"
+check "lixo: Logs conta só o arquivo velho" \
+  "$(awk -F'\t' -v p="$HOME/Library/Logs" '$2=="logs-antigos" && $3=="-" && $4==p && $1>=8 && $1<16 {f=1} END{exit !f}' "$LX" && echo ok || echo fail)"
 check "lixo: cache que é symlink fica fora"           "$(grep -qF "$AS/AppL" "$LX" && echo fail || echo ok)"
 printf '9\telectron\t-\t%s\n' "$HOME/Documents/importante" >> "$LX"   # TSV adulterado
 DRY=1 bash "$SCR/lixo-apps.sh" "$TMP/plano-lixo" --apagar > "$TMP/lixo-dry.out" 2>&1
@@ -413,6 +433,9 @@ printf '%s\tAppE\n' "$AS/AppE/Cache/f" >> "$TMP/lsof-uso"            # abriu ent
 bash "$SCR/lixo-apps.sh" "$TMP/plano-lixo" --apagar > "$TMP/lixo.out" 2>&1
 check "lixo: livre sai o conteúdo e a pasta fica" \
   "$([ ! -e "$AS/AppCrash/Crashpad/completed/f" ] && [ -d "$AS/AppCrash/Crashpad/completed" ] && echo ok || echo fail)"
+check "lixo: ShipIt sai o conteúdo"                  "$(sumiu "$HOME/Library/Caches/com.app.ShipIt/f")"
+check "lixo: log velho sai e o recente fica" \
+  "$([ ! -e "$HOME/Library/Logs/App/velho.log" ] && [ -e "$HOME/Library/Logs/App/novo.log" ] && echo ok || echo fail)"
 check "lixo: pacote livre do npx sai inteiro"         "$(sumiu "$NPXD/velho")"
 check "lixo: em uso na medição fica (app aberto e MCP)" \
   "$([ -e "$AS/Aberto/Code Cache/f" ] && [ -e "$AS/Irmao/GPUCache/f" ] && [ -e "$NPXD/mcp-vivo/node_modules/f" ] && [ -e "$NPXD/mcp-ps/node_modules/f" ] && echo ok || echo fail)"

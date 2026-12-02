@@ -13,6 +13,9 @@
 #   orfas.tsv      path  kb  conteudo   (dir em .claude/worktrees sem registro no git)
 #   builds.tsv     dias-sem-uso  kb  path   (node_modules e .next)
 #   pocos.tsv      kb  path   (caches conhecidos; kb "timeout" = du não voltou em POCO_TIMEOUT s)
+#   snapshots.txt  snapshots locais do Time Machine (só lista: apagar pede sudo)
+#   instaladores.tsv  kb  dias  path   (.dmg .pkg .iso .xip de ~/Downloads com mais de
+#                  INSTALADOR_DIAS dias, padrão 14; só lista: Downloads é da pessoa)
 # estado: ativa(Nh) | merged(ancestral) | merged(PR#N) | pushed(+N) | LOCAL(+N)[track] | sem-origin
 #         | canal (worktree no origin/HEAD que anda atrás da main: nunca sai)
 set -uo pipefail
@@ -207,7 +210,19 @@ for p in \
   printf '%s\t%s\n' "${kb%%[[:space:]]*}" "$p"
 done | sort -rn > "$OUT/pocos.tsv"
 
+# Espaço que a skill não apaga, mas explica: "Dados do Sistema" enorme costuma ser snapshot
+# local, e instalador baixado e esquecido mora em Downloads
+tmutil listlocalsnapshots / 2>/dev/null | grep '^com\.apple' > "$OUT/snapshots.txt"
+# Downloads pode parar num aviso de privacidade do macOS: o mesmo corte dos poços
+perl -e 'alarm shift; exec @ARGV' "${POCO_TIMEOUT:-60}" find "$HOME/Downloads" -maxdepth 3 -type f \
+  \( -iname '*.dmg' -o -iname '*.pkg' -o -iname '*.iso' -o -iname '*.xip' \) -mtime +"${INSTALADOR_DIAS:-14}" 2>/dev/null \
+  | while read -r f; do
+      printf '%s\t%s\t%s\n' "$(du -sk "$f" | cut -f1)" $(( (AGORA - $(mtime "$f")) / 86400 )) "$f"
+    done | sort -rn > "$OUT/instaladores.tsv"
+
 awk -F'\t' '{e=$6; sub(/[(\[].*/, "", e); c[e]++} END{for (k in c) printf "worktrees %s: %d\n", k, c[k]}' "$OUT/worktrees.tsv" >&2
 awk -F'\t' '{e=$4; sub(/[(\[].*/, "", e); c[e]++} END{for (k in c) printf "branches %s: %d\n", k, c[k]}' "$OUT/branches.tsv" >&2
 echo "órfãs: $(wc -l < "$OUT/orfas.tsv" | tr -d ' ')" >&2
 awk -F'\t' '{s+=$2} END{printf "builds: %.1f GB em %d dirs\n", s/1048576, NR}' "$OUT/builds.tsv" >&2
+echo "snapshots do Time Machine: $(wc -l < "$OUT/snapshots.txt" | tr -d ' ')" >&2
+awk -F'\t' '{s+=$1} END{printf "instaladores velhos em Downloads: %.1f GB em %d\n", s/1048576, NR}' "$OUT/instaladores.tsv" >&2
