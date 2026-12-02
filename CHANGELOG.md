@@ -10,6 +10,12 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.113.0] — 2026-12-02
+
+### limpeza-mac
+
+- Mede e limpa caches pelo CLI do CleanMyMac quando ele está instalado: primeiro uma medição read-only, depois `--force` só em `clean dev` e `clean junk`, com OK e com os caminhos protegidos no ignore list.
+
 ## [0.112.0] — 2026-11-30
 
 ### Adicionado
