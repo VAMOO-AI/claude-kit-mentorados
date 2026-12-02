@@ -131,6 +131,9 @@ git -C "$R" checkout -q main
 printf 'feat-squash main 8 %s\nfeat-empilhada feat-base 7 %s\nfeat-atras-do-pr main 9 %s\n' \
   "$(git -C "$R" rev-parse feat-squash)" "$(git -C "$R" rev-parse feat-empilhada)" "$head_pr" > "$TMP/prs"
 echo .env.local >> "$R/.git/info/exclude"; echo A=1 > "$R/.env.local"
+# pasta ignorada que o clone também tem (cache de runtime copiado), e arquivo que o Next e o tsc geram
+printf 'cache-local/\nnext-env.d.ts\n*.tsbuildinfo\n' >> "$R/.git/info/exclude"
+mkdir -p "$R/cache-local/sub"; echo a > "$R/cache-local/sub/a"; echo b > "$R/cache-local/b"
 mkdir -p "$R/node_modules/x"
 # repo parado: a última entrada do reflog é de janeiro, e o node_modules e o .next dele saem
 P="$TMP/ws/parado"
@@ -171,6 +174,14 @@ git -C "$R" worktree add -q --detach "$WT/detached" main;       velho "$WT/detac
 git -C "$R" worktree add -q -b wt-com-env "$WT/comenv" main;      velho "$WT/comenv"; echo SEGREDO=2 > "$WT/comenv/.env.local"
 git -C "$R" worktree add -q -b wt-seed "$WT/seed" main;           velho "$WT/seed";   echo A=1 > "$WT/seed/.env.local"
 git -C "$R" worktree add -q -b wt-espaco "$WT/wt com espaço" main; velho "$WT/wt com espaço"
+# pasta ignorada: o cmp falha em diretório e todo worktree com uma parecia sujo. Vale o conteúdo:
+# subconjunto do clone sai, arquivo só do worktree fica
+git -C "$R" worktree add -q -b wt-pasta-igual "$WT/pastaigual" main; velho "$WT/pastaigual"
+mkdir -p "$WT/pastaigual/cache-local/sub"; echo a > "$WT/pastaigual/cache-local/sub/a"
+git -C "$R" worktree add -q -b wt-pasta-propria "$WT/pastapropria" main; velho "$WT/pastapropria"
+mkdir -p "$WT/pastapropria/cache-local/sub"; echo a > "$WT/pastapropria/cache-local/sub/a"; echo meu > "$WT/pastapropria/cache-local/sub/so-aqui"
+git -C "$R" worktree add -q -b wt-gerado "$WT/gerado" main; velho "$WT/gerado"
+echo '/// gerado' > "$WT/gerado/next-env.d.ts"; echo '{"v":2}' > "$WT/gerado/tsconfig.tsbuildinfo"
 # o --verificar diz keep: o inventário acha mergeada, mas a trava do gc manda
 git -C "$R" worktree add -q -b wt-gc-keep "$WT/gckeep" main;      velho "$WT/gckeep"
 echo "$WT/gckeep" > "$TMP/gc-keep"
@@ -285,6 +296,9 @@ check "empilhada mergeada em outra base fica"  "$(tem_branch feat-empilhada)"
 check "worktree com .env ignorado próprio fica" "$(existe "$WT/comenv/.env.local")"
 check "worktree com .env igual ao do clone sai" "$(sumiu "$WT/seed")"
 check "worktree com espaço no path sai"        "$(sumiu "$WT/wt com espaço")"
+check "worktree com pasta ignorada igual à do clone sai" "$(sumiu "$WT/pastaigual")"
+check "worktree com arquivo só dele em pasta ignorada fica" "$(existe "$WT/pastapropria/cache-local/sub/so-aqui")"
+check "next-env.d.ts e tsbuildinfo são build: worktree sai" "$(sumiu "$WT/gerado")"
 check "node_modules de checkout recente fica (commit velho)" "$(existe "$R/node_modules/x")"
 check "node_modules de ferramenta em .claude/skills fica"    "$(existe "$SKV/.tools/node_modules/playwright")"
 check "node_modules vendorizado em .context/vendor fica"      "$(existe "$VEND/.tools/node_modules/playwright")"

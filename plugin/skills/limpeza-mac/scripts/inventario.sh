@@ -127,9 +127,21 @@ while read -r r; do
     # `worktree remove` sem --force apaga arquivo IGNORADO calado: .env.local, sqlite, dump.
     # Conta como sujeira o ignorado fora de build que não é cópia idêntica do clone principal
     # (o hook de worktree novo copia o .env de lá, e essa cópia pode sair)
+    # Pasta ignorada (`cache/`) vale pelo conteúdo: o `cmp` falha em diretório e marcava como
+    # suja toda worktree que tinha uma. Suja só com arquivo que falta no clone ou difere dele.
+    # next-env.d.ts e *.tsbuildinfo o Next e o tsc geram de novo: são build
     ign=$(git --no-optional-locks -C "$p" status --porcelain --ignored=matching 2>/dev/null \
-      | sed -n 's/^!! //p' | grep -vE '(^|/)(node_modules|\.next|\.turbo|\.vercel|dist|build|\.venv|__pycache__)(/|$)|\.DS_Store$' \
-      | while read -r f; do cmp -s "$p/$f" "$r/$f" || echo "$f"; done | wc -l | tr -d ' ')
+      | sed -n 's/^!! //p' | grep -vE '(^|/)(node_modules|\.next|\.turbo|\.vercel|dist|build|\.venv|__pycache__)(/|$)|\.DS_Store$|(^|/)next-env\.d\.ts$|\.tsbuildinfo$' \
+      | while read -r f; do
+          if [ -d "$p/$f" ]; then
+            # "Only in <clone>/<pasta>..." é o clone ter mais, e pode sair. O worktree mora dentro
+            # do clone (.claude/worktrees), então o prefixo é a pasta exata, não só o clone
+            [ -z "$(diff -rq "$p/$f" "$r/$f" 2>&1 | awk -v c="Only in $r/${f%/}" \
+              'index($0, c ":") != 1 && index($0, c "/") != 1')" ] || echo "$f"
+          else
+            cmp -s "$p/$f" "$r/$f" || echo "$f"
+          fi
+        done | wc -l | tr -d ' ')
     dirty=$((dirty + ign))
     idx=$(git -C "$p" rev-parse --git-path index 2>/dev/null)
     case "$idx" in /*) ;; *) idx="$p/$idx";; esac
