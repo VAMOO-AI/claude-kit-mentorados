@@ -18,14 +18,21 @@
 # deles (o squash do release não os fecha, e o auto-delete do GitHub só age em PR mergeado). O
 # workflow release faz isso sozinho no push da main; rodar à mão é seguro (PR já fechado é pulado).
 #
+# `--achar <sha>` imprime o número do PR de release que gerou aquele commit da main, lido do
+# assunto do squash ("release: x.y.z (#N)") e conferido no PR (título, MERGED, mergeCommit). Commit
+# que não começa com "release: " sai 0 sem imprimir nada; o que tem cara de release e não confere
+# sai 1. Não usa o `commits/<sha>/pulls`: esse índice o GitHub preenche quando quer, e no 0.114.0
+# ele voltou vazio, o workflow saiu verde com "nada a fechar" e o #425 ficou aberto.
+#
 # Uso: bash scripts/release-trem.sh <x.y.z> <pr> [<pr>...] [--dir <pasta do worktree>]
 #      bash scripts/release-trem.sh --fechar <pr-do-release>
+#      bash scripts/release-trem.sh --achar <sha>
 # Ambiente: RELEASE_TREM_REPO (dono/repo para o gh; sem ele, o gh usa o do origin),
 #           RELEASE_TREM_DATA (data do cabeçalho, AAAA-MM-DD), RELEASE_TREM_SLEEP (retry do gh).
 set -uo pipefail
 
 erro() { echo "release-trem: $*" >&2; exit 1; }
-uso() { echo "uso: release-trem.sh <x.y.z> <pr> [<pr>...] [--dir <pasta>] | --fechar <pr-do-release>" >&2; exit 2; }
+uso() { echo "uso: release-trem.sh <x.y.z> <pr> [<pr>...] [--dir <pasta>] | --fechar <pr-do-release> | --achar <sha>" >&2; exit 2; }
 
 gh_r() { # gh com retry: a API às vezes devolve 502 no meio do trem
   local _
@@ -36,6 +43,33 @@ gh_r() { # gh com retry: a API às vezes devolve 502 no meio do trem
   done
   return 1
 }
+
+if [ "${1:-}" = --achar ]; then
+  SHA="${2:-}"; case "$SHA" in *[!0-9a-f]*|'') uso ;; esac
+  [ $# -eq 2 ] && [ ${#SHA} -eq 40 ] || uso
+  command -v gh >/dev/null 2>&1 || erro "precisa do gh"
+  command -v python3 >/dev/null 2>&1 || erro "precisa do python3"
+  assunto="$(git log -1 --format=%s "$SHA" 2>/dev/null)" || erro "commit $SHA não está neste clone"
+  case "$assunto" in "release: "*) ;; *) echo "'$assunto' não é um release — nada a fechar" >&2; exit 0 ;; esac
+  N="$(sed -nE 's/^release: [0-9]+\.[0-9]+\.[0-9]+ \(#([0-9]+)\)$/\1/p' <<< "$assunto")"
+  [ -n "$N" ] || erro "'$assunto' tem cara de release mas não termina em (#N): ache o PR e rode --fechar <n> à mão"
+  TMP="$(mktemp -d "${TMPDIR:-/tmp}/release-trem.XXXXXX")"; trap 'rm -rf "$TMP"' EXIT
+  gh_r pr view "$N" --json number,title,state,mergeCommit > "$TMP/pr.json" 2>"$TMP/gh.err" \
+    || erro "gh não leu o PR #$N: $(tail -1 "$TMP/gh.err")"
+  python3 - "$TMP/pr.json" "$N" "$SHA" <<'PY' || exit 1
+import json, re, sys
+d = json.load(open(sys.argv[1])); n, sha = sys.argv[2], sys.argv[3]
+if not re.fullmatch(r"release: \d+\.\d+\.\d+", (d.get("title") or "").strip()):
+    sys.exit(f"release-trem: o #{n} não é um release (título '{d.get('title')}')")
+if d.get("state") != "MERGED":
+    sys.exit(f"release-trem: o #{n} está {d.get('state')}, não MERGED")
+oid = (d.get("mergeCommit") or {}).get("oid")
+if oid != sha:
+    sys.exit(f"release-trem: o mergeCommit do #{n} é {oid}, não {sha}")
+PY
+  echo "$N"
+  exit 0
+fi
 
 if [ "${1:-}" = --fechar ]; then
   R="${2:-}"; case "$R" in ''|*[!0-9]*) uso ;; esac
