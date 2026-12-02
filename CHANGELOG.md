@@ -10,6 +10,17 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.114.0] — 2026-12-02
+
+### limpeza-mac
+
+- Novo `lixo-apps.sh`: relatórios de crash, cache interno de app Electron e pacotes de `~/.npm/_npx` saem só sem processo usando (`ps` + `lsof`), com o app aberto segurando todos os caches dele.
+- Inventário mede `_npx`, caches do Go (`go-build`, `pkg/mod`) e do Deno; passo 3 limpa os dois.
+- Atualização de app já baixada (ShipIt) e log com mais de 30 dias também saem pelo `lixo-apps.sh`.
+- O inventário lista os snapshots locais do Time Machine e os instaladores velhos de Downloads, sem apagar.
+- Aviso: o `cleanmymac clean dev --force` também apaga o `_npx` de MCP em uso.
+- Worktree com pasta ignorada deixa de ficar preso como "sujo" quando a pasta não tem nada que falte no clone; `next-env.d.ts` e `*.tsbuildinfo` contam como build.
+
 ## [0.113.0] — 2026-12-02
 
 ### limpeza-mac

@@ -131,6 +131,9 @@ git -C "$R" checkout -q main
 printf 'feat-squash main 8 %s\nfeat-empilhada feat-base 7 %s\nfeat-atras-do-pr main 9 %s\n' \
   "$(git -C "$R" rev-parse feat-squash)" "$(git -C "$R" rev-parse feat-empilhada)" "$head_pr" > "$TMP/prs"
 echo .env.local >> "$R/.git/info/exclude"; echo A=1 > "$R/.env.local"
+# pasta ignorada que o clone também tem (cache de runtime copiado), e arquivo que o Next e o tsc geram
+printf 'cache-local/\nnext-env.d.ts\n*.tsbuildinfo\n' >> "$R/.git/info/exclude"
+mkdir -p "$R/cache-local/sub"; echo a > "$R/cache-local/sub/a"; echo b > "$R/cache-local/b"
 mkdir -p "$R/node_modules/x"
 # repo parado: a última entrada do reflog é de janeiro, e o node_modules e o .next dele saem
 P="$TMP/ws/parado"
@@ -171,6 +174,14 @@ git -C "$R" worktree add -q --detach "$WT/detached" main;       velho "$WT/detac
 git -C "$R" worktree add -q -b wt-com-env "$WT/comenv" main;      velho "$WT/comenv"; echo SEGREDO=2 > "$WT/comenv/.env.local"
 git -C "$R" worktree add -q -b wt-seed "$WT/seed" main;           velho "$WT/seed";   echo A=1 > "$WT/seed/.env.local"
 git -C "$R" worktree add -q -b wt-espaco "$WT/wt com espaço" main; velho "$WT/wt com espaço"
+# pasta ignorada: o cmp falha em diretório e todo worktree com uma parecia sujo. Vale o conteúdo:
+# subconjunto do clone sai, arquivo só do worktree fica
+git -C "$R" worktree add -q -b wt-pasta-igual "$WT/pastaigual" main; velho "$WT/pastaigual"
+mkdir -p "$WT/pastaigual/cache-local/sub"; echo a > "$WT/pastaigual/cache-local/sub/a"
+git -C "$R" worktree add -q -b wt-pasta-propria "$WT/pastapropria" main; velho "$WT/pastapropria"
+mkdir -p "$WT/pastapropria/cache-local/sub"; echo a > "$WT/pastapropria/cache-local/sub/a"; echo meu > "$WT/pastapropria/cache-local/sub/so-aqui"
+git -C "$R" worktree add -q -b wt-gerado "$WT/gerado" main; velho "$WT/gerado"
+echo '/// gerado' > "$WT/gerado/next-env.d.ts"; echo '{"v":2}' > "$WT/gerado/tsconfig.tsbuildinfo"
 # o --verificar diz keep: o inventário acha mergeada, mas a trava do gc manda
 git -C "$R" worktree add -q -b wt-gc-keep "$WT/gckeep" main;      velho "$WT/gckeep"
 echo "$WT/gckeep" > "$TMP/gc-keep"
@@ -189,6 +200,12 @@ mkdir -p "$R/.next/cache" "$R/.vercel/output/functions/x.func/.next"
 
 # poço cujo du nunca responde, como o de ~/Library/Group Containers/*.dev.orbstack que parou
 # minutos num Mac: o corte mata o du e o inventário segue
+# só lista: snapshot local do Time Machine (apagar pede sudo) e instalador velho em Downloads
+printf '#!/usr/bin/env bash\n[ "$1 $2" = "listlocalsnapshots /" ] || exit 2\nprintf "Snapshots for disk /:\\ncom.apple.TimeMachine.2026-11-30-101010.local\\ncom.apple.TimeMachine.2026-12-01-101010.local\\n"\n' > "$TMP/bin/tmutil"
+chmod +x "$TMP/bin/tmutil"
+mkdir -p "$HOME/Downloads/sub"
+for f in velho.dmg sub/velho.pkg velho.txt novo.dmg; do head -c 4096 /dev/zero > "$HOME/Downloads/$f"; done
+touch -t 202001010000 "$HOME/Downloads/velho.dmg" "$HOME/Downloads/sub/velho.pkg" "$HOME/Downloads/velho.txt"
 mkdir -p "$HOME/.cache/uv"
 ini=$(date +%s)
 POCO_TIMEOUT=2 bash "$SCR/inventario.sh" "$TMP/plano" "$TMP/ws" 2>/dev/null
@@ -196,6 +213,13 @@ dur=$(( $(date +%s) - ini ))
 check "poços: du que não volta é cortado e marcado (${dur}s)" \
   "$([ "$dur" -lt 15 ] && grep -qxF "timeout	$HOME/.cache/uv" "$TMP/plano/pocos.tsv" && echo ok || echo fail)"
 rm -rf "$HOME/.cache/uv"
+check "snapshots: lista os do Time Machine e não apaga nada" \
+  "$([ "$(grep -c '^com.apple.TimeMachine' "$TMP/plano/snapshots.txt" 2>/dev/null)" = 2 ] && echo ok || echo fail)"
+check "instaladores: só .dmg/.pkg velhos de Downloads, com subpasta" \
+  "$(cut -f3 "$TMP/plano/instaladores.tsv" 2>/dev/null | sort | tr '\n' ' ' | grep -qx "$HOME/Downloads/sub/velho.pkg $HOME/Downloads/velho.dmg " && echo ok || echo fail)"
+check "instaladores: Downloads fica intacto" \
+  "$([ "$(find "$HOME/Downloads" -type f | wc -l | tr -d ' ')" = 4 ] && echo ok || echo fail)"
+rm -f "$TMP/bin/tmutil"
 check "inventário marca worktree recém-criada como ativa" \
   "$(grep -F "$WT/nova" "$TMP/plano/worktrees.tsv" | cut -f6 | grep -q '^ativa' && echo ok || echo fail)"
 check "inventário não lista .next dentro de .vercel" \
@@ -272,6 +296,9 @@ check "empilhada mergeada em outra base fica"  "$(tem_branch feat-empilhada)"
 check "worktree com .env ignorado próprio fica" "$(existe "$WT/comenv/.env.local")"
 check "worktree com .env igual ao do clone sai" "$(sumiu "$WT/seed")"
 check "worktree com espaço no path sai"        "$(sumiu "$WT/wt com espaço")"
+check "worktree com pasta ignorada igual à do clone sai" "$(sumiu "$WT/pastaigual")"
+check "worktree com arquivo só dele em pasta ignorada fica" "$(existe "$WT/pastapropria/cache-local/sub/so-aqui")"
+check "next-env.d.ts e tsbuildinfo são build: worktree sai" "$(sumiu "$WT/gerado")"
 check "node_modules de checkout recente fica (commit velho)" "$(existe "$R/node_modules/x")"
 check "node_modules de ferramenta em .claude/skills fica"    "$(existe "$SKV/.tools/node_modules/playwright")"
 check "node_modules vendorizado em .context/vendor fica"      "$(existe "$VEND/.tools/node_modules/playwright")"
@@ -363,6 +390,81 @@ echo Linux > "$TMP/uname-s"
 out="$(CMM_BIN="$CMM/cleanmymac" bash "$SCR/cleanmymac.sh" "$TMP/plano-cmm-linux" 2>&1)"; rc=$?
 check "cmm: fora do Darwin sai 0 sem escrever"      "$([ "$rc" = 0 ] && printf '%s' "$out" | grep >/dev/null 'só macOS' && [ ! -e "$TMP/plano-cmm-linux" ] && echo ok || echo fail)"
 echo Darwin > "$TMP/uname-s"
+
+echo "== lixo-apps.sh: crash, cache Electron e npx saem só com o app fechado =="
+# lsof de mentira: $TMP/lsof-uso tem "<caminho><TAB><processo>"; pasta pedida que contém o
+# caminho responde como o lsof -Fc de verdade (p<pid> / c<comando>)
+cat > "$TMP/lsof-stub" <<STUB
+#!/usr/bin/env bash
+d="\${@: -1}"
+[ -f "$TMP/lsof-uso" ] || exit 1
+while IFS=\$'\\t' read -r p c; do case "\$p/" in "\$d"/*) printf 'p1\nc%s\n' "\$c"; exit 0;; esac; done < "$TMP/lsof-uso"
+exit 1
+STUB
+# ps de mentira: o servidor MCP lançado por npx roda `node ~/.npm/_npx/<hash>/node_modules/.bin/x`
+# e não deixa arquivo aberto ali; o lsof diz livre, só a linha de comando denuncia
+printf '#!/usr/bin/env bash\ncat "%s/ps-args" 2>/dev/null\n' "$TMP" > "$TMP/ps-stub"
+chmod +x "$TMP/lsof-stub" "$TMP/ps-stub"
+export LIMPEZA_LSOF="$TMP/lsof-stub" LIMPEZA_PS="$TMP/ps-stub" LIXO_MIN_KB=1
+AS="$HOME/Library/Application Support"; NPXD="$HOME/.npm/_npx"
+enche() { mkdir -p "$1"; head -c 8192 /dev/zero > "$1/f"; }
+enche "$AS/AppCrash/Crashpad/completed"
+enche "$AS/AppE/GPUCache"; enche "$AS/AppE/Cache"; enche "$AS/AppE/Local Storage"
+enche "$AS/Dados/Cache"                                   # sem GPUCache/Code Cache: não é Chromium
+enche "$AS/Aberto/Code Cache"
+enche "$AS/Irmao/Cache"; enche "$AS/Irmao/GPUCache"           # app aberto que só segura o Cache
+enche "$NPXD/mcp-vivo/node_modules"; enche "$NPXD/velho/node_modules"; enche "$NPXD/mcp-ps/node_modules"
+printf 'node %s/mcp-ps/node_modules/.bin/servidor\n/usr/bin/outra coisa\n' "$NPXD" > "$TMP/ps-args"
+enche "$TMP/fora"; mkdir -p "$AS/AppL"; ln -s "$TMP/fora" "$AS/AppL/GPUCache"
+enche "$HOME/Documents/importante"
+enche "$HOME/Library/Caches/com.app.ShipIt"
+mkdir -p "$HOME/Library/Logs/App"
+head -c 8192 /dev/zero > "$HOME/Library/Logs/App/velho.log"; head -c 8192 /dev/zero > "$HOME/Library/Logs/App/novo.log"
+touch -t 202001010000 "$HOME/Library/Logs/App/velho.log"
+printf '%s\t%s\n' "$AS/Aberto/Code Cache/f" Aberto "$NPXD/mcp-vivo/node_modules/f" node \
+  "$AS/Irmao/Cache/f" Irmao > "$TMP/lsof-uso"
+bash "$SCR/lixo-apps.sh" "$TMP/plano-lixo" 2>/dev/null
+LX="$TMP/plano-lixo/lixo-apps.tsv"
+linha() { awk -F'\t' -v t="$1" -v u="$2" -v p="$3" '$2==t && $3==u && $4==p {f=1} END{exit !f}' "$LX" 2>/dev/null && echo ok || echo fail; }
+check "lixo: Crashpad/completed é crash livre"        "$(linha crash - "$AS/AppCrash/Crashpad/completed")"
+check "lixo: GPUCache e Cache de app Chromium são electron" \
+  "$([ "$(linha electron - "$AS/AppE/GPUCache")$(linha electron - "$AS/AppE/Cache")" = okok ] && echo ok || echo fail)"
+check "lixo: pasta Cache de app sem marca Chromium fica fora" "$(grep -qF "$AS/Dados" "$LX" && echo fail || echo ok)"
+check "lixo: Local Storage (dado do app) fica fora"   "$(grep -qF 'Local Storage' "$LX" && echo fail || echo ok)"
+check "lixo: app aberto sai com o nome do processo"   "$(linha electron Aberto "$AS/Aberto/Code Cache")"
+check "lixo: app aberto segura também o cache irmão que o lsof não vê" "$(linha electron Irmao "$AS/Irmao/GPUCache")"
+check "lixo: pacote do npx em uso por um MCP fica marcado" "$(linha pacote-npx node "$NPXD/mcp-vivo")"
+check "lixo: npx em uso só pela linha de comando (lsof cego) fica marcado" "$(linha pacote-npx node "$NPXD/mcp-ps")"
+check "lixo: atualização já baixada (ShipIt) é shipit livre" "$(linha shipit - "$HOME/Library/Caches/com.app.ShipIt")"
+check "lixo: Logs conta só o arquivo velho" \
+  "$(awk -F'\t' -v p="$HOME/Library/Logs" '$2=="logs-antigos" && $3=="-" && $4==p && $1>=8 && $1<16 {f=1} END{exit !f}' "$LX" && echo ok || echo fail)"
+check "lixo: cache que é symlink fica fora"           "$(grep -qF "$AS/AppL" "$LX" && echo fail || echo ok)"
+printf '9\telectron\t-\t%s\n' "$HOME/Documents/importante" >> "$LX"   # TSV adulterado
+DRY=1 bash "$SCR/lixo-apps.sh" "$TMP/plano-lixo" --apagar > "$TMP/lixo-dry.out" 2>&1
+check "lixo: DRY=1 não apaga nada" \
+  "$([ -e "$AS/AppE/GPUCache/f" ] && [ -e "$NPXD/velho" ] && grep -q '^\[dry\]' "$TMP/lixo-dry.out" && echo ok || echo fail)"
+printf '%s\tAppE\n' "$AS/AppE/Cache/f" >> "$TMP/lsof-uso"            # abriu entre a medição e o --apagar
+bash "$SCR/lixo-apps.sh" "$TMP/plano-lixo" --apagar > "$TMP/lixo.out" 2>&1
+check "lixo: livre sai o conteúdo e a pasta fica" \
+  "$([ ! -e "$AS/AppCrash/Crashpad/completed/f" ] && [ -d "$AS/AppCrash/Crashpad/completed" ] && echo ok || echo fail)"
+check "lixo: ShipIt sai o conteúdo"                  "$(sumiu "$HOME/Library/Caches/com.app.ShipIt/f")"
+check "lixo: log velho sai e o recente fica" \
+  "$([ ! -e "$HOME/Library/Logs/App/velho.log" ] && [ -e "$HOME/Library/Logs/App/novo.log" ] && echo ok || echo fail)"
+check "lixo: pacote livre do npx sai inteiro"         "$(sumiu "$NPXD/velho")"
+check "lixo: em uso na medição fica (app aberto e MCP)" \
+  "$([ -e "$AS/Aberto/Code Cache/f" ] && [ -e "$AS/Irmao/GPUCache/f" ] && [ -e "$NPXD/mcp-vivo/node_modules/f" ] && [ -e "$NPXD/mcp-ps/node_modules/f" ] && echo ok || echo fail)"
+check "lixo: o lsof é refeito na hora do --apagar, e o app aberto segura os dois caches" \
+  "$([ -e "$AS/AppE/Cache/f" ] && [ -e "$AS/AppE/GPUCache/f" ] && grep -q 'em uso agora por AppE' "$TMP/lixo.out" && echo ok || echo fail)"
+check "lixo: linha fora dos padrões no TSV não apaga" \
+  "$([ -e "$HOME/Documents/importante/f" ] && grep -q 'fora do padrão' "$TMP/lixo.out" && echo ok || echo fail)"
+check "lixo: nada de Local Storage, Dados nem do alvo do symlink" \
+  "$([ -e "$AS/AppE/Local Storage/f" ] && [ -e "$AS/Dados/Cache/f" ] && [ -e "$TMP/fora/f" ] && echo ok || echo fail)"
+echo Linux > "$TMP/uname-s"
+out="$(bash "$SCR/lixo-apps.sh" "$TMP/plano-lixo-linux" 2>&1)"; rc=$?
+check "lixo: fora do Darwin sai 0 sem escrever" \
+  "$([ "$rc" = 0 ] && printf '%s' "$out" | grep >/dev/null 'só macOS' && [ ! -e "$TMP/plano-lixo-linux" ] && echo ok || echo fail)"
+echo Darwin > "$TMP/uname-s"
+unset LIMPEZA_LSOF LIMPEZA_PS LIXO_MIN_KB
 
 echo "== uname de verdade =="
 if [ "$UNAME_REAL" = Darwin ]; then
