@@ -13,6 +13,9 @@
 #   orfas.tsv      path  kb  conteudo   (dir em .claude/worktrees sem registro no git)
 #   builds.tsv     dias-sem-uso  kb  path   (node_modules e .next)
 #   pocos.tsv      kb  path   (caches conhecidos; kb "timeout" = du não voltou em POCO_TIMEOUT s)
+#   snapshots.txt  snapshots locais do Time Machine (só lista: apagar pede sudo)
+#   instaladores.tsv  kb  dias  path   (.dmg .pkg .iso .xip de ~/Downloads com mais de
+#                  INSTALADOR_DIAS dias, padrão 14; só lista: Downloads é da pessoa)
 # estado: ativa(Nh) | merged(ancestral) | merged(PR#N) | pushed(+N) | LOCAL(+N)[track] | sem-origin
 #         | canal (worktree no origin/HEAD que anda atrás da main: nunca sai)
 set -uo pipefail
@@ -124,9 +127,21 @@ while read -r r; do
     # `worktree remove` sem --force apaga arquivo IGNORADO calado: .env.local, sqlite, dump.
     # Conta como sujeira o ignorado fora de build que não é cópia idêntica do clone principal
     # (o hook de worktree novo copia o .env de lá, e essa cópia pode sair)
+    # Pasta ignorada (`cache/`) vale pelo conteúdo: o `cmp` falha em diretório e marcava como
+    # suja toda worktree que tinha uma. Suja só com arquivo que falta no clone ou difere dele.
+    # next-env.d.ts e *.tsbuildinfo o Next e o tsc geram de novo: são build
     ign=$(git --no-optional-locks -C "$p" status --porcelain --ignored=matching 2>/dev/null \
-      | sed -n 's/^!! //p' | grep -vE '(^|/)(node_modules|\.next|\.turbo|\.vercel|dist|build|\.venv|__pycache__)(/|$)|\.DS_Store$' \
-      | while read -r f; do cmp -s "$p/$f" "$r/$f" || echo "$f"; done | wc -l | tr -d ' ')
+      | sed -n 's/^!! //p' | grep -vE '(^|/)(node_modules|\.next|\.turbo|\.vercel|dist|build|\.venv|__pycache__)(/|$)|\.DS_Store$|(^|/)next-env\.d\.ts$|\.tsbuildinfo$' \
+      | while read -r f; do
+          if [ -d "$p/$f" ]; then
+            # "Only in <clone>/<pasta>..." é o clone ter mais, e pode sair. O worktree mora dentro
+            # do clone (.claude/worktrees), então o prefixo é a pasta exata, não só o clone
+            [ -z "$(diff -rq "$p/$f" "$r/$f" 2>&1 | awk -v c="Only in $r/${f%/}" \
+              'index($0, c ":") != 1 && index($0, c "/") != 1')" ] || echo "$f"
+          else
+            cmp -s "$p/$f" "$r/$f" || echo "$f"
+          fi
+        done | wc -l | tr -d ' ')
     dirty=$((dirty + ign))
     idx=$(git -C "$p" rev-parse --git-path index 2>/dev/null)
     case "$idx" in /*) ;; *) idx="$p/$idx";; esac
@@ -190,7 +205,7 @@ done < <(find -H "$@" -maxdepth 6 -type d \( \( -name .vercel -o -name .tools -o
   | sort -n > "$OUT/builds.tsv"
 
 for p in \
-  "$HOME/.npm" "$HOME/.cache/uv" "$HOME/.bun/install/cache" "$HOME/.yarn/berry/cache" \
+  "$HOME/.npm" "$HOME/.npm/_npx" "$HOME/Library/Caches/go-build" "$HOME/go/pkg/mod" "$HOME/Library/Caches/deno" "$HOME/.cache/uv" "$HOME/.bun/install/cache" "$HOME/.yarn/berry/cache" \
   "$HOME/Library/Caches/ms-playwright" "$HOME/.cache/puppeteer" "$HOME/.cache/codex-runtimes" \
   "$HOME/.local/share/claude/versions" "$HOME/.local/share/cursor-agent/versions" \
   "$HOME/Library/Application Support/Claude/vm_bundles" \
@@ -207,7 +222,19 @@ for p in \
   printf '%s\t%s\n' "${kb%%[[:space:]]*}" "$p"
 done | sort -rn > "$OUT/pocos.tsv"
 
+# Espaço que a skill não apaga, mas explica: "Dados do Sistema" enorme costuma ser snapshot
+# local, e instalador baixado e esquecido mora em Downloads
+tmutil listlocalsnapshots / 2>/dev/null | grep '^com\.apple' > "$OUT/snapshots.txt"
+# Downloads pode parar num aviso de privacidade do macOS: o mesmo corte dos poços
+perl -e 'alarm shift; exec @ARGV' "${POCO_TIMEOUT:-60}" find "$HOME/Downloads" -maxdepth 3 -type f \
+  \( -iname '*.dmg' -o -iname '*.pkg' -o -iname '*.iso' -o -iname '*.xip' \) -mtime +"${INSTALADOR_DIAS:-14}" 2>/dev/null \
+  | while read -r f; do
+      printf '%s\t%s\t%s\n' "$(du -sk "$f" | cut -f1)" $(( (AGORA - $(mtime "$f")) / 86400 )) "$f"
+    done | sort -rn > "$OUT/instaladores.tsv"
+
 awk -F'\t' '{e=$6; sub(/[(\[].*/, "", e); c[e]++} END{for (k in c) printf "worktrees %s: %d\n", k, c[k]}' "$OUT/worktrees.tsv" >&2
 awk -F'\t' '{e=$4; sub(/[(\[].*/, "", e); c[e]++} END{for (k in c) printf "branches %s: %d\n", k, c[k]}' "$OUT/branches.tsv" >&2
 echo "órfãs: $(wc -l < "$OUT/orfas.tsv" | tr -d ' ')" >&2
 awk -F'\t' '{s+=$2} END{printf "builds: %.1f GB em %d dirs\n", s/1048576, NR}' "$OUT/builds.tsv" >&2
+echo "snapshots do Time Machine: $(wc -l < "$OUT/snapshots.txt" | tr -d ' ')" >&2
+awk -F'\t' '{s+=$1} END{printf "instaladores velhos em Downloads: %.1f GB em %d\n", s/1048576, NR}' "$OUT/instaladores.tsv" >&2
