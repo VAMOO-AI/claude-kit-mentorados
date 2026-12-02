@@ -10,6 +10,18 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.115.0] — 2026-12-02
+
+### secscan
+
+- Saem as references de checklist por categoria que o A/B (16 runs, #399) não viu ganhar do pedido simples: injeção, validação de entrada, cripto, servidor OAuth, CI do Actions e o checklist de incidentes. A skill fica 45% menor.
+- Ficam as travas e o que só a skill entrega: read-only, scanners com versão fixa, segredo mascarado, `quem-entra.py`, regras de falso positivo, checklist de 7 linhas com `não medido`, config de agente, concorrência e upload.
+- C1 e C7 só saem "nenhum problema identificado" com a Base listando o que foi lido.
+
+### baseline
+
+- A marca `baseline: sem-aal2 <motivo>` deixa de contar como prova de que o projeto exige aal2: projeto em que só ela cita aal2 não recebe mais o achado de edge sem aal2.
+
 ## [0.114.0] — 2026-12-02
 
 ### limpeza-mac
