@@ -23,9 +23,14 @@ if [ -z "$RUNNER" ]; then
   else RUNNER="npm test --"; fi
 fi
 
-shopt -s globstar nullglob
-ARQUIVOS=( $PADRAO )
-shopt -u globstar nullglob
+# Sem `shopt -s globstar`: não existe no bash 3.2 do Mac, e lá o `**` virava `*` e o
+# script rodava 1 de 3 arquivos. No `find -path` o `*` já atravessa `/`; a 2ª alternativa
+# (o padrão sem os `**/`) pega o nível de topo. O `./` sai antes, senão ele some do topo.
+PADRAO="${PADRAO#./}"
+ARQUIVOS=()
+while IFS= read -r f; do ARQUIVOS+=("${f#./}"); done < <(
+  find . \( -name node_modules -o -name .git \) -prune -o \
+    \( -path "./$PADRAO" -o -path "./${PADRAO//\*\*\//}" \) -type f -print | sort -u)
 TOTAL=${#ARQUIVOS[@]}
 [ "$TOTAL" -gt 0 ] || { echo "nenhum arquivo casa com '$PADRAO'"; exit 2; }
 

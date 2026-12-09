@@ -7,7 +7,8 @@
 #     podia gravar por cima da edição seguinte;
 #   - o Stop linta só o que esta sessão anotou. Arquivo modificado no mesmo clone por
 #     outra sessão fica fora, mesmo aparecendo no git. Edição feita pelo Bash não
-#     entra na lista e não é lintada;
+#     entra na lista; só em worktree de .claude/worktrees/ (só da sessão) o Stop soma o
+#     que o git vê, e aí ela é lintada (IN-1, 09/12/2026);
 #   - eslint mais próximo do arquivo até a raiz git, um lote por projeto, teto por Stop;
 #   - desde 09/11/2026 (D6) o eslint roda SEM --fix: o hook não reescreve arquivo de ninguém.
 #     Havendo erro, o Stop devolve `{"decision":"block","reason":…}` e o MODELO corrige antes
@@ -357,6 +358,28 @@ else
   novo_log; roda reg "$A"
   check "Stop linta o que o anota gravou" "$A/com espaço/r.ts"
 fi
+
+echo "== em worktree de .claude/worktrees/ o Stop soma o git (edição feita pelo Bash) =="
+# 12) worktree próprio da sessão: ninguém mais escreve nele, então o que o git vê é da
+# sessão. Edição por sed/heredoc não passa pelo anota e antes escapava do lint (IN-1).
+P="$TMP/w/proj"; repo "$P"
+echo "export const t = 1" > "$P/t.ts"; git -C "$P" add t.ts; git -C "$P" commit -qm t
+mkdir -p "$P/.claude/worktrees"
+git -C "$P" worktree add -q "$P/.claude/worktrees/wt" -b wt-bash 2>/dev/null
+WT="$P/.claude/worktrees/wt"; eslint_falso "$WT"
+echo "export const t = 2 // ERRO-DE-LINT" > "$WT/t.ts"     # tracked, mudado pelo Bash
+echo "export const n = 1" > "$WT/novo.ts"                  # untracked, criado pelo Bash
+echo "# nota" > "$WT/nota.md"                              # não é JS/TS
+novo_log; roda swt "$WT"
+check "worktree: arquivo tracked mudado pelo Bash entra no lint" "$WT/t.ts"
+check "worktree: arquivo novo (untracked) entra no lint" "$WT/novo.ts"
+check_nao "worktree: arquivo que não é JS/TS fica fora" "nota.md"
+[ "$(campo decision)" = block ] && ok "worktree: erro em arquivo do git segura o Stop" \
+  || falha "worktree: erro em arquivo do git não segurou (saida=$saida)"
+# 12b) no clone principal (fora de .claude/worktrees/) o git continua fora da conta
+echo "export const t = 3" > "$P/t.ts"
+novo_log; roda sprinc "$P"
+check_nao "clone principal sem lista: o git não entra" "cwd="
 
 echo
 if [ "$falhas" -eq 0 ]; then echo "tudo verde"; else echo "$falhas falha(s)"; exit 1; fi

@@ -44,8 +44,9 @@ O padrão que funciona tem dois tempos:
 Repo com o próprio script de migration: use-o e não o substitua por cópia de outro projeto, porque
 ele costuma ter travas próprias (lint de DROP, confirmação de produção) que a cópia apagaria.
 Projeto que espelha migration em `src/sql/YYYY-MM-DD_*.sql`: é o mesmo SQL, aplique uma vez só.
-`supabase db push` aplica tudo o que o banco ainda não tem, inclusive migration de outra branch:
-use só se o `deploy.md` mandar.
+`supabase db push` não é passo do agente: o deny do kit nega sempre, e ele aplica tudo o que o
+banco ainda não tem, inclusive migration de outra branch. Se o `deploy.md` usa, é passo da
+pessoa; o agente aplica pelo script do projeto (`psql` + `ON_ERROR_STOP=1`).
 
 Antes de aplicar, a checklist "Migration que não derruba produção" da `baseline`
 (`baseline/references/02-banco.md`): NOT NULL só depois do backfill, índice em tabela viva com

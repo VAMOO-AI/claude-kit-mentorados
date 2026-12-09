@@ -5,7 +5,6 @@
 -- INVOKER. Com service_role não há auth.uid(), e helper que devolve true para
 -- "role = service_role" ou "jwt is null" FALHA ABERTO: o servidor lê tudo. O escopo tem de
 -- ir por parâmetro, e este teste prova que o parâmetro reproduz o que o ator vê.
--- (secscan/references/checklist-incidentes.md, C2.5)
 --
 -- Roda pelo testes-rls.sh (begin transaction read only … rollback). Troque os <marcadores>;
 -- se a RPC tem outros argumentos, passe os mesmos valores nas três chamadas.

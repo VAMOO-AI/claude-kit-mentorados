@@ -54,10 +54,13 @@ node "${CLAUDE_PLUGIN_ROOT}/skills/otimizar-app/scripts/layout-snapshot.mjs" --c
 - **TTFB com amostra que aguenta comparação:** n ≥ 30, reportando mediana, p95 e desvio.
 
   ```bash
-  for i in $(seq 30); do curl -s -o /dev/null -w '%{time_starttransfer}\n' <url>; done | sort -n
+  for i in $(seq 30); do curl -s -o /dev/null -w '%{time_starttransfer} %{http_code}\n' <url>; done |
+    awk '$2 == 200 { print $1 }' | sort -n
   ```
 
-  A mediana fica entre a 15ª e a 16ª linha, e o p95 na 29ª.
+  O status vem como **último** campo: no primeiro, o `sort -n` ordenaria pelo código. Resposta
+  que não é 200 (erro, redirect, rate limit) sai antes do percentil; conte quantas saíram. Com
+  as 30 de pé, a mediana fica entre a 15ª e a 16ª linha, e o p95 na 29ª.
 - **Bytes e compressão por asset:**
 
   ```bash

@@ -223,6 +223,12 @@ jobs:
       - name: O lint roda no Stop, só no que a sessão anotou, e o eslint saiu do PostToolUse
         run: bash tests/test-lint-modificados.sh
 
+      - name: O find-polluter lista todos os níveis de um glob com ** (sem globstar, que o bash 3.2 não tem)
+        run: bash tests/test-find-polluter.sh
+
+      - name: O check de skill de terceiro acha unicode invisível e ! + crase sem acusar emoji legítimo
+        run: bash tests/test-skill-terceiro-check.sh
+
       - name: As cinco versões do kit dizem a mesma coisa
         # plugin.json, plugin/scripts/kit-setup.sh, install.sh, o topo do CHANGELOG e o
         # topo do plugin/novidades.txt (o aviso de novidades do SessionStart lê esse arquivo).

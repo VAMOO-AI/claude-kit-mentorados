@@ -28,6 +28,10 @@ Depois de uma compactação só o começo desta skill volta ao contexto: leia o 
 - Qual modelo: subagent de busca, leitura ou lote mecânico vai com `model` menor no dispatch
   (`model: "sonnet"` ou `"haiku"` na chamada, que vence o frontmatter); o `executor` já fixa
   `sonnet`; revisão adversarial fica no modelo da sessão (o `revisor` não fixa `model`).
+- Quem escreve script de Workflow escolhe o agente de cada `agent()`: papel cuja evidência é
+  só arquivo, transcript ou binário (auditor, juiz, critic) → `agentType: 'kit-vamoo:auditor'`,
+  que nasce com ~17k de contexto em vez de ~79k; quem precisa de web, MCP ou Skill fica no
+  default. O effort passa a ser o do frontmatter do agente (`medium`).
 - Onda manual, com barreira entre lotes, só com 429/529 medido: o runner já segura o pico.
 - Auditoria ou review multi-área com juiz adversarial: o workflow `audit-multidim` (o plugin
   entrega, como `/kit-vamoo:audit-multidim`) só roda com pedido explícito da pessoa

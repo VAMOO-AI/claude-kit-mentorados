@@ -36,9 +36,10 @@ payload=$(cat)
 [ -z "$payload" ] && exit 0
 
 # 0 quando o hook deve rodar: sem linha `# gatilho:` nas 40 primeiras linhas, ou com alguma
-# das palavras presente no payload. Só builtins — nenhum processo.
+# das palavras presente no texto (o 2º argumento; sem ele, o payload). Só builtins — nenhum
+# processo.
 tem_gatilho() {
-  local linha p n=0
+  local linha p n=0 alvo="${2-$payload}"
   while IFS= read -r linha && [ "$n" -lt 40 ]; do
     n=$((n+1))
     # Checkout no Windows com core.autocrlf=true deixa \r no fim da linha: "commit\r"
@@ -48,7 +49,7 @@ tem_gatilho() {
     case "$linha" in
       '# gatilho:'*)
         for p in ${linha#\# gatilho:}; do
-          case "$payload" in *"$p"*) return 0 ;; esac
+          case "$alvo" in *"$p"*) return 0 ;; esac
         done
         return 1 ;;
     esac
@@ -112,6 +113,10 @@ for h in block-main-commit.sh check-careful.sh block-cd-leitura-relativa.sh \
   [ "$powershell" = 1 ] && [ "$h" = block-cd-leitura-relativa.sh ] && continue
   tem_gatilho "$f" || continue
   kit_ler
+  # O payload traz session_id (UUID), cwd e transcript_path: "cd" num UUID abria o
+  # block-cd-leitura-relativa em ~10% das sessões (RT-6, auditoria de 09/12/2026). Com o
+  # comando lido, o gatilho é reconfirmado nele; sem node, fica a decisão do payload.
+  [ "$KIT_CAMPOS_LIDOS" = 1 ] && ! tem_gatilho "$f" "$KC_CMD" && continue
   out=$(printf '%s' "$payload" | ( . "$f" ))
   rc=$?
   if [ "$rc" -eq 2 ]; then

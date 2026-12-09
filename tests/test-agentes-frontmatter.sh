@@ -62,6 +62,29 @@ done
 [ -z "$(campo "$DIR/revisor.md" model)" ] && ok "plugin/agents/revisor.md sem model: herda o da sessão" \
   || falha "plugin/agents/revisor.md sem model: herda o da sessão (tem '$(campo "$DIR/revisor.md" model)')"
 ORQ="$RAIZ/plugin/skills/orquestracao/SKILL.md"
+
+# Auditor enxuto (CF-3 da auditoria de 09/12/2026): subagent de workflow sem agentType nasce
+# com ~79k de contexto; um agente com só Read/Grep/Glob/Bash nasce com ~17k. O auditor não
+# carrega o protocolo de tsc/lint do revisor, e o audit-multidim usa ele no juiz e no critic
+# (o auditor por área fica no default: a área pode pedir web ou MCP).
+AUD="$DIR/auditor.md"
+if [ -f "$AUD" ]; then
+  [ "$(campo "$AUD" name)" = auditor ] && ok "plugin/agents/auditor.md name: auditor" || falha "plugin/agents/auditor.md name: auditor"
+  [ "$(campo "$AUD" tools)" = "Read, Grep, Glob, Bash" ] && ok "plugin/agents/auditor.md tools: Read, Grep, Glob, Bash" \
+    || falha "plugin/agents/auditor.md tools: Read, Grep, Glob, Bash (tem '$(campo "$AUD" tools)')"
+  [ "$(campo "$AUD" effort)" = medium ] && ok "plugin/agents/auditor.md effort: medium" || falha "plugin/agents/auditor.md effort: medium"
+  grep -qE 'tsc|typecheck' "$AUD" && falha "plugin/agents/auditor.md não traz o protocolo de tsc/lint do revisor" \
+    || ok "plugin/agents/auditor.md não traz o protocolo de tsc/lint do revisor"
+else
+  falha "plugin/agents/auditor.md existe"
+fi
+grep -qF "agentType: 'kit-vamoo:auditor'" "$ORQ" && ok "orquestracao: regra de quando usar o kit-vamoo:auditor" \
+  || falha "orquestracao: regra de quando usar o kit-vamoo:auditor"
+WF="$RAIZ/plugin/workflows/audit-multidim.js"
+grep -q "label: 'judge:'.*agentType: 'kit-vamoo:auditor'" "$WF" && grep -q "phase: 'Cobertura'.*agentType: 'kit-vamoo:auditor'" "$WF" \
+  && ok "audit-multidim: juiz e critic rodam no kit-vamoo:auditor" \
+  || falha "audit-multidim: juiz e critic rodam no kit-vamoo:auditor"
+
 grep -qE '`model` menor' "$ORQ" && grep -qE 'revisão adversarial fica no modelo da sessão' "$ORQ" \
   && ok "orquestracao: diz que modelo vai em cada tipo de dispatch" \
   || falha "orquestracao: diz que modelo vai em cada tipo de dispatch"
