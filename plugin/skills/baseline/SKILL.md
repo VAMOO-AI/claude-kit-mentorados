@@ -29,7 +29,7 @@ Depois de uma compactação só o começo desta skill volta ao contexto: leia o 
 Um padrão, dois modos. **A skill é o método; o contrato é o dado.** O método é
 genérico e mora aqui. O contrato mora no repo auditado, em
 `.context/docs/baseline.md`, e é ele que diz o que vale *neste* projeto — mesmo
-modelo que o `/ship` já usa ao ler `.context/docs/deploy.md`.
+modelo que a `ship` já usa ao ler `.context/docs/deploy.md`.
 
 ---
 

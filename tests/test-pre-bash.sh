@@ -153,6 +153,14 @@ rc=$(roda 'ls -la' "$FEAT" default "$HOME" "$GAT")
 espera_rc 0 "$rc" "sem a palavra, o hook nem é aberto"
 rc=$(roda 'echo commit' "$FEAT" default "$HOME" "$GAT")
 espera_rc 2 "$rc" "com a palavra, o hook roda e decide"
+# RT-6 (auditoria de 09/12/2026): o gatilho casava no payload inteiro, e um UUID de sessão
+# ou um cwd com "cd" abria o guard em ~10% das sessões. Casou no payload, o dispatcher
+# reconfirma contra o comando lido (KC_CMD); a palavra só no cwd não abre o hook.
+CWDG="$TMP/proj-commit-a1b2"; mkdir -p "$CWDG"
+rc=$(roda 'ls -la' "$CWDG" default "$HOME" "$GAT")
+espera_rc 0 "$rc" "a palavra só no cwd (fora do comando) não abre o hook"
+rc=$(roda 'git commit -m x' "$CWDG" default "$HOME" "$GAT")
+espera_rc 2 "$rc" "…e no comando continua abrindo"
 # Checkout no Windows com core.autocrlf=true (o padrão do Git para Windows) grava o hook
 # com CRLF: a última palavra do gatilho virava "commit\r", nunca casava, e o hook era
 # pulado calado. Era o block-main-commit inteiro desligado lá.

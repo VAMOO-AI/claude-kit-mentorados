@@ -131,7 +131,7 @@ def decide(plugin_dir, cmd):
                           "cwd": fix, "permission_mode": "default"})
     try:
         p = subprocess.run(["bash", os.path.join(plugin_dir, "hooks", "pre-bash.sh")],
-                           input=payload, capture_output=True, text=True, cwd=fix, env=env, timeout=20)
+                           input=payload, capture_output=True, text=True, errors="replace", cwd=fix, env=env, timeout=20)
     except subprocess.TimeoutExpired:
         return "timeout"
     if p.returncode == 2:

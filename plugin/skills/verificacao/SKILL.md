@@ -149,6 +149,11 @@ incidente.
 imprima quantos vão receber e quem são os 3 primeiros. Número que surpreende =
 não dispare; um filtro está errado.
 
+## Medida de antes e depois → a variação entre rodadas é a régua
+
+Diferença menor que a variação entre rodadas não é diferença. Rode o antes e o depois mais de
+uma vez, anote a faixa de cada um, e só chame de melhora (ou de regressão) o que sai da faixa.
+
 ## Fechamento
 
 Converta o teste descartável em ao menos UM teste que fica no repo. Depois do fix: causa

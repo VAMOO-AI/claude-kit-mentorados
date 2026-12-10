@@ -32,8 +32,9 @@ allowed-tools:
   [doc](https://code.claude.com/docs/en/worktrees.md#copy-gitignored-files-into-worktrees)).
   O modelo é o `plugin/templates/worktreeinclude.exemplo`, e o
   `instrucoes-projeto.sh --apply` o copia quando falta; commite. `.npmrc`/`bunfig.toml` ficam de fora (token de registry). A doc não diz se o
-  `EnterWorktree` aplica o arquivo, e worktree criado fora do Claude Code não recebe nada:
-  confira e copie à mão. Sintoma da falta: login com **"Failed to fetch"**.
+  `EnterWorktree` aplica o arquivo. `git worktree add` (fora do Claude Code) não recebe
+  `.env*`: não tente `cp` nem `ln` (o deny do kit nega ler `.env`); peça à pessoa para copiar.
+  Sintoma da falta: login com **"Failed to fetch"**.
 - **`node_modules`** não vem: `npm install` no worktree. Symlink quebra os binários do `.bin` e
   faz dois worktrees disputarem o mesmo lock do Playwright. Enquanto ele não existe, `npx`/`bunx`
   resolve uma versão **de fora do projeto**, sem aviso.

@@ -48,6 +48,7 @@ idioma e permissões **não cabem num plugin** — quem instala isso é o
 | `plugin/skills/setup/` | — | O `/kit-vamoo:setup`, que instala as quatro linhas acima. |
 | `plugin/agents/revisor.md` | plugin | **Revisor read-only**: subagente que o Claude chama para revisar trabalho já feito — bate com a spec?, roda os checks de novo por conta própria e devolve veredito, findings com `arquivo:linha` e o output real, sem editar nada. |
 | `plugin/agents/executor.md` | plugin | **Executor**: subagente que implementa um lote que a conversa principal despacha, com escopo fechado (arquivos permitidos, teste falhando antes do fix, report com o output real). Roda em `effort: medium`, como o revisor. |
+| `plugin/agents/auditor.md` | plugin | **Auditor enxuto**: subagente read-only (Read, Grep, Glob, Bash) para papel de workflow cuja evidência é só arquivo, transcript ou binário: juiz adversarial, critic de cobertura. Nasce com ~17k de contexto em vez de ~79k. O `audit-multidim` usa ele no juiz e no critic. |
 | `docs/como-trabalhar-com-claude.md` | — | **Guia de leitura** — como pedir bem, verificar e não se queimar. Comece por aqui. |
 | `plugin/scripts/skill-pressure-test.sh` + `tests/skills/` | — | **Teste de skill sob pressão**: prova se uma skill de disciplina segura o Claude quando ele tem motivo pra furar a regra. Cenários prontos pra `verificacao`, `worktrees`, `ship`, `grilling`, `memoria-projeto`, `orquestracao` e `otimizar-app`; método em [`docs/testar-skills-sob-pressao.md`](docs/testar-skills-sob-pressao.md). |
 | `plugin/scripts/instrucoes-projeto.sh` | — | **Migra um projeto que já existia** para o `AGENTS.md` como fonte e o `CLAUDE.md` como a ponte `@AGENTS.md`. Peça ao Claude: "roda o instrucoes-projeto do kit com `--check` neste repo". Ele mostra a classe do par (só import, cópia duplicada, symlink, divergentes…), o tamanho frente ao limite de 32 KiB do Codex e a proposta, sem gravar; depois, com `--apply`, grava só nas classes que não pedem julgamento e mostra o diff antes. |
@@ -412,7 +413,7 @@ a release com o bloco daquela versão do `CHANGELOG.md`. Não crie tag na mão.
   na próxima sessão, no próximo computador ou pra quem mais trabalhar no projeto.
 - **Implementação grande** (vários sistemas, banco, login, infra, algo sem volta):
   skill `grilling` + plan mode pra fechar o plano antes de codar → execução →
-  skill `verificacao` antes do "pronto" → `/ship` pra commit, PR e deploy.
+  skill `verificacao` antes do "pronto" → `/kit-vamoo:ship` pra commit, PR e deploy.
 - **Modo aprendizado:** diga **"explica"** ou **"modo aula"** e o Claude passa a ensinar
   o porquê de cada coisa, passo a passo (definido no seu CLAUDE.md).
 - **Skills de decisão:** use `/kit-vamoo:grilling` quando quiser testar um plano; em projeto

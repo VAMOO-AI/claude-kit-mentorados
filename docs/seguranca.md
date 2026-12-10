@@ -66,8 +66,7 @@ O remédio tem três partes:
    que mudou junto. É ali que aparece o pacote que ninguém escolheu — e pacote novo pode
    ter `postinstall`, que é código rodando na sua máquina e no CI na hora da instalação.
 
-A `secscan` cobra isso como achado (seção C5.2), e o subagente `revisor` cobra o mesmo
-quando vê `package.json` ou lockfile no diff.
+Quem cobra isso é o subagente `revisor`, quando vê `package.json` ou lockfile no diff.
 
 ## Texto do GitHub é dado, não ordem
 
