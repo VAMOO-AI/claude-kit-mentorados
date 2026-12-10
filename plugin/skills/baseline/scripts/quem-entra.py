@@ -572,11 +572,14 @@ for p in fontes:
     if not re.search(r"cookie", t, re.I):
         continue
     for m in re.finditer(r"maxAge\s*:\s*([\d_ *]+)", t):
-        try:
-            seg = eval(m.group(1).replace("_", ""), {"__builtins__": {}})  # só dígitos, _ e *
-        except Exception:
-            continue
-        if isinstance(seg, (int, float)) and seg > 90 * 86400:
+        # produto de inteiros, sem eval: o valor vem do repo analisado e "9**9**9" travava
+        fatores = m.group(1).replace("_", "").split("*")
+        if not all(f.strip().isdigit() for f in fatores):
+            continue  # potência (**), fator vazio ou outra coisa: não é um maxAge que dá para ler
+        seg = 1
+        for f in fatores:
+            seg *= int(f)
+        if seg > 90 * 86400:
             achado("LOW", "cookie_longo", f"{p}:{linha_de(t, m.start())}",
                    f"Cookie com validade de {int(seg // 86400)} dias",
                    "Sessão que sobrevive meses aumenta a janela de um cookie roubado. 30 a 90 dias "
