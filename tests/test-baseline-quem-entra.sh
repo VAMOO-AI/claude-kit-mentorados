@@ -323,6 +323,39 @@ grep -qE '[1-9][0-9]* funções efetivas lidas' "$TMP/desc.tsv" \
   && ok "src/db/migrations é lida: $(grep -oE '[0-9]+ funções efetivas lidas' "$TMP/desc.tsv" | head -1)" \
   || falha "src/db/migrations não foi lida: $(grep -iE 'migrations|funções' "$TMP/desc.tsv" | head -2)"
 
+# maxAge vem do repo analisado: o valor era avaliado com eval e a regex aceitava "**", então
+# "9**9**9" travava a varredura (achado do piloto do SkillSpector, 10/12/2026). Produto de
+# inteiros (com _ de milhar) continua sendo lido; potência e fator vazio são ignorados.
+K="$TMP/cookie"; printf '{"name":"fixture"}\n' | grava "$K/package.json"
+grava "$K/src/potencia.ts" <<'EOF'
+export const c = { maxAge: 9**9**9 }; // cookie
+EOF
+grava "$K/src/ano.ts" <<'EOF'
+export const c = { maxAge: 60 * 60 * 24 * 365 }; // cookie
+EOF
+grava "$K/src/curto.ts" <<'EOF'
+export const c = { maxAge: 1_000 }; // cookie
+EOF
+grava "$K/src/vazio.ts" <<'EOF'
+export const c = { maxAge: 60 * * 24 }; // cookie
+EOF
+python3 -I - "$QE" "$K" "$TMP/k.tsv" <<'PY'; rc=$?
+import subprocess, sys
+try:
+    with open(sys.argv[3], "w") as out:
+        r = subprocess.run([sys.executable, "-I", sys.argv[1], "--root", sys.argv[2]],
+                           stdout=out, stderr=subprocess.STDOUT, timeout=20)
+    sys.exit(r.returncode)
+except subprocess.TimeoutExpired:
+    sys.exit(124)
+PY
+echo "· maxAge lido sem eval (exit $rc)"
+[ $rc -ne 124 ] && ok "maxAge: 9**9**9 não trava a varredura" || falha "maxAge: 9**9**9 travou (timeout de 20 s)"
+[ $rc -eq 0 ] && ok "sai 0" || falha "saiu $rc: $(head -3 "$TMP/k.tsv")"
+grep "cookie_longo" "$TMP/k.tsv" | grep -q "ano.ts" && ok "60 * 60 * 24 * 365 vira cookie_longo" || falha "60 * 60 * 24 * 365 não acusado"
+grep "cookie_longo" "$TMP/k.tsv" | grep -qE "potencia.ts|curto.ts|vazio.ts" \
+  && falha "potência, fator vazio ou 1_000 acusados como cookie longo" || ok "potência, fator vazio e 1_000 ficam fora"
+
 echo
 if [ $falhas -eq 0 ]; then echo "tudo verde"; exit 0; fi
 echo "$falhas falha(s)"; exit 1
