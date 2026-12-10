@@ -44,7 +44,9 @@ Depois de uma compactação só o começo desta skill volta ao contexto: leia o 
 ## Regras duras
 
 Não toque em:
-- `~/.claude/projects`: memória e transcripts, que o CLI já poda por `cleanupPeriodDays`;
+- `~/.claude/projects`: memória e transcripts. O `cleanupPeriodDays` não poda as sessões do
+  app desktop: elas só caem com `desktopSessionCleanupPeriodDays` (vale o maior dos dois) e,
+  sem essa chave no `settings.json`, nunca são apagadas;
 - `~/.cache/huggingface` e `~/.cache/whisper-cpp`: modelos que um projeto pode estar usando,
   às vezes por symlink, e que custam GBs para baixar de novo;
 - `~/Downloads`.
