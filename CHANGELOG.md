@@ -10,6 +10,12 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.118.0] — 2026-12-10
+
+### Corrigido
+
+- **`baseline`**: o `quem-entra.py` lê o `maxAge` de cookie como produto de inteiros, sem `eval`. Antes, um `maxAge: 9**9**9` no repo analisado travava a varredura.
+
 ## [0.117.0] — 2026-12-10
 
 ### Corrigido
