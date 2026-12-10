@@ -23,8 +23,11 @@
 #
 # A lista vem da sessão, e não do git, porque o git não sabe quem mexeu: com duas sessões no
 # mesmo clone, o modelo seria mandado corrigir o arquivo que a outra está editando.
-# Limite aceito: edição feita pelo Bash (sed, heredoc, redirecionamento) não passa pelo
-# matcher [Edit|Write], não entra na lista e não é lintada aqui.
+# Edição feita pelo Bash (sed, heredoc, redirecionamento) não passa pelo matcher [Edit|Write]
+# e não entra na lista. Exceção: sessão dentro de `.claude/worktrees/`, que é worktree só
+# dela. Ali o Stop soma o que o git vê (`git diff --name-only HEAD` e os untracked fora do
+# .gitignore), e a edição pelo Bash também é lintada (IN-1 da auditoria de 09/12/2026). Custo
+# zero por Bash: nada de PostToolUse de Bash, que somaria um processo a todo comando.
 #
 # O eslint é o node_modules/.bin/eslint mais próximo do arquivo, sem passar da raiz git
 # dele: em monorepo pega o do pacote, e worktree sem node_modules não herda o do clone
@@ -56,19 +59,33 @@ if [ "${1:-}" = anota ]; then
   exit 0
 fi
 
-# Um node só para os dois campos: o primeiro numa linha, o último cru.
-info=$(node "$H" stop_hook_active session_id 2>/dev/null) || exit 0
-JA_SEGUROU=0; [ "${info%%$'\n'*}" = true ] && JA_SEGUROU=1
-SESSAO=$(printf '%s' "${info#*$'\n'}" | tr -cd 'A-Za-z0-9_-')
+# Um node só para os três campos: um por linha, o último cru.
+info=$(node "$H" stop_hook_active cwd session_id 2>/dev/null) || exit 0
+JA_SEGUROU=0; [ "$(printf '%s\n' "$info" | sed -n 1p)" = true ] && JA_SEGUROU=1
+CWD=$(printf '%s\n' "$info" | sed -n 2p); [ -n "$CWD" ] || CWD=$PWD
+SESSAO=$(printf '%s\n' "$info" | sed '1,2d' | tr -cd 'A-Za-z0-9_-')
 [ -n "$SESSAO" ] || exit 0
 
 LISTA="$DIR/$SESSAO"
-[ -s "$LISTA" ] || exit 0
+
+# Worktree da sessão (.claude/worktrees/<nome>): o que o git vê mudado também é dela.
+DO_GIT=""
+case "$CWD" in
+  */.claude/worktrees/*)
+    TOPO=$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null) && DO_GIT=$(
+      { git -C "$TOPO" diff --name-only HEAD 2>/dev/null
+        git -C "$TOPO" ls-files -o --exclude-standard 2>/dev/null; } |
+        grep -Ei '\.(js|jsx|ts|tsx|mjs|cjs)$' | sed "s|^|$TOPO/|")
+    ;;
+esac
+
+[ -s "$LISTA" ] || [ -n "$DO_GIT" ] || exit 0
 
 find "$DIR" -type f -mtime +7 -delete 2>/dev/null   # sessão de uma semana atrás não volta
 TOMADA="$LISTA.$$"
-mv -f "$LISTA" "$TOMADA" 2>/dev/null || exit 0
+if [ -s "$LISTA" ]; then mv -f "$LISTA" "$TOMADA" 2>/dev/null || exit 0; else : > "$TOMADA" || exit 0; fi
 trap 'rm -f "$TOMADA"' EXIT
+[ -n "$DO_GIT" ] && printf '%s\n' "$DO_GIT" >> "$TOMADA"
 
 TETO=${LINT_MODIFICADOS_TETO:-20}
 case "$TETO" in ''|*[!0-9]*|0) TETO=20 ;; esac

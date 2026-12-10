@@ -3,7 +3,7 @@
   "upstreams": [
     {
       "repo": "obra/superpowers",
-      "lido_em": "2026-11-27T01:33:50Z",
+      "lido_em": "2026-12-09T09:28:51Z",
       "lido_versao": "v7.0.2",
       "tag": "^v",
       "commits_minimo": 0,
@@ -48,6 +48,14 @@
       "tag": "^v",
       "commits_minimo": 1,
       "que_trouxemos": "Nada vendorizado: o host entrega skill-creator, mcp-builder, claude-api, frontend-design e as de Office (Apache 2.0 desde 06/11). 6e83444 só atualiza a claude-api (Fable 5.2, API 2026-10-21)."
+    },
+    {
+      "repo": "mattpocock/skills",
+      "lido_em": "2026-12-09T09:28:51Z",
+      "lido_versao": "1fffdf0",
+      "tag": "^v",
+      "commits_minimo": 30,
+      "que_trouxemos": "1.3.2 (19/11, abeeaf9): diagnosing-bugs → verificacao 'Bug difícil' + references/diagnostico-de-bug.md; tdd → revisor item 12 e executor; writing-for-agents → skills-projeto/references/rotear.md; wizard + template.sh → vamoo-infra (kit do time #488). 1fffdf0 (09/12): falta portar o tput dim do wizard (#1540); grilling #1574 e handoff datado já cobertos. Plugin não instalado (colisão handoff/grilling/code-review); to-spec/to-tickets/implement*/setup e in-progress/* fora. O CHANGELOG só anda na release: entre releases, leia .changeset/*.md. Reabrir só por skill nova fora de in-progress ou mudança nas 4 portadas."
     }
   ]
 }

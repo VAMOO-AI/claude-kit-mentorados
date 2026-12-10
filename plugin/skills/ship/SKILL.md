@@ -1,12 +1,15 @@
 ---
 name: ship
 description: >-
-  Pipeline de release com portões de verificação. Use em "ship", "/ship",
+  Pipeline de release com portões de verificação. Use em "ship", "/kit-vamoo:ship",
   "deploy", "manda pra prod", ou para fechar uma feature com commit + PR. Gates duros (format, lint, testes, commit, PR, CI fail-fast)
   e o deploy do que o diff tocou, pelo .context/docs/deploy.md.
 ---
 
-# /ship — Pipeline de Release
+# /kit-vamoo:ship — Pipeline de Release
+
+Pela barra é `/kit-vamoo:ship`: o `/ship` digitado vai para o comando nativo, sem estes gates,
+sem merge e sem deploy.
 
 Ordem: **0 → 1 → 2 (commit) → 1b → 2 (push, PR, checks, merge) → 3 → 4 → 6 → 5**. **Nunca pule
 um portão.** Cole o output real antes de qualquer "passou", "limpo" ou "pronto". Cada passo

@@ -23,9 +23,10 @@
 #
 # Teto de tempo no fetch: rede lenta, VPN caída ou remote que pede credencial penduravam a
 # abertura da sessão. `timeout` não existe no macOS sem o coreutils, então o teto é feito em
-# bash (com_teto): passou de WARN_BRANCH_FETCH_TETO segundos (padrão 5), o fetch é morto e o
-# aviso sai com o origin/<branch> que já está local. O marcador é gravado do mesmo jeito,
-# para a sessão seguinte não esperar de novo.
+# bash (com_teto): passou de WARN_BRANCH_FETCH_TETO segundos (padrão 2; era 5 até a 0.115, e a
+# cauda da abertura ficava em ~5,3 s), o fetch é morto e o aviso sai com o origin/<branch>
+# que já está local. O marcador é gravado do mesmo jeito, para a sessão seguinte não esperar
+# de novo.
 #
 # Não modifica o git: só lê e avisa (o fetch grava objetos e refs remotas, nunca branch nem
 # HEAD). Silencioso quando está tudo em ordem. Falha-aberta.
@@ -62,8 +63,8 @@ com_teto() {
   wait "$vigia" 2>/dev/null
   return "$rc"
 }
-TETO="${WARN_BRANCH_FETCH_TETO:-5}"
-case "$TETO" in ''|*[!0-9]*|0) TETO=5 ;; esac
+TETO="${WARN_BRANCH_FETCH_TETO:-2}"
+case "$TETO" in ''|*[!0-9]*|0) TETO=2 ;; esac
 
 gdir="$(git rev-parse --git-common-dir 2>/dev/null)" || gdir=".git"
 gdir="$(cd "$gdir" 2>/dev/null && pwd -P)" || gdir="$DIR"

@@ -88,7 +88,7 @@ Configure via a skill `update-config` ou editando `~/.claude/settings.json` (cha
 
 ## 5. /ship: release com portões de verificação
 
-O kit traz a skill **`ship`**. Diga *"/ship"* ou *"manda pra prod"* e o Claude roda:
+O kit traz a skill **`ship`**. Diga *"/kit-vamoo:ship"* (o `/ship` sozinho é o comando nativo, sem estes gates) ou *"manda pra prod"* e o Claude roda:
 pré-voo (`pwd`/branch) → typecheck/lint/test (gates duros, output colado) → conventional
 commit → push → PR via `gh`. Deploy é passo adaptável ao seu stack.
 
@@ -100,7 +100,7 @@ skill com o comando do seu projeto.
 ## 6. Projetos sérios: plano, memória e documentação
 
 Além do `/kit-vamoo:memoria-projeto` na primeira sessão, em projetos grandes:
-- Implementação grande (vários sistemas, banco, login, infra, algo sem volta): skill `grilling` + plan mode pra fechar o plano antes de codar → execução → skill `verificacao` antes de dizer "pronto" → `/ship` pra commit, PR e deploy.
+- Implementação grande (vários sistemas, banco, login, infra, algo sem volta): skill `grilling` + plan mode pra fechar o plano antes de codar → execução → skill `verificacao` antes de dizer "pronto" → `/kit-vamoo:ship` pra commit, PR e deploy.
 - Documente decisões de arquitetura em `.context/docs/` — vira contexto permanente.
 - Regras do projeto no `AGENTS.md` da raiz (Claude/Codex/Cursor leem o mesmo arquivo); o `CLAUDE.md` do projeto só importa, com a linha `@AGENTS.md`.
 - Cada coisa num lugar só: regra no `AGENTS.md`, conhecimento em `.context/` — sem cópia espalhada pelo repo.

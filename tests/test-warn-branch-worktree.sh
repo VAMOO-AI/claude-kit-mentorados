@@ -172,5 +172,15 @@ check "1 commit\(s\) atrás" "…e ainda avisa pelo origin/main que já está lo
 refute "timeout não devia" "não depende do binário timeout" "$OUT"
 sim "o marcador é gravado mesmo com o fetch morto (a sessão seguinte não espera de novo)" "$([ -n "$(marcador)" ] && echo ok || echo fail)"
 
+# (D2) sem a env, o teto padrão é 2 s (RT-2 da auditoria de 09/12/2026): com 5 s a cauda da
+# abertura da sessão ficava em ~5,3 s. Abaixo de 5 s inteiros só passa com o teto novo.
+rm -rf "$CACHE_DIR"
+t0=$(date +%s)
+OUT="$(cd "$WORK" && HOME="$FAKE_HOME" PATH="$LENTO:$PATH" env -u WARN_BRANCH_FETCH_TETO bash "$SCRIPT" < "$TMP/payload.json" 2>&1)"
+dt=$(( $(date +%s) - t0 ))
+if [ "$dt" -lt 5 ]; then printf '  ok    %s\n' "teto padrão: volta em ${dt}s (padrão 2 s)"
+else printf '  FALHA %s\n' "teto padrão: levou ${dt}s (esperado o padrão de 2 s)"; falhas=$((falhas+1)); fi
+check "1 commit\(s\) atrás" "…e com o teto padrão ainda avisa" "$OUT"
+
 echo
 if [ "$falhas" -eq 0 ]; then echo "tudo verde"; else echo "$falhas falha(s)"; exit 1; fi

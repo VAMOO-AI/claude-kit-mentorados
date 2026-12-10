@@ -339,8 +339,8 @@ razão lidos/total. **Handler não é só rota.** O denominador soma três coisa
    conta como uma rota e pode esconder centenas de ações. Ache e conte o que ele despacha.
 
 ```bash
-# gateway: rpc chamada com nome em variável, não em literal (o template literal o secscan C1 já pega)
-grep -rnE "\.rpc\([[:space:]]*[A-Za-z_][A-Za-z0-9_.]*[[:space:]]*[,)]" \
+# gateway: rpc chamada com nome em variável ou em template literal (.rpc(`${nome}`)), não em literal
+grep -rnE "\.rpc\([[:space:]]*([A-Za-z_][A-Za-z0-9_.]*[[:space:]]*[,)]|\`)" \
   --include='*.ts' --include='*.tsx' --include='*.js' --include='*.mjs' . | grep -v node_modules
 ```
 

@@ -75,7 +75,7 @@ const porArea = await pipeline(
     if (!fs.length) return []
     return parallel(fs.map((f) => () =>
       agent(`Você é juiz ADVERSARIAL de uma proposta de melhoria. Tente REFUTÁ-LA antes de aprovar. Read-only: só inspecione.\n\nAlvo: ${A.alvo}\n${A.contexto || ''}\n${A.regras || ''}\n\nFINDING (área ${a.key}):\n- file: ${f.file}\n- issue: ${f.issue}\n- proposal: ${f.proposal}\n\nChecagens: (1) factualidade — abra o arquivo e confirme que o problema existe HOJE; (2) a proposta aplica sem quebrar nada; (3) não viola nenhuma regra dura. Na dúvida sobre factualidade, REJEITAR. Real e aplicável, mas a decisão é de quem pediu a auditoria (segurança, race, remoção de funcionalidade, decisão de design, fix acima de ~20 linhas ou mudança de comportamento visível) → PENDENTE_DECISAO. Responda {verdict, reason, proposalRefinada?}.`,
-        { label: 'judge:' + a.key, phase: 'Verificação', schema: VERDICT_SCHEMA }
+        { label: 'judge:' + a.key, phase: 'Verificação', schema: VERDICT_SCHEMA, agentType: 'kit-vamoo:auditor' }
       ).then((v) => v
         ? { area: a.key, ...f, verdict: v.verdict, verdictReason: v.reason, proposalRefinada: v.proposalRefinada }
         : { area: a.key, ...f, verdict: 'SEM_VEREDITO' })
@@ -88,7 +88,7 @@ log(all.length + ' findings julgados')
 
 phase('Cobertura')
 const critic = await agent(`${COMMON}\n\nVocê é o CRITIC DE COMPLETUDE. Áreas auditadas: ${A.areas.map((x) => x.key).join(', ')}.\nFindings que sobreviveram (issue apenas):\n${all.map((f) => '[' + f.area + '/' + f.verdict + '] ' + f.issue).join('\n') || '(nenhum)'}\n\nO que FALTOU? Confirme cada gap inspecionando os arquivos ANTES de reportar (gap especulativo = não reporte). Máximo 5. Responda {gaps: [{area, oQueFaltou}]}.`,
-  { phase: 'Cobertura', schema: CRITIC_SCHEMA }
+  { phase: 'Cobertura', schema: CRITIC_SCHEMA, agentType: 'kit-vamoo:auditor' }
 )
 
 return {

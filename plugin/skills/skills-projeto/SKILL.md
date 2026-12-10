@@ -94,7 +94,11 @@ request pelo resto do projeto. Antes de instalar qualquer coisa de terceiro:
    contexto como se fosse do sistema. Procure também `allowed-tools` largo demais
    e script chamado por caminho que você não controla. O gate do kit
    (`test-skill-sem-injecao.sh`) só varre o próprio kit, nunca o que você instala
-   num projeto.
+   num projeto. A leitura do SKILL.md não cobre o que vem anexo: liste e abra
+   cada executável (`scripts/`, `*.sh`, `*.py`, `*.js`, `hooks.json`).
+   `bash ${CLAUDE_PLUGIN_ROOT}/scripts/skill-terceiro-check.sh <pasta>` lista
+   esses arquivos e acha exclamação + crase e unicode invisível; verde nele não
+   dispensa a leitura.
 3. **Procedência**: quem publicou, quantas instalações, o repositório existe e
    tem histórico. Como procurar está na seção seguinte.
 
