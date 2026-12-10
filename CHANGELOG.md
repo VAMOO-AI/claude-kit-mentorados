@@ -10,6 +10,12 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.117.0] — 2026-12-10
+
+### Corrigido
+
+- **`limpeza-mac`**: a regra sobre `~/.claude/projects` não diz mais que o `cleanupPeriodDays` poda tudo. As sessões do app desktop só caem com `desktopSessionCleanupPeriodDays` e, sem essa chave, nunca são apagadas.
+
 ## [0.116.0] — 2026-12-10
 
 ### Adicionado
