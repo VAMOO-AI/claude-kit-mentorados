@@ -10,6 +10,28 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.116.0] — 2026-12-10
+
+### Adicionado
+
+- **`agents/auditor.md`**: subagente read-only enxuto para juiz e critic de workflow, que nasce com ~17k de contexto em vez de ~79k. A `orquestracao` traz a regra de quando usar `agentType: 'kit-vamoo:auditor'`, e o `audit-multidim` já usa.
+- **`scripts/skill-terceiro-check.sh`**: varredura de skill de terceiro antes de instalar. Acha `!`+crase e unicode invisível, sem acusar emoji legítimo, e lista os executáveis anexos.
+
+### Mudado
+
+- **`warn-branch-worktree`**: o teto do fetch na abertura da sessão cai de 5 para 2 s.
+- **`secscan`** Fase 0.2: interroga as chaves de settings que rodam shell, o `env` versionado e o hook de plugin.
+- **`revisor`**, `verificacao`, `worktrees` e `skills-projeto`: regras curtas sobre diff vazio, variação entre rodadas, `.env` em worktree e executáveis anexos de skill de terceiro.
+
+### Corrigido
+
+- **`verificacao`**: o `find-polluter.sh` lista todos os níveis de `**` no bash 3.2 do Mac (antes, 1 de 3 arquivos).
+- **`lint-modificados`**: em worktree de `.claude/worktrees/`, o lint do Stop também pega o arquivo editado pelo Bash.
+- **`pre-bash`**: a palavra-gatilho no UUID da sessão ou no cwd não abre mais o guard; o gatilho é reconfirmado no comando.
+- **`ship`** e template `AGENTS-projeto`: `supabase db push` deixa de ser passo do agente (o deny nega). O gatilho da barra é `/kit-vamoo:ship`.
+- **`auditoria-seguranca`**, `revisor`, `docs/seguranca.md` e `paridade.test.sql`: saem os ponteiros para seções do secscan cortadas na 0.115.0, e o grep de `.rpc` pega template literal.
+- **`otimizar-app`**: a receita de TTFB filtra o que não é 200 antes do percentil.
+
 ## [0.115.0] — 2026-12-02
 
 ### secscan
