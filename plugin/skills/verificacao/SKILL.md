@@ -66,7 +66,9 @@ hover, loading, empty) — static check não pega blur, layout quebrado nem bot�
 morto. Se você tiver o MCP do navegador, estado, texto e erro se conferem lendo
 a página como texto (`read_page`, `get_page_text`); screenshot só onde o pixel é
 a evidência (blur, layout, cor), e QA visual com mais de 2 screenshots vai para um
-subagente, que devolve o veredito em texto. Sem ele, peça à pessoa que abra a página e diga
+subagente, que devolve o veredito em texto. Sem MCP, ou para QA de URL num subagente, a CLI
+`agent-browser` faz o mesmo pelo shell: [`references/agent-browser.md`](references/agent-browser.md).
+Sem nenhum dos dois, peça à pessoa que abra a página e diga
 (ou mande o print de) o que viu. Isso é bug de entrega, não polimento.
 
 QA em subagent devolve o veredito no formato de `references/qa-taxonomia.md`:
