@@ -10,6 +10,12 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.119.0] — 2026-12-11
+
+### Skills
+
+- `verificacao`: referência nova `agent-browser.md` para QA de URL pelo shell, com dogfood em subagente só leitura.
+
 ## [0.118.0] — 2026-12-10
 
 ### Corrigido
