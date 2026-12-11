@@ -8,9 +8,9 @@ Sessão logada da pessoa continua sendo trabalho do navegador dela (Claude in Ch
 ## Instalar (uma vez por máquina)
 
 ```bash
-brew install agent-browser     # ou: npm install -g agent-browser
-agent-browser install          # baixa o Chrome for Testing (~190 MB)
-agent-browser skills get core  # o loop e os comandos da versão instalada
+npm install -g agent-browser@0.45.0   # versão testada; ou brew install agent-browser
+agent-browser install                 # baixa o Chrome for Testing (~190 MB)
+agent-browser skills get core         # o loop e os comandos da versão instalada
 ```
 
 ## O loop
