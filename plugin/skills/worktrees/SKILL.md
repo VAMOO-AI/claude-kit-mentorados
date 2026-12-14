@@ -115,7 +115,8 @@ grep -rln "<tabela-estranha>" <repo>/.claude/worktrees/*/supabase/migrations/
 
 ## Limpeza no fim
 
-Só com pedido da pessoa ("pode limpar") e com a **prova completa**:
+Só com pedido da pessoa ("pode limpar") ou com a instrução permanente no `CLAUDE.md` dela, e
+com a **prova completa**:
 
 ```bash
 gh pr list --state merged --head <branch> --json number,headRefOid   # MERGED
@@ -147,7 +148,8 @@ enxergue o repo.
   prune`. Worktree do `EnterWorktree`: `ExitWorktree` `action: "remove"`; `discard_changes:
   true` só com a prova completa e o `--verificar` rodado de novo **logo antes** (ele apaga
   ignorado sem listar).
-- Vários: `git-sync --cleanup-dry-run`; `--cleanup-apply` só com o pedido.
+- Vários: `git-sync --cleanup-dry-run`; `--cleanup-apply` só com o pedido ou com a instrução
+  permanente.
 - A pessoa mandou descartar **sem** a prova (limpeza em lote, worktree de outra sessão com algo
   não commitado que talvez valha): no macOS, `mv <wt> ~/.Trash/wt-<repo>-<nome>-<AAAAMMDD>` em
   vez de `worktree remove`, que apaga de vez, e depois `git worktree prune`. Confira pelo sumiço
