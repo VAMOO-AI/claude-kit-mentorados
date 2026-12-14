@@ -99,6 +99,75 @@ check '1 projeto\(s\) com memória e sem README'           "…mas a varredura c
 check 'link quebrado removido'                            "link quebrado de proj-e foi limpo"                                  "$OUT"
 [ -L "$PROJ/$(slug "$D")/memory" ] && printf '  ok    proj-d ligado (symlink)\n' || { printf '  FALHA proj-d não foi ligado\n'; falhas=$((falhas+1)); }
 
+echo "== gate de credencial: token genérico e --checar antes do commit =="
+# Valores sintéticos montados em tempo de execução: nenhum literal com cara de token fica no
+# arquivo (scanner de segredo do GitHub e test-sem-dado-de-cliente).
+rep() { printf "%.0s$1" $(seq 1 "$2"); }
+HEX40="$(rep 'a1' 20)"
+GHP="ghp_$(rep 'Zx9' 12)"
+S="$HOME/WORKSPACES/proj-s"; mkdir -p "$S"; git -C "$S" init -q
+mkdir -p "$PROJ/$(slug "$S")/memory"
+printf -- '---\nname: api\n---\n\nAPI token: `%s`\n' "$HEX40" > "$PROJ/$(slug "$S")/memory/api.md"
+OUT="$(run --adotar --repo "$S")"
+check 'proj-s NÃO adotado — tem credencial'                "token genérico (palavra de credencial + 40 hex) barra a adoção"     "$OUT"
+existe nao "$S/.context/memoria"                          "proj-s não ganhou .context/memoria"
+V="$HOME/WORKSPACES/proj-v"; mkdir -p "$V"; git -C "$V" init -q
+mkdir -p "$PROJ/$(slug "$V")/memory"
+printf -- '---\nname: onde\n---\n\nO `PIPEDRIVE_API_TOKEN_DE_PRODUCAO_DO_CLIENTE` fica no .env.local; segredo em /Users/x/WORKSPACES/projeto-com-nome-bem-comprido-aqui/.env.local\nO `TOKEN` e `VERCEL_PROJECT_ID=prj_%s` ficam no .env\n' "$(rep 'Ab3d' 7)" > "$PROJ/$(slug "$V")/memory/onde.md"
+OUT="$(run --adotar --repo "$V")"
+existe existe "$V/.context/memoria/onde.md"                "nome de variável e caminho não são credencial: proj-v adotado"
+# --checar varre a pasta versionada e sai != 0 quando acha algo
+printf -- 'token do GitHub: %s\n' "$GHP" > "$V/.context/memoria/gh.md"
+OUT="$(run --checar --repo "$V")"; rc=$?
+[ "$rc" -eq 1 ] && printf '  ok    --checar sai 1 com ghp_ na memória\n' || { printf '  FALHA --checar saiu %s com ghp_ na memória (esperado 1)\n' "$rc"; falhas=$((falhas+1)); }
+check 'gh\.md'                                             "--checar aponta o arquivo"                                          "$OUT"
+rm -f "$V/.context/memoria/gh.md"
+OUT="$(run --checar --repo "$V")"; rc=$?
+[ "$rc" -eq 0 ] && printf '  ok    --checar sai 0 sem credencial\n' || { printf '  FALHA --checar saiu %s sem credencial: %s\n' "$rc" "$OUT"; falhas=$((falhas+1)); }
+for t in "github_pat_$(rep 'Ab1' 10)" "sk_live_$(rep 'q7' 12)" "sbp_$(rep 'f0' 12)" "sb_secret_$(rep 'k3' 12)"; do
+  printf 'x: %s\n' "$t" > "$V/.context/memoria/t.md"
+  run --checar --repo "$V" >/dev/null; rc=$?
+  [ "$rc" -eq 1 ] && printf '  ok    --checar pega %s…\n' "${t%%_*}" || { printf '  FALHA --checar não pegou %s…\n' "${t:0:10}"; falhas=$((falhas+1)); }
+done
+rm -f "$V/.context/memoria/t.md"
+
+echo "== repo público: não adota nem publica sem --repo-publico-ok =="
+# gh falso no PATH: responde a visibilidade de VIS_FALSA, ou falha sem rede com VIS_FALSA=erro.
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/gh" <<'GH'
+#!/bin/sh
+[ "${VIS_FALSA:-}" = erro ] && { echo "error connecting to api.github.com" >&2; exit 1; }
+echo "${VIS_FALSA:-PRIVATE}"
+GH
+chmod +x "$TMP/bin/gh"
+PATH_ANTES="$PATH"; export PATH="$TMP/bin:$PATH"
+P="$HOME/WORKSPACES/proj-p"; mkdir -p "$P"; git -C "$P" init -q
+git -C "$P" remote add origin https://github.com/exemplo/proj-p.git
+mkdir -p "$PROJ/$(slug "$P")/memory"; fato "$PROJ/$(slug "$P")/memory" p1
+OUT="$(VIS_FALSA=PUBLIC run --adotar --repo "$P")"
+check 'proj-p NÃO adotado — o repositório é público'       "repo PUBLIC não adota"                                              "$OUT"
+check 'repo-publico-ok'                                    "…e diz como forçar"                                                 "$OUT"
+existe nao "$P/.context/memoria"                          "proj-p continua sem .context/memoria"
+OUT="$(VIS_FALSA=PUBLIC run --adotar --repo "$P" --repo-publico-ok)"
+existe existe "$P/.context/memoria/p1.md"                  "--repo-publico-ok adota mesmo público"
+OUT="$(VIS_FALSA=PUBLIC run --checar --repo "$P")"; rc=$?
+[ "$rc" -eq 3 ] && printf '  ok    --checar sai 3 em repo PUBLIC\n' || { printf '  FALHA --checar saiu %s em repo PUBLIC (esperado 3)\n' "$rc"; falhas=$((falhas+1)); }
+VIS_FALSA=PUBLIC run --checar --repo "$P" --repo-publico-ok >/dev/null; rc=$?
+[ "$rc" -eq 0 ] && printf '  ok    --checar --repo-publico-ok passa\n' || { printf '  FALHA --checar --repo-publico-ok saiu %s\n' "$rc"; falhas=$((falhas+1)); }
+VIS_FALSA=PRIVATE run --checar --repo "$P" >/dev/null; rc=$?
+[ "$rc" -eq 0 ] && printf '  ok    --checar em repo PRIVATE passa\n' || { printf '  FALHA --checar em PRIVATE saiu %s\n' "$rc"; falhas=$((falhas+1)); }
+OUT="$(VIS_FALSA=erro run --checar --repo "$P")"; rc=$?
+check 'não consegui conferir a visibilidade'               "sem rede: avisa (falha nunca vira 'privado')"                       "$OUT"
+[ "$rc" -eq 0 ] && printf '  ok    …e segue\n' || { printf '  FALHA sem rede o --checar saiu %s\n' "$rc"; falhas=$((falhas+1)); }
+# ligar copiando fato da máquina para repo público: não liga
+Q="$HOME/WORKSPACES/proj-q"; mkdir -p "$Q/.context/memoria"; git -C "$Q" init -q
+git -C "$Q" remote add origin git@github.com:exemplo/proj-q.git
+mkdir -p "$PROJ/$(slug "$Q")/memory"; fato "$PROJ/$(slug "$Q")/memory" q1
+OUT="$(VIS_FALSA=PUBLIC run --repo "$Q")"
+check 'proj-q NÃO ligado — o repositório é público'        "ligar que traria fato da máquina para repo PUBLIC recusa"           "$OUT"
+existe nao "$Q/.context/memoria/q1.md"                    "fato da máquina não foi copiado para o repo público"
+export PATH="$PATH_ANTES"
+
 echo
 if [ "$falhas" -eq 0 ]; then echo "TODOS OS CHECKS PASSARAM"; else echo "$falhas FALHA(S)"; fi
 exit "$falhas"

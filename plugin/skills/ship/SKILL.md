@@ -162,5 +162,6 @@ Pendente:
 
 Antes do relatório. **Leia [references/worktree-fim.md](references/worktree-fim.md)** e rode as
 guardas de lá (PR `MERGED`, `headRefOid` = `HEAD`, `worktree-gc.sh --verificar`). Guarda falhou
-→ mantido. Todas verdes sem pedido de limpeza → "removível" e pergunte. Com pedido →
+→ mantido. Todas verdes sem pedido de limpeza nem instrução permanente no `CLAUDE.md` da pessoa
+→ "removível" e pergunte. Com um dos dois →
 `ExitWorktree` `remove`; nunca `git worktree remove --force` nem `rm`.

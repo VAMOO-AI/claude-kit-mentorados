@@ -10,6 +10,24 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.120.0] — 2026-12-14
+
+### Adicionado
+
+- **`memoria-link.sh`**: em repositório público não adota, não liga nem publica a memória sem `--repo-publico-ok`; sem `gh` ou rede avisa e segue.
+
+### Mudado
+
+- **`git-sync`, `worktrees`, `ship`**: a limpeza com prova aceita a instrução permanente no `CLAUDE.md` da pessoa, além do pedido na conversa; o `--cleanup-dry-run` roda sem perguntar.
+
+### Corrigido
+
+- **`memoria-link.sh`**: o gate de credencial reconhece token genérico (palavra de credencial + valor de 32+ caracteres), `ghp_`, `github_pat_`, `sk_live_`, `sbp_` e `sb_secret_`, e `--checar` roda antes de todo commit de memória (skill `memoria-projeto` §4).
+- Setup sem Node.js não fecha mais em "Pronto.": marca a instalação pela metade, não grava o modo sem-perguntas e a abertura de sessão lembra de rodar `/kit-vamoo:setup` de novo depois de instalar o Node.
+- `block-main-commit` pega o commit em main por outras formas do comando (`env`, `sudo`, `VAR=`, `git -C`, caminho do binário, subshell) e recusa `update-ref`/`branch -f` em main.
+- `check-careful`: leitura de `.env` por `/usr/bin/grep`, `/bin/cat`, `/bin/ls` e `test` é recusada nos dois modos; `env-tem-chave.sh` segue liberado.
+- As recusas dos dois hooks pedem para não refazer o efeito por outra via.
+
 ## [0.119.0] — 2026-12-11
 
 ### Skills

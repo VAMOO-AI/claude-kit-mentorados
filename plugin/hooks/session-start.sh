@@ -13,6 +13,7 @@
 #   scripts/warn-kit-updated.sh       o que mudou no kit desde a última sessão
 #   hooks/warn-skills-projeto.sh      skills do projeto acima do teto
 #   hooks/warn-doc-ancorado.sh        handoff/baseline ancorado em SHA distante
+#   (inline)                          setup que ficou pela metade sem node (merge-pendente)
 # O compact-estado.sh fica na entrada própria do hooks.json, com o matcher `compact`.
 #
 # Semântica preservada: o stdout de cada aviso vira contexto da sessão, concatenado na ordem
@@ -41,4 +42,10 @@ for rel in scripts/warn-branch-worktree.sh scripts/warn-kit-updated.sh \
   out=$(printf '%s' "$payload" | ( . "$f" ))
   [ -n "$out" ] && printf '%s\n' "$out"
 done
+
+# Setup que rodou sem node (13/12/2026): o kit-setup.sh deixa este marcador em vez de fechar em
+# "Pronto.". Com o node no PATH agora, pede para completar. Sem node quem fala é o warn-sem-node.
+if [ -f "$HOME/.claude/.cache/kit-vamoo/merge-pendente" ] && command -v node >/dev/null 2>&1; then
+  echo "⚠️ A instalação do kit-vamoo ficou pela metade: o /kit-vamoo:setup rodou sem o Node.js, e permissões (deny/ask), barra de status e auto-update não foram gravados. O Node já está instalado: na sua próxima resposta, avise a pessoa e peça para rodar /kit-vamoo:setup de novo."
+fi
 exit 0
