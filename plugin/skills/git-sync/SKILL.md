@@ -60,7 +60,8 @@ do fluxo da tarefa (a `ship`, por exemplo).
 ## Regras duras
 
 1. **Só fast-forward.** Nunca merge commit, `rebase` automático, `reset --hard` nem force-push.
-2. Não commita, não faz `git add`, não apaga worktree/branch/remoto sem pedido ("pode limpar").
+2. Não commita, não faz `git add`, não apaga worktree/branch/remoto sem pedido ("pode limpar")
+   ou instrução permanente no `CLAUDE.md` da pessoa; o `--cleanup-dry-run` só lista, rode sem perguntar.
 3. Árvore suja (modified/staged) → não puxa naquele checkout; untracked sozinho não bloqueia,
    só é reportado.
 4. Em repo de time, `### avisos` não-vazio vem **antes** de tudo e é bloqueio. Não implemente
@@ -83,7 +84,8 @@ saem da API REST. Detalhe: [references/flags.md](references/flags.md#gh-e-api-re
 
 ## Cleanup
 
-`--cleanup-dry-run` lista; `--cleanup-apply` só com o pedido. A prova é PR mergeado com o tip
+`--cleanup-dry-run` lista; `--cleanup-apply` só com o pedido ou com a instrução permanente no
+`CLAUDE.md` da pessoa. A prova é PR mergeado com o tip
 igual ao head do PR ou contido nele (os últimos commits do PR feitos noutro clone; o head que
 falta é buscado em `refs/pull/<n>/head` sem gravar ref). A remoção à mão segue a skill
 `worktrees` ("Limpeza no fim"), com a mesma prova e
