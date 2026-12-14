@@ -17,23 +17,16 @@ python3 docs/security-audit/gerar-relatorio.py docs/security-audit/findings.json
 ```
 
 O `--verificar` é a regra "trecho copiado, não reescrito de memória" virando
-código: arquivo existe, linhas cabem nele, cada linha do trecho está lá,
-`corroborado` tem `fonte`, `caminho` vai de entrada a sink, alta ou crítica
-acionável lida ou corroborada tem `contraevidencia`, issue cita achado que
-existe. Ele **falha alto** —
-corrija o JSON, não o contorne. Rodou sem `--raiz`? A saída diz que o código não
-foi conferido, e isso não é "pronto".
+código (o que ele cobra está em `findings-schema.md`). Ele **falha alto**: corrija
+o JSON, não o contorne. Rodou sem `--raiz`? A saída diz que o código não foi
+conferido, e isso não é "pronto".
 
 **Que código e que régua.** O topo do JSON leva `commit_auditado`, a saída de
 `git rev-parse HEAD` no repo auditado antes de commitar qualquer arquivo da
 auditoria, e `versao_kit`, o campo `version` de
 `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json` (abra o arquivo e copie). O
-`--verificar` reprova sem os dois e, com `--raiz`, reprova commit que não existe
-no repo (você leu outro clone) ou que é nome de branch, e **avisa** quantos
-arquivos fora de `docs/security-audit/` mudaram entre ele e a árvore de trabalho:
-commit posterior, alteração sem commit e arquivo novo contam, porque é o arquivo
-do disco que ele confere. Aviso desses pede reler o que mudou. Em clone raso sem
-o commit, o aviso é "clone raso" e o commit fica sem conferência. Os dois valores
+`--verificar` reprova sem os dois, e o aviso de arquivos que mudaram desde o commit
+pede reler o que mudou (regras e avisos em `findings-schema.md`). Os dois valores
 saem na capa do PDF.
 
 **Existe auditoria anterior?** Então os dois comandos levam `--anterior` com o
@@ -48,24 +41,17 @@ python3 docs/security-audit/gerar-relatorio.py docs/security-audit/findings.json
   --out docs/security-audit/relatorio-auditoria-seguranca.pdf
 ```
 
-No `--verificar`, reprova achado antigo sem par no JSON atual (em qualquer
-status), id antigo reutilizado em outro achado, achado que segue aberto ou a
-validar sem `desde` ou com `desde` mais novo que o do antigo, e todo achado antigo
-que está em `risco_aceito`, `aceito_por_design` ou `falso_positivo` sem
-`revisto_em` igual à `data` desta auditoria, mantido ou decidido agora. Também
-reprova `auditoria_anterior` ausente ou com `data` diferente da do arquivo antigo,
-e data incoerente (auditoria antiga depois da atual, `desde` no futuro). Declarar
-`auditoria_anterior` e rodar sem `--anterior` reprova; com `--raiz`, rodar sem
-`--anterior` quando o commit auditado já tinha o `findings.json` também, declare
-você o campo ou não. Na geração, o PDF ganha o quadro "Desde a auditoria
-anterior" (novos, persistem, corrigidos, reclassificados), o aviso de quantos
-continuam abertos ou a validar e a idade em dias de cada um.
+Com `--anterior`, o `--verificar` confere o destino de cada achado antigo, e rodar
+sem ele reprova quando `auditoria_anterior` está declarada ou, com `--raiz`, quando
+o commit auditado já tinha o `findings.json`. A lista completa está em "Memória
+entre auditorias" do `findings-schema.md`, junto do que o PDF ganha com
+`--anterior`.
 
 **Achado de segredo (A4) não copia a linha.** O `trecho` copiado com `sed -n` traz o valor
 para a conversa, que é o vazamento que o achado denuncia. O achado leva `arquivo`, `linhas`
 e o tipo (no título e no `por_que`), e o `trecho` é a linha cortada no valor, com a máscara
-da A4 e a anotação no fim. O `--verificar` aceita porque o corte é pedaço da linha real e a
-anotação `//` no fim é tolerada:
+da A4 e a anotação no fim (o `--verificar` aceita: o corte é pedaço da linha real e a
+anotação `//` é tolerada):
 
 ```bash
 # trecho de achado de segredo: troque <linha> e <arquivo>. Linha sem segredo reconhecido
@@ -89,29 +75,23 @@ print(l[max(0, i - 60):i] + ("" if len(v) <= 12 else v[:4]) + "  // valor mascar
 `api_key: "sk-proj-…"` na linha 2 vira `api_key: "sk-p  // valor mascarado`. O corte fica
 no primeiro valor da linha, com até 60 caracteres antes dele: num bundle minificado, a
 linha inteira é o arquivo. Por isso a lista cobre tudo o que o gerador do relatório redige, e o
-teste de paridade do kit reprova nos dois sentidos: chaves OpenAI (inclusive `sk-svcacct-` e
-`sk-admin-`), Anthropic, Stripe, AWS, Google (`AIza`), SendGrid (`SG.`), JWT, tokens do GitHub,
-Slack, GitLab, Supabase (`sbp_`, `sbs_`, `sb_secret_`), Shopify, npm (`npm_`) e Hugging Face
-(`hf_`), `whsec_`, bloco de chave privada, a senha de `scheme://user:senha@`, o default
+teste de paridade do kit reprova nos dois sentidos: chaves de provedor (OpenAI, Anthropic,
+Stripe, AWS, Google, SendGrid, GitHub, Slack, GitLab, Supabase, Shopify, npm, Hugging Face,
+`whsec_`), JWT, bloco de chave privada, a senha de `scheme://user:senha@`, o default
 `${var:-valor}` ou `${var-valor}` e a atribuição a chave de senha ou segredo, com ou sem aspas.
 Na senha de URL, só `${…}` e `$NOME` de env (maiúsculas e `_`) são referência: `$ecret` é senha.
-O que ela reconhece nunca fica antes do corte, e a janela impressa sai sem segredo conhecido. Se
-a lista não reconhecer um formato, ele pode sair cru nos 60 caracteres. Leia a janela antes de
-colar.
+Segredo de formato que a lista não reconhece pode sair cru nos 60 caracteres: leia a janela
+antes de colar.
 
-O PDF imprime **"Rastreabilidade de compliance"** sozinho: cada achado acionável
-é etiquetado nos controles de OWASP 2025/API/LLM/ISO/NIST/SOC2/PCI que viola,
-herdando o default da sua categoria. É etiqueta sobre o achado já provado — não
-muda severidade nem veredito, e não substitui certificação. Declare
-`compliance` no achado quando o subtipo pede precisão (SSRF, chave de
-assinatura, deputado confuso) ou o dado alcançado é pessoal (`LGPD:Art.46`).
-Controle fora do formato da norma vigente aborta a geração mesmo sem
-`--verificar`. Mapa, formatos e justificativas em `references/compliance-map.md`.
+O PDF imprime **"Rastreabilidade de compliance"** sozinho, herdando o default da
+categoria de cada achado acionável. É etiqueta: não muda severidade nem veredito, e
+não substitui certificação. Quando declarar `compliance` e o formato que aborta a
+geração: `findings-schema.md`; mapa em `references/compliance-map.md`.
 
 Sem dependência: stdlib + Chrome/Chromium já instalado (HTML → servidor HTTP
-efêmero → `--print-to-pdf`). O servidor não é firula: o rodapé nativo do Chrome
-é o único que sabe numerar `3/12`, e ele imprime a URL do documento — abrindo
-`file://` o PDF entregue ao cliente carregaria o caminho absoluto da sua máquina.
+efêmero → `--print-to-pdf`). O servidor é necessário: o rodapé nativo do Chrome
+numera `3/12` e imprime a URL do documento, e com `file://` o PDF entregue ao
+cliente carregaria o caminho absoluto da sua máquina.
 
 **Verifique o PDF antes de entregar** (a regra de screenshot vale: no máximo
 duas páginas rasterizadas, e só porque aqui o pixel é a evidência):
@@ -124,9 +104,9 @@ pdftoppm -png -r 68 -f 2 -l 2 docs/security-audit/relatorio-auditoria-seguranca.
 Olhe a página do resumo: rótulo de barra cortado, rosca sem legenda e tabela
 transbordando são defeitos de entrega, não detalhe.
 
-**Usou `--anterior`? Apague o arquivo antigo extraído**, depois do PDF gerado. Ele
-é a lista de vulnerabilidades de um cliente: não fica sobrando na máquina nem é
-reaproveitado na auditoria de outro projeto.
+**Usou `--anterior`? Apague o arquivo antigo extraído**, depois do PDF gerado: é a
+lista de vulnerabilidades de um cliente e não fica na máquina nem vale para outro
+projeto.
 
 ```bash
 rm -f "${TMPDIR:-/tmp}/auditoria-anterior-<nome-do-projeto>.json"
@@ -142,16 +122,15 @@ traz, impacto, correção, critérios de aceite verificáveis). O gerador já em
 
 Lead `a_validar` **não** vira issue de segurança: vira a pergunta ao dono do
 deploy, com o `plano_validacao.dono` como corpo. Nota de `hardening[]` vira
-issue comum, sem label `security`, se o time quiser — o gerador não a emite.
+issue comum, sem label `security`, se o time quiser (o gerador não a emite).
 
 Critério de aceite bom é executável: *"requisição com id de outro tenant devolve
-404"* vale; *"corrigir o IDOR"* não vale. E quando o achado for bug de
-comportamento, o critério inclui **o teste falhando no commit anterior ao fix** —
-verde sozinho não prova regressão nenhuma.
+404"* vale; *"corrigir o IDOR"* não vale. Em bug de comportamento, o critério inclui
+**o teste falhando no commit anterior ao fix**: verde sozinho não prova regressão.
 
 **Correção que restringe mede antes o que vai cortar.** Allowlist (host, tipo de arquivo,
 origem), view trocada para invoker e limite novo mudam comportamento: a `correcao` traz a
 consulta ou o log do que produção usa hoje, e os `criterios_aceite` listam os ramos que
 ela atinge (cada provedor, cada tipo, cada papel). Sem a medição, a issue propõe a variante
-que não depende dela. A regra inteira está em `skills/baseline/references/veredito.md`,
-"Antes de propor conserto que restringe".
+que não depende dela. Regra inteira em `skills/baseline/references/veredito.md`, "Antes de
+propor conserto que restringe".
