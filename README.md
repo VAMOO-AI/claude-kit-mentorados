@@ -411,6 +411,8 @@ a release com o bloco daquela versão do `CHANGELOG.md`. Não crie tag na mão.
   `/kit-vamoo:memoria-projeto`. O que o Claude aprende passa a morar em
   `.context/memoria/`, dentro do repositório — vai junto no commit, e continua lá
   na próxima sessão, no próximo computador ou pra quem mais trabalhar no projeto.
+  Em repositório **público** isso publica a memória: o script não adota nem liga sem
+  `--repo-publico-ok`, e o `--checar` antes do commit recusa credencial escrita e repo público.
 - **Implementação grande** (vários sistemas, banco, login, infra, algo sem volta):
   skill `grilling` + plan mode pra fechar o plano antes de codar → execução →
   skill `verificacao` antes do "pronto" → `/kit-vamoo:ship` pra commit, PR e deploy.

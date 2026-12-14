@@ -51,6 +51,10 @@ quem é o repo. Troque o valor pelo lugar onde ele vive (`` `DATABASE_URL` no `.
 no arquivo que o script apontou, e rode o `--adotar` de novo. Não cole o valor no chat nem no commit. Credencial válida que já
 circulou em arquivo está exposta: troque ela antes de seguir.
 
+**Se recusar por repo público, pare e pergunte.** Memória versionada num repositório público
+é memória publicada (cliente, decisão interna, caminho da máquina). `--repo-publico-ok` só se a
+pessoa disse que quer assim. Sem `gh` ou sem rede o script avisa e segue: confira você.
+
 ## 3. Ligar (o repo já tem a pasta, esta máquina não)
 
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/memoria-link.sh" --repo .`, em cada computador (o
@@ -59,7 +63,12 @@ nunca sobrescrito**: cada aviso pede uma decisão sua.
 
 ## 4. Publicar o que a sessão escreveu
 
-Ligar **não** publica. `git status --short .context/memoria/` com linhas: commite antes de
+Ligar **não** publica, e o gate do §2 só roda na adoção. Antes de todo commit de memória:
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/memoria-link.sh" --checar --repo .`. Sai 1 com credencial
+escrita (troque pelo lugar onde ela vive, como no §2) e 3 se o repo virou público depois da
+adoção (pare e pergunte): nos dois casos, não commite.
+
+`git status --short .context/memoria/` com linhas: commite antes de
 fechar a sessão, **numa branch** (o hook bloqueia a `main`) — a da tarefa, se vai virar PR;
 senão `docs/memoria-<AAAA-MM-DD>`, num worktree se outra sessão usa este clone. Memória não
 commitada fica nesta máquina e, num worktree, vai embora com ele. Antes de abrir PR **só de
