@@ -7,6 +7,7 @@
 # linha torta antes do release é o tests/test-versao-changelog.sh (2 ou 3 campos).
 # Podar as linhas de baixo é seguro: quem vem de uma versão mais velha que a última linha
 # que sobrou recebe o pedido de rodar o setup, porque a linha podada podia ser `setup`.
+0.121.0|A auditoria de segurança agora lembra da auditoria anterior e reprova quando um achado antigo some sem destino, e a prova de IDOR deixou de aceitar resposta de erro que só repete o id; A auditoria de segurança agora guarda um recibo de cada teste que fez e conta por script quantos arquivos e rotas olhou, então "corroborado" e "nada encontrado" passam a ter prova que você confere
 0.120.1|O check-careful parou de barrar `jq '.env.X'`, `gh --jq` e grep ou mensagem de commit que só citam `.env`; ler o arquivo de segredo continua bloqueado
 0.120.0|A memória do projeto agora confere credencial antes de cada commit e não vai para repositório público sem você confirmar; Se o seu CLAUDE.md diz que limpar worktree com prova de merge é permanente, o Claude para de perguntar toda vez; sem Node.js o setup avisa que ficou pela metade em vez de dizer "Pronto."; os hooks de main e de segredo não se contornam mais trocando a forma do comando (sudo, caminho do binário, git -C, update-ref)|setup
 0.119.0|A verificação ensina a fazer QA de uma URL pelo shell com o agent-browser, inclusive QA exploratório em subagente

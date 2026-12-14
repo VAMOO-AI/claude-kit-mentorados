@@ -16,7 +16,10 @@ que não são a severidade:
 2. **Como eu sei disto?** → `evidencia`. O grep casou e você não abriu o arquivo:
    `padrao`. Você abriu, leu o caminho inteiro e ele fecha: `lido`. Existe algo
    fora da sua leitura confirmando — uma requisição real de leitura, outra
-   ferramenta, o log de produção: `corroborado`, com a fonte nomeada. Depende de
+   ferramenta, o log de produção: `corroborado`, com a fonte nomeada em `fonte` e
+   o tipo dela em `fonte_tipo` (`requisicao`, `matriz_local`, `personificacao`,
+   `ferramenta` ou `log`; o `--verificar` reprova sem ele; `requisicao` também pede
+   `recibo`). Depende de
    fato que o repositório não mostra: `status: a_validar`, com `bloqueio` e
    `plano_validacao`.
 3. **Alguém tentou derrubar?** → o juiz. Antes de mandar, quem achou preenche
@@ -28,7 +31,9 @@ que não são a severidade:
    não viu (middleware, trigger, policy, gate no caller), conferir que a
    entrada é alcançável pelo ator dito e testar cada condição de
    `muda_severidade_se`. O juiz não recebe sua opinião, sua confiança nem os
-   outros achados — isso é o que faz dele uma segunda leitura. Com mais de
+   outros achados — isso é o que faz dele uma segunda leitura. Se o achado tem
+   `recibo`, o juiz recebe a linha do veredito dele; `NAO_PROVA` sozinho não
+   refuta, porque outro caminho pode chegar ao mesmo sink. Com mais de
    cinco achados graves, lance os juízes em paralelo, um `kit-vamoo:revisor`
    por achado, numa mensagem só.
 

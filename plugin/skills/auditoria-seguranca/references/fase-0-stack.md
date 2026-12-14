@@ -16,10 +16,21 @@ bash "${CLAUDE_PLUGIN_ROOT}/skills/baseline/scripts/raizes.sh"   # APP <pasta> �
 
 **Raízes antes de tudo.** O `raizes.sh` lista toda pasta com `package.json` (`APP`) e toda
 pasta `migrations/`, `sql/` ou `schemas/` com `.sql` (`MIGRATIONS`), onde quer que estejam.
-App em subpasta: os greps das categorias rodam de dentro dela, e a nota metodológica diz
-quais raízes foram varridas. Migrations fora de `supabase/migrations` (por exemplo
-`src/db/migrations`): o `familias-rpc.py` e o `quem-entra.py` já as leem; nos greps escritos
-com `supabase/migrations`, troque pela pasta listada.
+App em subpasta: os greps rodam de dentro dela, mas sonda, matriz e `--gravar` rodam da raiz
+do repo; a nota metodológica diz quais raízes foram varridas. Migrations fora de `supabase/migrations`: o `familias-rpc.py`
+e o `quem-entra.py` já as leem; nos greps escritos com `supabase/migrations`, troque pela
+pasta listada.
+
+```bash
+python3 -I "${CLAUDE_PLUGIN_ROOT}/skills/auditoria-seguranca/scripts/denominador.py" --root .
+```
+
+**Pré-voo de denominador.** Roda na raiz do repo antes de qualquer grep (monorepo: de novo
+com `--root <pasta>` por `APP`, só para ler; o número gravado é o da raiz). Linha `ZERO` em categoria aplicável se decide agora: raiz
+errada, ou a categoria é `nao_medido`. Superfície zero fora do Next não é "sem handler".
+Só workflow n8n exportado no repo conta: com n8n na stack e nenhum export, A3 e A6 saem
+`parcial` e a exportação vira pergunta ao dono ou `a_validar` (a auditoria não loga no n8n).
+O script pede aprovação (não está no `allowed-tools`).
 
 Preencha, e **escreva na nota metodológica do PDF**:
 
@@ -44,32 +55,59 @@ done
 
 `gitleaks` ausente não é detalhe de máquina: é a categoria A4 sem a varredura de
 histórico. O relatório imprime um aviso de superfície não medida para cada
-ferramenta que não rodou — sem isso, quem lê entende ausência de achado como
-ausência de problema, e a auditoria vira um carimbo.
+ferramenta que não rodou, para ausência de achado não passar por ausência de
+problema.
 
 A pergunta que ordena a A1 inteira: **qual é o mecanismo de isolamento deste
-projeto?** Descubra antes de procurar o furo — "não tem RLS" é achado só onde
+projeto?** Descubra antes de procurar o furo: "não tem RLS" é achado só onde
 RLS era o mecanismo escolhido. Onde o isolamento é filtro manual, o achado é a
 query que esqueceu o filtro; onde não existe mecanismo nenhum, o achado é
 **estrutural** e vale mais que qualquer linha individual.
 
 **Existe auditoria anterior?** Uma rodada acha metade do que rodadas repetidas
-acham (medição da Cloudflare no harness delas, e bate com a nossa experiência).
-Se `docs/security-audit/findings.json` já existe no repo, ele é insumo, não
+acham (medição da Cloudflare no harness delas). Se
+`docs/security-audit/findings.json` já existe no repo, ele é insumo, não
 histórico:
 
 ```bash
 git log -1 --format='%h %ad' --date=short -- docs/security-audit/findings.json
-python3 -c "import json;[print(a['id'],a.get('status','aberto'),a['arquivo'],a.get('linhas','')) for a in json.load(open('docs/security-audit/findings.json'))['achados']]"
+# extraia o antigo ANTES de a rodada sobrescrever o arquivo; <ref> é o commit da linha acima.
+# Troque <nome-do-projeto> pelo nome da pasta do repo, à mão, e use o mesmo caminho na Fase 6.
+git show <ref>:docs/security-audit/findings.json > "${TMPDIR:-/tmp}/auditoria-anterior-<nome-do-projeto>.json"
+cp "${CLAUDE_PLUGIN_ROOT}/skills/auditoria-seguranca/scripts/gerar-relatorio.py" docs/security-audit/
+python3 docs/security-audit/gerar-relatorio.py "${TMPDIR:-/tmp}/auditoria-anterior-<nome-do-projeto>.json" --listar
 ```
 
+Arquivo antigo que nunca foi commitado: copie-o para o mesmo caminho antes da
+rodada, no lugar do `git show`. O arquivo fica fora do repo e leva o nome do
+projeto porque é a lista de vulnerabilidades de um cliente: não pode sobrar na
+máquina nem valer como antiga na auditoria de outro (a Fase 6 apaga no fim). O
+`--listar` imprime um achado por linha (id, status, severidade, desde, local,
+título), com segredo mascarado e sem caractere de controle; `?` no lugar de
+status, severidade ou data é valor fora do formato no JSON antigo.
+
+O JSON antigo e a pasta `docs/security-audit/` vêm do repo auditado. O Python
+importa primeiro do diretório do script (em `python3 arquivo.py`) ou do
+diretório atual (em `python3 -c`): um `json.py` plantado pelo alvo executaria no
+lugar do módulo de verdade. O `gerar-relatorio.py` tira o próprio diretório do
+caminho de importação antes do primeiro import. A forma suportada é
+`python3 <caminho do gerador>`: `python3 -m` e `import` do script não passam por
+essa defesa. `python3 -c` na raiz do repo auditado também não tem e continua
+proibido sem `-I`.
+
 Cada achado antigo recebe um destino **relendo o código atual**, não o texto
-antigo: `corrigido` (o fix está lá, cite a linha), `aberto` (carregue com
-`desde`), `falso_positivo` (mantenha com o `motivo` de quem refutou). Um
-`falso_positivo` antigo suprime só aquela alegação exata — se o código mudou,
-vira trabalho de novo. Preencha `auditoria_anterior` com a contagem, e a
-cobertura declara "N da auditoria anterior reverificados". Sem arquivo anterior,
-a capa diz que é a primeira: uma rodada não esgota o alvo.
+antigo: `corrigido` (cite no `motivo` a linha do fix, ou o commit ou o PR quando
+o fix apagou o arquivo: `git log --diff-filter=D -1 -- <arquivo>`), `aberto` (carregue com
+`desde`), `falso_positivo` (mantenha com o `motivo` de quem refutou; ele suprime só aquela
+alegação exata, e se o código mudou vira trabalho de novo). `risco_aceito` e
+`aceito_por_design` antigos também recebem destino: o aceite valia para o código
+daquela data, releia o de hoje. Aceite e descarte levam `revisto_em` com a data
+desta auditoria, e `a_validar` que segue `a_validar` leva `desde`, como o aberto.
+Nenhum achado antigo sai do JSON, em status nenhum, e id antigo não é
+reaproveitado. Preencha `auditoria_anterior` e a cobertura declara "N da auditoria
+anterior reverificados". O `--verificar --anterior <arquivo antigo>` da Fase 6
+confere tudo isso (`findings-schema.md`). Sem arquivo anterior, a capa diz que é
+a primeira: uma rodada não esgota o alvo.
 
 **As coisas óbvias, antes de qualquer categoria** (cinco minutos, e é onde o
 achado barato mora porque todo mundo supõe que outro conferiu):
@@ -81,6 +119,6 @@ git log --oneline -i --grep='revert' --grep='auth' --grep='rls' --grep='permiss'
 ls e2e/ src/**/__tests__/ 2>/dev/null   # o que os testes NÃO testam é a lista de lugares sem rede
 ```
 
-O `git log` é o que separa esta lista de um checklist: check de auth comentado,
-policy dropada "temporariamente" e segredo commitado-e-removido só aparecem no
-histórico, e o histórico é o único lugar onde ninguém procura.
+O `git log` separa esta lista de um checklist: check de auth comentado, policy
+dropada "temporariamente" e segredo commitado-e-removido só aparecem no histórico,
+onde ninguém procura.

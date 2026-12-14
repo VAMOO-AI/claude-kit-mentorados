@@ -19,7 +19,7 @@ command -v gitleaks && gitleaks detect --no-banner --redact -v   # HEAD + histó
 #    ${VAR:-valor}, ${var:-valor} e ${var-valor}; todo literal do corpo sai mascarado, também o
 #    que vem depois de uma referência interna (${A:-${B}literal}); ${A:-${B}} fica intacto
 LC_ALL=C grep -arnE '\$\{[A-Za-z_][A-Za-z0-9_]*:?-[^}]+\}' docker-compose*.yml docker-compose*.yaml \
-  compose.yml compose.yaml helm/ .github/ scripts/ 2>/dev/null | python3 -c '
+  compose.yml compose.yaml helm/ .github/ scripts/ 2>/dev/null | python3 -I -c '
 import re
 m = lambda v: "…" if len(v) <= 12 else v[:4] + "…"
 REF = r"\$[A-Z_][A-Z0-9_]*(?![A-Za-z0-9_])"
@@ -41,7 +41,7 @@ for l in open(0, encoding="utf-8", errors="replace"): print(dflt(l.rstrip("\n"))
 #    sai, mas o default com literal (${X:-valor}) sai: a busca 2 não varre config.yml nem .env
 LC_ALL=C grep -arnoiE "(api[_-]?key|secret|token|passw(or)?d|pwd|senha|private[_-]?key)[A-Za-z0-9_]*['\"]?[[:space:]]*[:=>]{1,2}[[:space:]]*(['\"][^'\"]{8,}|[^'\"[:space:],;]{8,})" \
   --include='*.yml' --include='*.yaml' --include='*.env*' --include='*.md' . | LC_ALL=C grep -av node_modules \
-  | python3 -c '
+  | python3 -I -c '
 import re
 m = lambda v: "…" if len(v) <= 12 else v[:4] + "…"
 ref = ("$", "{", "(", "req.", "process.", "this.", "env.", "os.environ")
@@ -54,7 +54,7 @@ for l in open(0, encoding="utf-8", errors="replace"):
 #    genérico tem \b, senão "risk-…" de classe CSS vira chave. O -a lê binário (.asar) como
 #    texto. Sem build no disco, não rode um: ver abaixo.
 LC_ALL=C grep -arnoE "(sk-(proj|ant|svcacct|admin)-[A-Za-z0-9_-]{16,}|\b[rs]k-[A-Za-z0-9_-]{16,}|[rs]k_(live|test)_[A-Za-z0-9]{16,}|eyJhbGciOi[A-Za-z0-9._-]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|SG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{40,}|whsec_[A-Za-z0-9+/=]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|xapp-[A-Za-z0-9-]{10,}|glpat-[A-Za-z0-9_-]{20,}|sb_secret_[A-Za-z0-9_-]{16,}|sb[ps]_[A-Za-z0-9_-]{12,}|shpat_[A-Za-z0-9_-]{12,}|npm_[A-Za-z0-9]{36,}|hf_[A-Za-z0-9]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)" \
-  dist/ .next/static/ build/ out/ 2>/dev/null | python3 -c '
+  dist/ .next/static/ build/ out/ 2>/dev/null | python3 -I -c '
 import base64, json
 m = lambda v: "…" if len(v) <= 12 else v[:4] + "…"
 T = (("sk-proj-", "chave de projeto OpenAI"), ("sk-svcacct-", "chave de conta de serviço OpenAI"),
@@ -98,7 +98,7 @@ find . -maxdepth 1 \( -name 'next.config.*' -o -name 'vite.config.*' -o -name 'w
   -o -name package.json \) -exec env LC_ALL=C grep -HanoE \
   "(productionBrowserSourceMaps|sourcemap|devtool|GENERATE_SOURCEMAP)[^,}]{0,24}" {} +
 # atribuição a chave de segredo dentro do fonte que o map publica, mascarada
-find dist .next/static build out -name '*.map' 2>/dev/null | python3 -c '
+find dist .next/static build out -name '*.map' 2>/dev/null | python3 -I -c '
 import json, re, sys
 m = lambda v: "…" if len(v) <= 12 else v[:4] + "…"
 # a chave, a anotação de tipo do TS só antes de = (apiKey: string = …), e os operadores

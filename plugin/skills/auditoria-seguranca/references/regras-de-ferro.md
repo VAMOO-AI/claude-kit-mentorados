@@ -15,7 +15,7 @@ não cobre. Copiar grep entre as duas skills é como as duas divergem.
 ## Iron rules
 
 - **Read-only no código auditado.** A única escrita permitida é `docs/security-audit/`
-  (relatório, script gerador, `findings.json`). Isso é uma exceção **declarada** —
+  (relatório, script gerador, `findings.json`, `recibos`). Isso é uma exceção **declarada** —
   o `secscan` só escreve o relatório e o SARIF, fora do git; aqui o PDF e o gerador são o
   produto, e produto vai versionado. Ainda assim: **branch própria**, nunca
   commit direto na branch de trabalho de outra pessoa.
@@ -63,7 +63,7 @@ não cobre. Copiar grep entre as duas skills é como as duas divergem.
   handlers foram **lidos integralmente** e quantos foram **triados por padrão**
   (grep de gate). As duas somadas têm que dar o total; a primeira sozinha é a
   que sustenta "auditado". "Amostrei os principais" reprova a auditoria: IDOR
-  mora justamente na rota que ninguém lembra.
+  mora justamente na rota que ninguém lembra. Os números vão em `lidos`, `triados` e `total` na `cobertura[]`, e o `--verificar` confere a soma e o piso do inventário.
 - **Grep erra nos dois sentidos, e o falso negativo é o caro.** Na auditoria de
   01/09/2026 a primeira varredura acusou 26 endpoints "sem auth", a segunda 10,
   e a leitura mostrou 0 — o projeto usava helpers (`isAuthorized`,
@@ -104,8 +104,8 @@ não cobre. Copiar grep entre as duas skills é como as duas divergem.
   Convicção de quem achou não conta como segunda leitura.
 - **Corroborar em produção: ler pode, escrever nunca.** Uma requisição anônima
   ou com o próprio tenant que devolve dado alheio é a melhor evidência que
-  existe (foi assim que a MV com 904 linhas apareceu), e vale `corroborado` com
-  a requisição nomeada em `fonte`. `DELETE`, `UPDATE`, `INSERT`, disparo, fila:
+  existe (foi assim que a MV com 904 linhas apareceu), e vale `corroborado` quando sai
+  pela sonda ou pela matriz, com recibo; requisição de outro formato fica `lido`, nomeada em `fonte`. `DELETE`, `UPDATE`, `INSERT`, disparo, fila:
   nunca contra o ambiente do cliente — isso é fixture local com tenant dummy,
   ou `a_validar`.
   Escrita também é o que não tem cara de SQL: a Auth admin API (`PUT`/`POST`/`DELETE` em

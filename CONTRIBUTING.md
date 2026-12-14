@@ -111,7 +111,13 @@ bash tests/test-skill-tamanho.sh
 bash tests/test-skill-argumentos.sh
 bash tests/test-sem-dado-de-cliente.sh
 bash tests/test-pin-versao.sh
+bash scripts/skill-spec-check.sh plugin/skills
 ```
+
+O `skill-spec-check` roda o `skill-validator` (versão pinada no script, que diz como instalar)
+e reprova, entre outras coisas, a skill cujos arquivos de `references/` somam mais de 50.000
+tokens. Sem o binário ele sai 0 dizendo "não executado": isso não é verde, e o CI roda em modo
+estrito. Mexeu em `references/`? Instale e rode.
 
 O `test-skill-tamanho` segura cada `SKILL.md` em 10.000 caracteres (~4.500 tokens): depois de
 uma compactação, o Claude Code só reanexa os primeiros 5.000 tokens de cada skill. Passo longo,

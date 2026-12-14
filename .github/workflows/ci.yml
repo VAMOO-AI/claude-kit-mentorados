@@ -338,6 +338,15 @@ jobs:
       - name: A família de funções da auditoria acusa a irmã que não confere o dono
         run: bash tests/test-auditoria-familias.sh
 
+      - name: Os greps de XSS, handlers e SSRF da auditoria enxergam Next + Supabase e não devolvem zero calado
+        run: bash tests/test-auditoria-sondas.sh
+
+      - name: O denominador da auditoria conta por extensão e por tipo de handler, e zero sai escrito como zero
+        run: bash tests/test-auditoria-denominador.sh
+
+      - name: A sonda do IDOR diferencial mede só com GET, sem token em argv nem corpo em disco, e grava o recibo que o gerador confere
+        run: bash tests/test-auditoria-sonda-idor.sh
+
       - name: O secscan só diz AUSENTE ou SEM LOCKFILE quando falta de verdade, separa FALHOU de AUSENTE e varre a árvore com o gitleaks
         run: bash tests/test-secscan-ferramentas.sh
 
