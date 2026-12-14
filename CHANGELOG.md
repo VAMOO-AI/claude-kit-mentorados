@@ -10,6 +10,31 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.121.0] — 2026-12-14
+
+### Adicionado
+
+- **`auditoria-seguranca`**: memória entre auditorias. `gerar-relatorio.py --verificar --anterior <findings antigo>` reprova achado antigo que some sem destino, id reaproveitado, aberto que persiste sem `desde` e aceite sem `revisto_em`; `findings.json` que já existia no commit auditado passa a exigir `--anterior`. O PDF ganha o quadro "Desde a auditoria anterior" com a idade do que continua aberto, e o gerador ganha `--listar`.
+- **`auditoria-seguranca`**: campos `commit_auditado`, `versao_kit`, `fonte_tipo` e `revisto_em` no `findings.json`, cobrados pelo `--verificar`.
+- **`auditoria-seguranca`**: inventário de rotas do App Router, `pages/api`, Server Actions e Edge Functions com contagem por tipo, e levantamento de SSRF em dois passos. Teste novo `tests/test-auditoria-sondas.sh`, com passo no CI.
+- **`auditoria-seguranca`**: `sonda-idor.py` mede o IDOR diferencial só com leitura e grava um recibo com metadados; `matriz-supabase.sh --recibo` faz o mesmo para a matriz. O `--verificar` passa a cobrar esse recibo em todo achado `corroborado` por requisição.
+- **`auditoria-seguranca`**: `denominador.py` conta os arquivos por categoria e inventaria rota, Server Action, Edge Function e webhook de n8n; o `--verificar` reprova categoria dada como medida sem nada contado.
+
+### Mudado
+
+- **`auditoria-seguranca`**: `findings.json` de auditoria antiga reprova no `--verificar` (faltam `commit_auditado`, `versao_kit` e `fonte_tipo`; `data` em dd/mm/aaaa). A geração do PDF sem `--verificar` continua funcionando.
+- **`auditoria-seguranca`**: requisição avulsa sem recibo fica `lido`; `corroborado` por requisição só sai pela sonda ou pela matriz.
+
+### Corrigido
+
+- **`auditoria-seguranca`**: o IDOR diferencial dava prova falsa quando a negativa ecoava o id e perdia IDOR real quando o 404 ecoava o id. A regra passa a comparar a forma da resposta (`forma`, `nulos`, `sha_norm`).
+- **`auditoria-seguranca`**: `matriz-supabase.sh` chamava de `negado`, com exit 0, o papel cujo JWT tinha expirado. Agora sai `nao_medido motivo=jwt_recusado` e exit 3.
+- **`auditoria-seguranca`**: o trecho do código auditado conseguia fechar a cerca de código da issue e virar markdown vivo; caractere invisível e bidi chegavam ao PDF e à issue.
+- **`auditoria-seguranca`**: o `--verificar` aceitava arquivo fora do repo, `corrigido` sem dizer onde está o fix e qualquer texto como fonte de `corroborado`.
+- **`auditoria-seguranca`**: o grep de XSS só olhava `src/`, e os de handlers e SSRF não casavam Next + Supabase, devolvendo zero calado.
+- **`auditoria-seguranca`**: os blocos `python3 -c` dos references e o gerador copiado para o repo importavam módulo plantado pelo alvo (`json.py`, `re.py`). Os blocos rodam com `-I` e o gerador tira o próprio diretório do `sys.path`.
+- **`baseline`**: o finding de Edge Function orientava a descartar por `verify_jwt` ligado, e qualquer `headers.get(` contava como guard. Só leitura de header de credencial conta, e o texto diz que a anon legada passa no gateway.
+
 ## [0.120.1] — 2026-12-14
 
 ### Corrigido
