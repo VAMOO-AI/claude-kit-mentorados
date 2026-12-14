@@ -153,14 +153,19 @@ registra() {
   printf '%s\t%s\t%s\task\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "${sid:-?}" "${modo:-?}" "$1" >> "$LOG" 2>/dev/null || true
 }
 
-ask() {
-  registra "$1"
+# Toda pergunta e toda negação terminam pedindo para não refazer o efeito por outra via
+# (auditoria de 13/12/2026: bloqueado, o modelo repetia o mesmo efeito por outro comando).
+NAO_CONTORNE="Não refaça o mesmo efeito por outra via (update-ref, commit-tree, branch -f, sed/printf no caminho recusado): use o override só se o usuário pediu, ou pergunte em 1 linha."
+decisao() { # <ask|deny> <razão>
+  registra "$2"
   # JSON em bash, sem um segundo node: a razão só tem texto nosso e o caminho do ETC.
-  local r="$1"
+  local r="$2 $NAO_CONTORNE"
   r="${r//\\/\\\\}"; r="${r//\"/\\\"}"; r="${r//$'\n'/\\n}"; r="${r//$'\t'/\\t}"
-  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"%s"}}' "$r"
+  printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}' "$1" "$r"
   exit 0
 }
+ask()  { decisao ask "$1"; }
+nega() { decisao deny "$1"; }
 m()  { printf '%s' "$c" | grep -qiE "$1"; }   # case-insensitive: SQL, nomes de comando
 ms() { printf '%s' "$c" | grep -qE  "$1"; }   # case-sensitive: flags (-f do force ≠ -F do heredoc)
 
@@ -527,11 +532,22 @@ fi
 # redirecionamento (`>> .env.local`) e o que não imprime conteúdo (`grep -c/-q/-l`, test, ls,
 # stat, echo/printf, mensagem de commit/PR — sem substituição de comando).
 SEGREDO='(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*($|[^A-Za-z0-9_.-])|[A-Za-z0-9_-]\.env($|[^A-Za-z0-9_.-])'
-if [ "$so_grave" = 0 ] && [[ $c_hd =~ $SEGREDO ]]; then
+#
+# Auditoria de 13/12/2026 (SEC-deny-env-caminho-absoluto): a deny do settings pega `cat .env`
+# e deixa passar `/bin/cat .env` e `/usr/bin/grep X .env`, e no modo sem perguntas este bloco
+# estava desligado. Agora ele roda nos dois modos: no sem perguntas, o que sobra depois das
+# isenções é negado (deny) em vez de perguntado. Isentos também o env-tem-chave.sh (a receita
+# que a própria mensagem ensina, que perguntava) e as formas já isentas por caminho absoluto
+# (`/usr/bin/grep -c`, `/bin/ls`, `/usr/bin/test`).
+if [[ $c_hd =~ $SEGREDO ]]; then
 while IFS= read -r seg; do
   [ -z "$seg" ] && continue
   limpo=$(printf '%s' "$seg" | sed -E 's/\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|1password)//g; s/(process|import\.meta|Deno)\.env//g; s/>>?[[:space:]]*[^[:space:]]+//g')
   printf '%s' "$limpo" | grep -qE "$SEGREDO" || continue
+  # No modo sem perguntas, comando de rede com .env fica com o bloco de rede lá embaixo (que
+  # pergunta se a credencial vai para terceiro e cala na cópia local e no --exclude).
+  [ "$so_grave" = 1 ] && [[ $limpo =~ (^|[^A-Za-z0-9_])(curl|wget|ncat|nc|scp|rsync)([^A-Za-z0-9_]|$) ]] && continue
+  [[ $limpo =~ ^[[:space:]]*((bash|sh)[[:space:]]+)?[\"\']?[^[:space:]]*env-tem-chave\.sh[\"\']?([[:space:]]|$) ]] && continue
   # Meio-termo (decisão do Ruan na F4 do núcleo único): quem só CARREGA o segredo no ambiente,
   # sem ele chegar ao contexto, passa. `source`/`.`, `--env-file`, a captura numa variável
   # (`export X=$(grep ^X= .env | cut …)`) e `env $(cat x.env) cmd`. O que imprime ou manda
@@ -543,11 +559,14 @@ while IFS= read -r seg; do
   # Operação de arquivo (copiar, mover, apagar, ligar) não imprime o conteúdo.
   [[ $limpo =~ ^[[:space:]]*(cp|mv|rm|ln|install|unlink)[[:space:]] ]] && continue
   case "$limpo" in *'$('*|*'`'*) ;; *)
-    printf '%s' "$limpo" | grep -qE '^[[:space:]]*(grep|rg)[[:space:]]+(.*[[:space:]])?-[a-zA-Z]*[cqlL][a-zA-Z]*([[:space:]]|$)' && continue
-    printf '%s' "$limpo" | grep -qE '^[[:space:]]*(test|\[|\[\[|ls|stat|echo|printf|touch|chmod|git[[:space:]]+(check-ignore|ls-files|commit|rm[[:space:]]+--cached)|gh[[:space:]]+(pr|issue)[[:space:]]+(create|comment|edit))([[:space:]]|$)' && continue
+    printf '%s' "$limpo" | grep -qE '^[[:space:]]*([^[:space:]]*/)?(grep|rg)[[:space:]]+(.*[[:space:]])?-[a-zA-Z]*[cqlL][a-zA-Z]*([[:space:]]|$)' && continue
+    printf '%s' "$limpo" | grep -qE '^[[:space:]]*(/[^[:space:]]*/(test|\[|ls|stat)|test|\[|\[\[|ls|stat|echo|printf|touch|chmod|git[[:space:]]+(check-ignore|ls-files|commit|rm[[:space:]]+--cached)|gh[[:space:]]+(pr|issue)[[:space:]]+(create|comment|edit))([[:space:]]|$)' && continue
     printf '%s' "$limpo" | grep -qiE '^[[:space:]]*test-path([[:space:]]|$)' && continue
   ;; esac
-  ask "[cuidado] o comando cita um arquivo .env e pode trazer a credencial pro contexto ou mandá-la pra fora. Pra saber só se a chave existe, sem ver o valor: bash $ETC arquivo CHAVE"
+  if [ "$so_grave" = 1 ]; then
+    nega "[segredo] o comando lê um arquivo .env e traria a credencial pro contexto. Pra saber só se a chave existe, sem ver o valor: bash \"$ETC\" arquivo CHAVE"
+  fi
+  ask "[cuidado] o comando cita um arquivo .env e pode trazer a credencial pro contexto ou mandá-la pra fora. Pra saber só se a chave existe, sem ver o valor: bash \"$ETC\" arquivo CHAVE"
 done <<< "$segs"
 fi
 

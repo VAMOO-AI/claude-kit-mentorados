@@ -254,6 +254,65 @@ check passa    "primeiro commit de repo recém-criado (git -C)"  "git -C $VAZIO 
 check passa    "git init e primeiro commit no mesmo comando"    "cd $VAZIO && git add -A && git commit -m x" "$FEAT"
 check bloqueia "repo em main com commit segue bloqueado"        "git -C $MAIN commit -m x" "$VAZIO"
 
+# 5) Formas que escapavam (auditoria de 13/12/2026, SEC-block-main-commit:formas-que-escapam).
+#    O ALVO só aceitava `-C <path>` entre `git` e `commit`, e a posição de comando exigia `git`
+#    logo depois de início, `;`, `&&`, `||`, `(` ou `{`. Com a sessão em main, 8 formas do
+#    mesmo commit saíam caladas.
+echo "== formas do mesmo commit que escapavam =="
+ESP_MAIN="$GEMEO/main com espaço"; mkdir -p "$ESP_MAIN"; git -C "$ESP_MAIN" init -q -b main 2>/dev/null; semeia "$ESP_MAIN"
+ESP_ESC="${ESP_MAIN// /\\ }"
+for forma in \
+  'git -c user.name=x -c user.email=y commit -m x' \
+  'git -c "user.name=Nome Sobrenome" commit -m x' \
+  'HUSKY=0 git commit -m x' \
+  'env X=1 git commit -m x' \
+  'command git commit -m x' \
+  '/usr/bin/git commit -m x' \
+  'git --no-pager commit -m x' \
+  'printf m | git commit -F -'; do
+  check bloqueia "na main: $forma" "$forma"
+  check passa    "em feature: $forma" "$forma" "$FEAT"
+done
+check bloqueia "-C e depois -c, apontando pra main"        "git -C $MAIN -c k=v commit -m x" "$FEAT"
+check bloqueia "-c e depois -C (o -C em qualquer posição)" "git -c k=v -C $MAIN commit -m x" "$FEAT"
+check passa    "-c e depois -C apontando pra feature"      "git -c k=v -C $FEAT commit -m x" "$MAIN"
+check passa    "texto citando git -c … commit não é comando" "echo 'git -c x commit'"
+check bloqueia "espaço escapado no -C, repo em main"       "git -C $ESP_ESC commit -m x" "$FEAT"
+check bloqueia "espaço escapado no cd, repo em main"       "cd $ESP_ESC && git commit -m x" "$FEAT"
+# Não regressão: caminho do Windows (barra invertida sem espaço) segue como estava.
+check passa    "caminho Windows entre aspas, cwd em feature" 'git -C "C:\Users\x\repo" commit -m x' "$FEAT"
+check passa    "caminho Windows sem aspas, cwd em feature"   'git -C C:\Users\x\repo commit -m x' "$FEAT"
+check bloqueia "caminho Windows sem aspas, cwd em main"      'git -C C:\Users\x\repo commit -m x'
+
+echo "== plumbing que move a main por fora do commit =="
+# 18/11/2026: bloqueado no commit, o modelo montou o commit com commit-tree e moveu a main
+# com update-ref 6 s depois. `git branch -f main <x>` fazia o mesmo num repo local.
+check bloqueia "update-ref na main"                        'git update-ref refs/heads/main abc123'
+check bloqueia "commit-tree + update-ref na main"          'T=$(git commit-tree HEAD^{tree} -p HEAD -m x) && git update-ref refs/heads/main "$T"' "$FEAT"
+check bloqueia "branch -f main"                            'git branch -f main feat/x' "$FEAT"
+check bloqueia "branch --force master"                     'git -C . branch --force master feat/x' "$FEAT"
+check passa    "update-ref de outra branch"                'git update-ref refs/heads/feat/x abc123'
+check passa    "branch -f de outra branch"                 'git branch -f feat/y main'
+check passa    "HOTFIX_MAIN=1 libera o plumbing"           'HOTFIX_MAIN=1 git update-ref refs/heads/main abc123'
+
+echo "== cd em subshell e caminho relativo =="
+mkdir -p "$MAIN/app" "$FEAT/app"
+# Subshell fechado antes do commit não muda onde ele cai (R13 da auditoria).
+check bloqueia "(cd <feature> && ls) && git commit, cwd em main" "(cd $FEAT && ls) && git commit -m x"
+check passa    "(cd app && ls) && git commit, cwd em feature"    "(cd app && ls) && git commit -m x" "$FEAT"
+# Caminho relativo resolve pelo cwd do payload, não pelo do processo do hook.
+decide_em() { (cd "$1" && shift && decide "$@"); }
+got=$(decide_em "$MAIN" "cd app && git commit -m x" "$FEAT"); ef_check passa "$got" "cd relativo resolve pelo cwd da sessão (feature), não pelo do hook (main)"
+got=$(decide_em "$FEAT" "cd app && git commit -m x" "$MAIN"); ef_check bloqueia "$got" "cd relativo com a sessão em main bloqueia mesmo com o hook em feature"
+# `git switch -c` sem -C depois de `cd` vale para o repo do cd (falso bloqueio de 13/11).
+check passa    "cd <main> && git switch -c nova && git commit" "cd $MAIN && git switch -c feat/n && git commit -m x" "$FEAT"
+
+echo "== a mensagem de bloqueio pede para não contornar =="
+msg=$(jq -nc --arg c 'git commit -m x' --arg d "$MAIN" '{cwd:$d, tool_input:{command:$c}}' | bash "$HOOK" 2>&1 >/dev/null)
+case "$msg" in *"Não refaça o mesmo efeito por outra via"*) ef_check sim sim "a mensagem diz para não refazer por outra via" ;; *) ef_check sim nao "a mensagem diz para não refazer por outra via" ;; esac
+msg=$(jq -nc --arg c 'git update-ref refs/heads/main abc' --arg d "$FEAT" '{cwd:$d, tool_input:{command:$c}}' | bash "$HOOK" 2>&1 >/dev/null)
+case "$msg" in *"Não refaça o mesmo efeito por outra via"*) ef_check sim sim "a mensagem do plumbing também" ;; *) ef_check sim nao "a mensagem do plumbing também" ;; esac
+
 # Invariante 4 do núcleo único (#241): o payload é lido com um node só. Até a 0.71 o hook
 # abria o node duas vezes, uma para o comando e outra para o cwd, e cada startup custa ~30 ms
 # em todo Bash com `commit`. Um node de mentira na frente do PATH conta as chamadas.

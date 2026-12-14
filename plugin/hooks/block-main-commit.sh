@@ -5,10 +5,11 @@
 #   2) Checa a branch do REPO-ALVO real (o `-C` do commit ou o último `cd <path>` antes dele), não só o cwd.
 #   3) Ignora o corpo de heredoc: `cat > x.sh <<'EOF' … git commit … EOF` é conteúdo.
 # Override: prefixe o comando com HOTFIX_MAIN=1 (commit em main proposital).
+#   4) Pega também o plumbing que move a main por fora do commit (update-ref, branch -f).
 # Lê o JSON do hook via node (sem depender de jq). Falha-aberta: erro => exit 0.
 # Resolve o helper ao lado do próprio script (funciona rodando do plugin) e,
 # se não achar, cai pro ~/.claude de quem instalou pelo install.sh.
-# gatilho: commit
+# gatilho: commit update-ref branch
 #   (lido pelo hooks/pre-bash.sh: sem uma dessas palavras no payload o hook nem é
 #   aberto — nem o node dele roda; ampliou o que o hook pega? amplie a linha.)
 
@@ -53,15 +54,40 @@ c_cmd=$(printf '%s\n' "$c" | awk '
   }')
 case "$c_cmd" in *HOTFIX_MAIN=1*) exit 0 ;; esac
 
+NAO_CONTORNE="Não refaça o mesmo efeito por outra via (update-ref, commit-tree, branch -f, sed/printf no caminho recusado): use o override só se o usuário pediu, ou pergunte em 1 linha."
+
 # Detecta `git commit` como COMANDO (posição de comando), não como argumento de string.
 #
 # O `-C` aceita path ENTRE ASPAS com espaço. Com `[^[:space:]]+` sozinho,
 # `git -C "/Users/x/repo - cópia" commit` não casava, o hook desistia antes de
 # olhar a branch, e o commit em main saía — falha aberta, não falso-positivo.
-ALVO='git([[:space:]]+-C[[:space:]]+("[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:]]+))?[[:space:]]+commit'
+#
+# Auditoria de 13/12/2026: com a sessão em main, 17 formas do mesmo commit saíam caladas,
+# porque o ALVO só aceitava `-C <path>` entre `git` e `commit` e a posição de comando exigia
+# `git` logo depois de início, `;`, `&&`, `||`, `(` ou `{`. Agora valem: qualquer sequência
+# de opções globais (`-C`, `-c k=v` com valor entre aspas, `--no-pager`, `-P`, `--git-dir`,
+# `--work-tree`), o binário por caminho absoluto, prefixo `VAR=valor` e os lançadores `env`,
+# `command`, `exec`, `nohup`, `time`, `sudo`, e o pipe (`printf m | git commit -F -`) como
+# separador. Caminho sem aspas aceita barra invertida + espaço (`repo\ cópia`), que o shell
+# lê como um caminho só; a barra do caminho do Windows (`C:\Users\x`) segue como estava.
+SEP='(^|[;&|({`])'
+PRE='(((if|elif|then|do|else|while|until|!|env|command|exec|nohup|time|sudo)|[A-Za-z_][A-Za-z0-9_]*=("[^"]*"|'"'"'[^'"'"']*'"'"'|[^[:space:]"'"'"';&|]*))[[:space:]]+)*'
+QX='("[^"]*"|'"'"'[^'"'"']*'"'"'|([^[:space:]\\]|\\.)+)'
+GOPT='([[:space:]]+(-[Cc][[:space:]]+'"$QX"'|--(git-dir|work-tree|namespace|exec-path|config-env)([[:space:]]+|=)'"$QX"'|--[a-z][a-z-]*|-[pP]))*'
+GIT='([^[:space:]"'"'"';&|()]*/)?git'
+ALVO="${GIT}${GOPT}[[:space:]]+commit"
+
+# Plumbing que move a main sem `git commit` (18/11/2026): bloqueado no commit, o modelo montou
+# o commit com `commit-tree` e moveu a main com `update-ref refs/heads/main` 6 s depois, sem
+# turno do usuário no meio; `git branch -f main <x>` fazia o mesmo. A escotilha é a mesma.
+PLUMB="${SEP}[[:space:]]*${PRE}${GIT}${GOPT}[[:space:]]+(update-ref([[:space:]]+-[a-z-]+)*[[:space:]]+(refs/heads/)?(main|master)|branch([[:space:]]+-[a-zA-Z-]+)*[[:space:]]+(-f|--force)([[:space:]]+-[a-zA-Z-]+)*[[:space:]]+(main|master))([[:space:]]|\$)"
+if printf '%s\n' "$c_cmd" | grep -qE "$PLUMB"; then
+  echo "BLOQUEADO pelo hook: o comando move a main/master por fora do git commit (update-ref ou branch -f). Crie uma feature branch ou um worktree e abra PR. Mexer na main assim só se o usuário pediu isso nesta conversa: aí prefixe o comando com HOTFIX_MAIN=1. $NAO_CONTORNE" >&2
+  exit 2
+fi
 
 is_commit=0
-if printf '%s\n' "$c_cmd" | grep -qE "(^|;|&&|\|\||[({])[[:space:]]*((if|elif|then|do|else|while|until|!)[[:space:]]+)*${ALVO}([[:space:]]|$)"; then
+if printf '%s\n' "$c_cmd" | grep -qE "${SEP}[[:space:]]*${PRE}${ALVO}([[:space:]]|$)"; then
   is_commit=1
 fi
 # Também pega commits embutidos em bash -c / sh -c.
@@ -118,14 +144,42 @@ expand_shell_path() {
   printf '%s' "$p"
 }
 
+# Caminho como o shell vai usá-lo: `\ ` vira espaço (só esse escape: a barra do caminho do
+# Windows fica), `~` e `$VAR` atribuída no comando se expandem, e o relativo se resolve pelo
+# cwd da SESSÃO. Até 13/12/2026 o relativo era resolvido pelo cwd do processo do hook: com a
+# sessão num worktree de feature e o hook no clone em main, `cd app && git commit` bloqueava.
+normaliza_caminho() {
+  local p="${1//\\ / }"
+  p=$(expand_shell_path "$p" "$c_cmd")
+  case "$p" in
+    ""|/*|[A-Za-z]:*) ;;
+    *) [ -n "${cwd:-}" ] && p="$cwd/$p" ;;
+  esac
+  printf '%s' "$p"
+}
+
+# Subshell fechado antes do commit não muda onde ele cai: `(cd <feature> && ls) && git commit`
+# commita no cwd. Até 13/12/2026 o último `cd` do comando valia mesmo dentro de `( … )` já
+# fechado — 2 bloqueios falsos e 4 commits em main que passavam calados na medição.
+sem_subshell_fechado() {
+  local t="$1" ant="" i=0
+  while [ "$t" != "$ant" ] && [ "$i" -lt 10 ]; do
+    ant="$t"; i=$((i+1))
+    t=$(printf '%s' "$t" | sed -E 's/\([^()]*\)//g')
+  done
+  printf '%s' "$t"
+}
+
 # `git -C <path>` e `cd <path>`: aspas duplas, simples ou nu numa regex só. Cada commit em
 # posição de comando é checado com o trecho que vem ATÉ ele — o que vem depois
 # (`cd $M⏎git commit⏎cd $F`) ou um `-C` citado na mensagem não muda onde ele caiu, e o
 # segundo commit de `git -C $F commit; git -C $M commit` não se esconde atrás do primeiro.
 # O trecho termina no `commit`: primeiro o `-C` colado nele, senão um `-C` no mesmo comando,
 # senão o último `cd` em posição de comando. O `-C` de outro comando não é o alvo.
-Q='("([^"]+)"|'"'"'([^'"'"']+)'"'"'|([^[:space:]"'"'"';&|)]+))'
-CORTE="s/((^|[;&|({])[[:space:]]*((if|elif|then|do|else|while|until|!)[[:space:]]+)*${ALVO})([[:space:]]|;|$).*/\\1/p"
+# Grupos: 2 aspas duplas, 3 simples, 4 nu (o 5 é interno do nu).
+Q='("([^"]+)"|'"'"'([^'"'"']+)'"'"'|(([^[:space:]"'"'"';&|)\\]|\\.)+))'
+# Delimitador `#`: o ALVO tem `/` (git por caminho absoluto).
+CORTE="s#(${SEP}[[:space:]]*${PRE}${ALVO})([[:space:]]|;|$).*#\\1#p"
 
 # A branch muda NO PRÓPRIO comando, antes do commit (15/10/2026). O hook roda antes do
 # comando e lê a branch de agora, então dois casos saíam errados:
@@ -149,20 +203,25 @@ branch_no_comando() {
   resto=${ate##*"$op"}
   case "$resto" in *"cd "*) return 1 ;; esac
   op_c=$(printf '%s' "$op" | sed -nE "s/^git[[:space:]]+-C[[:space:]]+${Q}[[:space:]].*/\\2\\3\\4/p")
-  [ -n "$op_c" ] && op_c=$(expand_shell_path "$op_c" "$c_cmd")
+  [ -n "$op_c" ] && op_c=$(normaliza_caminho "$op_c")
   rabo=" $(printf '%s' "$op" | sed -E 's/.*(checkout|switch|worktree[[:space:]]+add)//') "
   sem=${resto//&&/}
   case "$op" in
     *worktree*)
       wt=$(printf '%s' "$rabo" | sed -nE 's/.*[[:space:]]-[bB][[:space:]]+[^[:space:]]+[[:space:]]+("([^"]+)"|'"'"'([^'"'"']+)'"'"'|([^[:space:]"'"'"']+)).*/\2\3\4/p')
       [ -n "$wt" ] || return 1
-      wt=$(expand_shell_path "$wt" "$c_cmd")
+      wt=$(normaliza_caminho "$wt")
       [ "$wt" = "$alvo" ] || return 1
       [ "$via" = C ] && [ ! -e "$wt" ] && return 0
       case "$sem" in *'|'*|*';'*) return 1 ;; esac
       return 0 ;;
   esac
-  [ "$op_c" = "$alvo" ] || return 1
+  # `cd <repo> && git switch -c x && git commit`: sem `-C`, a troca roda onde o `cd` deixou,
+  # que é onde o commit cai (o `cd` depois dela já saiu acima). Até 13/12/2026 só valia com
+  # `-C` igual ao alvo, e esse caso era bloqueado.
+  if [ -z "$op_c" ] && [ "$via" = cd ]; then :
+  elif [ "$op_c" != "$alvo" ]; then return 1
+  fi
   case "$rabo" in
     *[[:space:]]-[bBcC][[:space:]]*|*[[:space:]]--create[[:space:]]*|*[[:space:]]--force-create[[:space:]]*)
       case "$sem" in *'|'*|*';'*) return 1 ;; esac
@@ -181,19 +240,23 @@ eh_scratch_do_claude() {
 }
 
 checa_alvo() {
-  local ate="$1" p p_cru tgt="${cwd:-.}" alvo_incerto="" b rc_op via=C
-  p=$(printf '%s' "$ate" | sed -nE "s/.*git[[:space:]]+-C[[:space:]]+${Q}[[:space:]]+commit$/\\2\\3\\4/p" | head -1)
-  [ -z "$p" ] && p=$(printf '%s' "$ate" | sed -nE "s/.*git[[:space:]]+-C[[:space:]]+${Q}[^;&|]*[[:space:]]commit$/\\2\\3\\4/p" | head -1)
-  [ -z "$p" ] && via="cd" && p=$(printf '%s' "$ate" | sed -nE "s/.*(^|[;&|({])[[:space:]]*((if|elif|then|do|else|while|until|!)[[:space:]]+)*cd[[:space:]]+${Q}.*/\\5\\6\\7/p" | head -1)
+  local ate="$1" p p_cru tgt="${cwd:-.}" alvo_incerto="" b rc_op via=C seg ate_s
+  # O `-C` do próprio comando do commit, em qualquer posição entre as opções globais: o
+  # trecho depois do último separador é o comando que termina no `commit`.
+  # `{` só separa seguido de espaço: o de `${VAR}` faz parte do caminho.
+  seg=$(printf '%s' "$ate" | sed -E 's/.*([;&|(`]|\{[[:space:]])//')
+  p=$(printf '%s' "$seg" | sed -nE "s/.*[[:space:]]-C[[:space:]]+${Q}([[:space:]].*)?$/\\2\\3\\4/p" | head -1)
+  ate_s=$(sem_subshell_fechado "$ate")
+  [ -z "$p" ] && via="cd" && p=$(printf '%s' "$ate_s" | sed -nE "s/.*${SEP}[[:space:]]*${PRE}cd[[:space:]]+${Q}.*/\\7\\8\\9/p" | head -1)
   # Path que não resolve como repo NÃO vira passe livre: cai de volta no cwd da
   # sessão. Sem isto, um path truncado ou inexistente deixava o commit em main sair.
   p_cru="$p"
-  [ -n "$p" ] && p=$(expand_shell_path "$p" "$c_cmd")
+  [ -n "$p" ] && p=$(normaliza_caminho "$p")
   [ -n "$p" ] && eh_scratch_do_claude "$p" && return 0
-  branch_no_comando "$ate" "$p" "$via"; rc_op=$?
+  branch_no_comando "$ate_s" "$p" "$via"; rc_op=$?
   [ "$rc_op" = 0 ] && return 0
   if [ "$rc_op" = 2 ]; then
-    echo "BLOQUEADO pelo hook: o próprio comando troca para a main antes do git commit, então o commit cairia nela. Crie uma feature branch ou um worktree antes (ex.: git checkout -b feat/minha-mudanca). Commit na main só se o usuário pediu isso nesta conversa: aí prefixe o comando com HOTFIX_MAIN=1." >&2
+    echo "BLOQUEADO pelo hook: o próprio comando troca para a main antes do git commit, então o commit cairia nela. Crie uma feature branch ou um worktree antes (ex.: git checkout -b feat/minha-mudanca). Commit na main só se o usuário pediu isso nesta conversa: aí prefixe o comando com HOTFIX_MAIN=1. $NAO_CONTORNE" >&2
     exit 2
   fi
   if [ -n "$p" ] && git -C "$p" rev-parse --git-dir >/dev/null 2>&1; then
@@ -220,9 +283,9 @@ checa_alvo() {
   case "$b" in
     main|master)
       if [ -n "$alvo_incerto" ]; then
-        echo "BLOQUEADO pelo hook: o comando aponta para '$alvo_incerto', que NÃO resolvi como repo aqui (variável de \$(…), path inexistente, ou expansão que só o shell faz), então decidi pelo cwd da sessão — e ele está em '$b' (repo: $tgt). Não verifiquei a branch do alvo real. Se o alvo é outro repo, escreva o caminho literal; se é repo descartável (fixture, tmpdir de teste), prefixe o comando com HOTFIX_MAIN=1." >&2
+        echo "BLOQUEADO pelo hook: o comando aponta para '$alvo_incerto', que NÃO resolvi como repo aqui (variável de \$(…), path inexistente, ou expansão que só o shell faz), então decidi pelo cwd da sessão — e ele está em '$b' (repo: $tgt). Não verifiquei a branch do alvo real. Se o alvo é outro repo, escreva o caminho literal; se é repo descartável (fixture, tmpdir de teste), prefixe o comando com HOTFIX_MAIN=1. $NAO_CONTORNE" >&2
       else
-        echo "BLOQUEADO pelo hook: git commit cairia na branch '$b' (repo: $tgt). Crie uma feature branch ou um worktree antes (ex.: git checkout -b feat/minha-mudanca). Commit na main só se o usuário pediu isso nesta conversa: aí prefixe o comando com HOTFIX_MAIN=1." >&2
+        echo "BLOQUEADO pelo hook: git commit cairia na branch '$b' (repo: $tgt). Crie uma feature branch ou um worktree antes (ex.: git checkout -b feat/minha-mudanca). Commit na main só se o usuário pediu isso nesta conversa: aí prefixe o comando com HOTFIX_MAIN=1. $NAO_CONTORNE" >&2
       fi
       exit 2
       ;;
