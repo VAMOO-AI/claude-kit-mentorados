@@ -53,10 +53,13 @@ decide() { # decide <comando> [cwd] [modo]
   local modo="${3:-default}" on="" sp=0 out
   case "$modo" in *_com_careful_on) modo="${modo%%_com_careful_on}"; on=1;; esac
   case "$modo" in *_sem_perguntas) modo="${modo%%_sem_perguntas}"; sp=1;; esac
-  out=$(CMD="$1" CWD="${2:-$REPO_GIT}" MODO="$modo" CODEX="$CODEX" node -e \
-      'const e=process.env; process.stdout.write(JSON.stringify(e.CODEX==="1"
-        ? {permission_mode:e.MODO,tool_input:{command:["/bin/zsh","-lc",e.CMD],workdir:e.CWD}}
-        : {cwd:e.CWD,permission_mode:e.MODO,tool_input:{command:e.CMD}}))' \
+  # O comando vai ao node pelo stdin, não por variável: no Git Bash o MSYS reescreve o valor
+  # que começa com `/` ao chamar o node nativo, e `/usr/bin/grep -c` chegava como
+  # `C:/Program Files/Git/usr/bin/grep -c` (job windows do #445).
+  out=$(printf '%s' "$1" | CWD="${2:-$REPO_GIT}" MODO="$modo" CODEX="$CODEX" node -e \
+      'const e=process.env, cmd=require("fs").readFileSync(0,"utf8"); process.stdout.write(JSON.stringify(e.CODEX==="1"
+        ? {permission_mode:e.MODO,tool_input:{command:["/bin/zsh","-lc",cmd],workdir:e.CWD}}
+        : {cwd:e.CWD,permission_mode:e.MODO,tool_input:{command:cmd}}))' \
       | CAREFUL_ON="$on" CHECK_CAREFUL_SEM_PERGUNTAS="$sp" CLAUDE_PROJECT_DIR="${PROJ_DIR-}" bash "$HOOK" 2>/dev/null)
   if printf '%s' "$out" | grep >/dev/null '"permissionDecision":"ask"'; then echo ask
   elif printf '%s' "$out" | grep >/dev/null '"permissionDecision":"deny"'; then echo deny; else echo pass; fi

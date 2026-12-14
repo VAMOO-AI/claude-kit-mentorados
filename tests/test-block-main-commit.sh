@@ -49,10 +49,13 @@ TIL_MAIN="~/${HOME_MAIN#"$HOME"/}"
 trap 'rm -rf "$MAIN" "$VAZIO" "$FEAT" "$(dirname "$COM_ESPACO")" "$GEMEO" "$NO_HOME"' EXIT
 
 decide() { # decide <comando> [cwd]
+  # O comando vai ao jq pelo stdin, não por argumento: no Git Bash o MSYS reescreve o
+  # argumento que começa com `/` ao chamar o jq nativo, e `/usr/bin/git commit` chegava
+  # como `C:/Program Files/Git/usr/bin/git commit` (job windows do #445).
   if [ "$CODEX" = 1 ]; then
-    jq -nc --arg c "$1" --arg d "${2:-$MAIN}" '{tool_input:{command:["/bin/zsh","-lc",$c], workdir:$d}}'
+    printf '%s' "$1" | jq -Rsc --arg d "${2:-$MAIN}" '{tool_input:{command:["/bin/zsh","-lc",.], workdir:$d}}'
   else
-    jq -nc --arg c "$1" --arg d "${2:-$MAIN}" '{cwd:$d, tool_input:{command:$c}}'
+    printf '%s' "$1" | jq -Rsc --arg d "${2:-$MAIN}" '{cwd:$d, tool_input:{command:.}}'
   fi | bash "$HOOK" >/dev/null 2>&1
   [ "$?" = 2 ] && echo bloqueia || echo passa
 }
