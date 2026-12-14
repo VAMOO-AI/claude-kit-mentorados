@@ -81,7 +81,9 @@ versão antes.
   que agora é o `stable`: passe `--base main` sempre. O `release-trem.sh` já imprime o comando
   com a flag. PR contra o `stable` reprova no primeiro passo do `validate`
   (`scripts/checar-base-pr.sh`); conserte com `gh pr edit <n> --base main`.
-- **Promover:** depois de usar a versão no time por alguns dias,
+- **Promover:** o script só envia a tag cujo run de CI terminou verde (shard `macos (N)`
+  cancelado só avisa e sugere `gh run rerun --failed`) e lista as versões do lote e os hooks
+  que mudaram. O `stable` tem ruleset: checks exigidos, sem deleção, force-push só para admin.
 
   ```bash
   bash scripts/promover-stable.sh 0.91.0          # confere e mostra o que faria
