@@ -25,6 +25,7 @@ e da `baseline`: `skills/baseline/references/veredito.md`. Releia antes do PDF.
 | Relatório cheio de `baixa` que ninguém vai corrigir | Desvio de checklist virou achado para não perder a nota. Sem fronteira cruzada é `hardening[]` |
 | Achado que o dono responde "o nginx já trata isso" | Você adivinhou o deploy. Era `a_validar` com o `bloqueio` "config do proxy não está no repo" e o plano do dono |
 | Segunda auditoria repete o falso positivo da primeira | O `falso_positivo` foi apagado do JSON em vez de ficar com `motivo`. Ele é memória, não lixo |
+| Achado da auditoria anterior sumiu do relatório, ou o aceito antigo foi explorado | O JSON novo foi escrito do zero e o aceite carregado sem reler o código. Rode o `--verificar --anterior <findings antigo>`: ele reprova antigo sem destino, id antigo reutilizado em outro achado, aberto sem `desde` e aceite sem `revisto_em`. Com `--raiz`, a rodada sem `--anterior` reprova quando o commit auditado já tinha `findings.json` |
 | `alta` que o juiz derruba em dois minutos | Você leu a query sem ler o caller. O revisor fresco é para isso — rode-o antes do PDF, não depois da reunião |
 | `--verificar` recusa um trecho que "está igual" | Está reescrito: aspas, espaço, nome de variável. Copie do arquivo com `sed -n 'a,bp'` e cole; achado de segredo sai pelo bloco mascarado da Fase 6, nunca pelo `sed -n` cru |
 | Auditoria de agente de IA "limpa" | Você auditou o prompt. A6 é o handler da tool: com que identidade roda e o que re-checa |

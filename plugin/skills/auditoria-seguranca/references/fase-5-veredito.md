@@ -16,7 +16,9 @@ que não são a severidade:
 2. **Como eu sei disto?** → `evidencia`. O grep casou e você não abriu o arquivo:
    `padrao`. Você abriu, leu o caminho inteiro e ele fecha: `lido`. Existe algo
    fora da sua leitura confirmando — uma requisição real de leitura, outra
-   ferramenta, o log de produção: `corroborado`, com a fonte nomeada. Depende de
+   ferramenta, o log de produção: `corroborado`, com a fonte nomeada em `fonte` e
+   o tipo dela em `fonte_tipo` (`requisicao`, `matriz_local`, `personificacao`,
+   `ferramenta` ou `log`; o `--verificar` reprova sem ele). Depende de
    fato que o repositório não mostra: `status: a_validar`, com `bloqueio` e
    `plano_validacao`.
 3. **Alguém tentou derrubar?** → o juiz. Antes de mandar, quem achou preenche

@@ -11,7 +11,15 @@
 #   3. `--escrita` contra host que não é localhost/127.0.0.1/[::1] sai ≠ 0 SEM chamar o curl
 #      (um curl falso no PATH grava cada chamada; o arquivo tem que ficar vazio), inclusive
 #      nas formas que enganam um teste ingênuo de string (userinfo, subdomínio, caminho);
-#   4. erro de conexão vira "não medido", nunca 0.
+#   4. erro de conexão vira "não medido", nunca 0;
+#   5. "negado" só sai quando a API negou a policy: 401 em papel que manda JWT (token expirado ou
+#      recusado), apikey inválida e 401/403 da borda (HTML do WAF) saem "não medido", senão a
+#      matriz inteira "negado" de um token vencido passaria por medição (casos 13 a 15).
+#
+# O mesmo servidor de mentira serve os corpos do IDOR diferencial: o bloco `ler()` é extraído do
+# corroborar-dinamico.md e rodado como está escrito, em bash e em zsh, e o teste aplica a regra
+# de prova da seção aos campos que ele imprime (casos 16 a 18). O caso 20 passa cada exemplo de
+# `fonte` do reference pelo `--verificar` do gerador.
 #
 # O teste não aborta quando o script falta: roda todos os casos e conta as falhas, para que a
 # execução antes do script mostre cada asserção caindo.
@@ -21,6 +29,7 @@
 set -uo pipefail
 RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="${1:-$RAIZ/plugin/skills/auditoria-seguranca/scripts/matriz-supabase.sh}"
+REFMD="$RAIZ/plugin/skills/auditoria-seguranca/references/corroborar-dinamico.md"
 
 falhas=0
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/auditoria-matriz.XXXXXX")"
@@ -45,19 +54,59 @@ ANON="$(jwt anon anonimo)"
 JA="$(jwt authenticated usuarioa)"
 JB="$(jwt authenticated usuariob)"
 JADM="$(jwt authenticated administrador)"
+JEXP="$(jwt authenticated vencido)"        # o mock conhece e trata como expirado
+ANON_RUIM="$(jwt anon desconhecida)"       # apikey que o mock não conhece
 # Publishable key nova: não é JWT. O gateway não aceita no Bearer; vai só na apikey.
 PUB="sb_publishable_FALSO$(printf 'p%.0s' $(seq 1 20))assinatura"
 
 # O PostgREST de mentira: Content-Range diferente por JWT, 401 para o anon na tabela "segredo",
-# 200 sem Content-Range na tabela "semrange". Grava método, caminho e se a apikey chegou.
+# 200 sem Content-Range na tabela "semrange", 403 text/html (a borda) na tabela "borda". Como o
+# PostgREST, a negativa da API vem com content-type JSON: 401 para JWT expirado, e na tabela
+# "restrita" (sem privilégio) 401 para o anon e 403 para quem está autenticado. Como o gateway,
+# apikey desconhecida leva 401 JSON em tudo. Responde também o /auth/v1/settings do controle da
+# apikey (o arquivo de modo troca a resposta: 404, 403html, 429, 500) e as rotas /idor-<cenário>/ do
+# IDOR diferencial. Grava método, caminho e se a apikey chegou.
 cat > "$TMP/cfg.py" <<EOF
-TOKENS = {"$ANON": "anon", "$PUB": "anon", "$JA": "A", "$JB": "B", "$JADM": "admin"}
+TOKENS = {"$ANON": "anon", "$PUB": "anon", "$JA": "A", "$JB": "B", "$JADM": "admin", "$JEXP": "expirado"}
 EOF
 cat > "$TMP/mock.py" <<'EOF'
 import http.server, sys, os, importlib.util
 spec = importlib.util.spec_from_file_location("cfg", sys.argv[1]); cfg = importlib.util.module_from_spec(spec); spec.loader.exec_module(cfg)
-LOG = sys.argv[3]
+LOG, MODO = sys.argv[3], sys.argv[4]
 CONTAGEM = {"pedidos": {"anon": 0, "A": 3, "B": 2, "admin": 5}, "perfis": {"anon": 7, "A": 7, "B": 7, "admin": 7}}
+# Corpos do IDOR diferencial, por cenário e id: (status, content-type, corpo). "*" é qualquer
+# outro id, e {id} no corpo ecoa o id pedido.
+JS, HTML, TXT = "application/json", "text/html", "text/plain"
+NAO_ACHOU = (404, JS, '{"error":"not found"}')
+REG_A = (200, JS, '{"id":"1001","cliente":{"nome":"A"},"itens":[{"sku":"x1"}]}')
+REG_B = (200, JS, '{"id":"2002","cliente":{"nome":"B"},"itens":[{"sku":"y2"}]}')
+IDOR = {
+    "real":     {"1001": REG_A, "2002": REG_B, "*": NAO_ACHOU},
+    # (a) a negativa ecoa o id da vítima: cita o id, hash próprio, e não é registro
+    "negativa": {"1001": (200, JS, '{"id":"1001","cliente":"A"}'), "2002": (403, JS, '{"error":"forbidden","id":"2002"}'), "*": NAO_ACHOU},
+    # (b) IDOR real em que o 404 ecoa o id pedido
+    "eco404":   {"1001": REG_A, "2002": REG_B, "*": (404, TXT, "pedido {id} nao encontrado")},
+    # (c) o id 7 só "aparece" dentro de 10:17:30; o registro devolvido não é o da vítima
+    "substr":   {"88": (200, JS, '{"id":"88","criado":"2026-11-07T10:17:00"}'), "7": (200, JS, '{"id":"89","criado":"2026-11-07T10:17:30"}'), "*": NAO_ACHOU},
+    # id com ponto: como regex, 2.02 casaria 2x02
+    "regex":    {"1001": (200, JS, '{"id":"1001","cliente":"A"}'), "2.02": (200, JS, '{"id":"2x02","cliente":"B"}'), "*": NAO_ACHOU},
+    "generica": {"*": (200, HTML, "<html><p>pedido {id} em processamento</p></html>")},
+    "igual":    {"1001": REG_A, "2002": REG_A, "*": NAO_ACHOU},
+    "fantasma": {"1001": (200, JS, '{"id":"1001","cliente":"A"}'), "2002": (200, JS, '{"id":"2002","cliente":"B"}'), "*": (200, JS, '{"id":null,"cliente":null}')},
+    "html":     {"1001": (200, HTML, "<html><h1>Pedido 1001</h1><p>cliente A</p></html>"), "2002": (200, HTML, "<html><h1>Pedido 2002</h1><p>cliente B</p></html>"), "*": (404, HTML, "<html>nao encontrado</html>")},
+    # negativa mascarada: as mesmas chaves do registro, valores anulados para quem não tem acesso
+    "mascarada": {"1001": (200, JS, '{"id":"1001","nome":"Ana","email":"ana@exemplo.test","doc":"000"}'), "2002": (200, JS, '{"id":"2002","nome":null,"email":null,"doc":null}'), "*": NAO_ACHOU},
+    # negativa em HTML que ecoa o id, com 404 que também ecoa
+    "htmlneg":  {"1001": (200, HTML, "<html><h1>Pedido 1001</h1><p>cliente A</p></html>"), "2002": (403, HTML, "<html>Sem acesso ao pedido 2002</html>"), "*": (404, HTML, "<html>Pedido {id} nao existe</html>")},
+    # IDOR real em que um campo opcional muda a forma (lista vazia não tem as chaves dos itens)
+    "opcional": {"1001": (200, JS, '{"id":"1001","nome":"Ana","itens":[{"sku":"a"}]}'), "2002": (200, JS, '{"id":"2002","nome":"Bia","itens":[]}'), "*": NAO_ACHOU},
+    # a mesma página para qualquer id que o ator pede, mudando só o eco; o inexistente é outra
+    "ecoid":    {"1001": (200, HTML, "<html>pedido {id}: cliente A</html>"), "2002": (200, HTML, "<html>pedido {id}: cliente A</html>"), "*": (404, HTML, "<html>nao encontrado</html>")},
+    # o mesmo em JSON: o handler devolve o dado de quem pede e ecoa o id da rota
+    "jsonecoid": {"1001": (200, JS, '{"id":"{id}","nome":"Ana","email":"ana@exemplo.test"}'), "2002": (200, JS, '{"id":"{id}","nome":"Ana","email":"ana@exemplo.test"}'), "*": NAO_ACHOU},
+    # rota que não devolve o id no corpo (perfil, configurações)
+    "semid":    {"1001": (200, JS, '{"nome":"Ana","email":"ana@exemplo.test"}'), "2002": (200, JS, '{"nome":"Bia","email":"bia@exemplo.test"}'), "*": NAO_ACHOU},
+}
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def _papel(self):
@@ -70,26 +119,48 @@ class H(http.server.BaseHTTPRequestHandler):
     def _registra(self):
         with open(LOG, "a") as f:
             f.write("%s %s host=%s apikey=%s papel=%s\n" % (self.command, self.path, self.headers.get("Host"), "sim" if self.headers.get("apikey") in cfg.TOKENS else "nao", self._papel()))
-    def _responde(self, codigo, faixa=None, corpo=b""):
+    def _responde(self, codigo, faixa=None, corpo=b"", ctype="application/json; charset=utf-8"):
         self.send_response(codigo)
         if faixa is not None: self.send_header("Content-Range", faixa)
+        if ctype: self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(corpo))); self.end_headers()
         if self.command != "HEAD": self.wfile.write(corpo)
     def _tabela(self): return self.path.split("?")[0].rsplit("/", 1)[-1]
+    def _apikey_ok(self): return self.headers.get("apikey") in cfg.TOKENS
     def do_HEAD(self):
         self._registra(); t, p = self._tabela(), self._papel()
-        if p == "rejeitado": return self._responde(401)
+        if not self._apikey_ok(): return self._responde(401)  # o gateway barra antes do PostgREST
+        if p in ("rejeitado", "expirado"): return self._responde(401)
+        if t == "borda": return self._responde(403, ctype="text/html")
+        if t == "restrita": return self._responde(401 if p == "anon" else 403)
         if t == "segredo": return self._responde(401 if p == "anon" else 200, None if p == "anon" else "*/1")
         if t == "semrange": return self._responde(200)
         n = CONTAGEM.get(t, {}).get(p)
         if n is None: return self._responde(404)
         self._responde(200, ("0-%d/%d" % (n - 1, n)) if n else "*/0")
-    do_GET = do_HEAD
+    def do_GET(self):
+        caminho = self.path.split("?")[0]
+        if caminho == "/auth/v1/settings":
+            self._registra()
+            modo = open(MODO).read().strip() if os.path.exists(MODO) else ""
+            if modo == "404": return self._responde(404, corpo=b"{}")
+            if modo == "403html": return self._responde(403, corpo=b"<html>bloqueado</html>", ctype="text/html")
+            if modo == "429": return self._responde(429, corpo=b"{}")
+            if modo == "500": return self._responde(500, corpo=b"{}")
+            return self._responde(200 if cfg.TOKENS.get(self.headers.get("apikey") or "") == "anon" else 401, corpo=b"{}")
+        if caminho.startswith("/idor-"):
+            self._registra()
+            if self._papel() != "A": return self._responde(401, corpo=b'{"message":"sem sessao"}')
+            cen, ident = caminho[6:].split("/", 1)[0], caminho.rsplit("/", 1)[-1]
+            rotas = IDOR.get(cen, {})
+            codigo, ctype, corpo = rotas.get(ident) or rotas.get("*") or (404, JS, "{}")
+            return self._responde(codigo, corpo=corpo.replace("{id}", ident).encode(), ctype=ctype)
+        self.do_HEAD()
     def _escrita(self):
         self._registra(); p = self._papel()
         n = int(self.headers.get("Content-Length") or 0)
         if n: self.rfile.read(n)
-        if p == "anon": return self._responde(401)
+        if not self._apikey_ok() or p in ("anon", "expirado"): return self._responde(401)
         if self.command == "POST": return self._responde(201, "*/1")
         self._responde(204, "*/%d" % (1 if p == "A" else 0))
     do_POST = do_PATCH = do_DELETE = _escrita
@@ -98,7 +169,7 @@ with open(sys.argv[2] + ".tmp", "w") as f: f.write(str(s.server_address[1]))
 os.rename(sys.argv[2] + ".tmp", sys.argv[2])
 s.serve_forever()
 EOF
-python3 -I "$TMP/mock.py" "$TMP/cfg.py" "$TMP/porta" "$TMP/reqs.log" &
+python3 -I "$TMP/mock.py" "$TMP/cfg.py" "$TMP/porta" "$TMP/reqs.log" "$TMP/modo-controle" &
 MOCK_PID=$!
 for _ in $(seq 1 50); do [ -s "$TMP/porta" ] && break; sleep 0.1; done
 [ -s "$TMP/porta" ] || { echo "mock não subiu"; exit 2; }
@@ -118,7 +189,7 @@ roda() { # roda <url> [args...] — ambiente só com o que o script deve ler
 }
 sem_token() { # sem_token <saida> <rótulo>
   local s="$1" vazou=""
-  for t in "$ANON" "$PUB" "$JA" "$JB" "$JADM"; do case "$s" in *"$t"*) vazou=1 ;; esac; done
+  for t in "$ANON" "$PUB" "$JA" "$JB" "$JADM" "$JEXP" "$ANON_RUIM"; do case "$s" in *"$t"*) vazou=1 ;; esac; done
   # nem o miolo da assinatura (pega token cortado ou embrulhado)
   case "$s" in *assinatura*) vazou=1 ;; esac
   [ -z "$vazou" ] && ok "$2: nenhum token na saída" || falha "$2: token apareceu na saída"
@@ -286,6 +357,258 @@ saida="$(roda "$URL" "--$JA" pedidos)"; rc=$?
 [ "$rc" -eq 2 ] && ok "flag desconhecida sai 2" || falha "flag desconhecida: exit $rc"
 sem_token "$saida" "flag desconhecida com token"
 tem "posição 1" "$saida" "a mensagem diz a posição, não o valor"
+
+conta() { printf '%s\n' "$2" | /usr/bin/grep -cF -- "$1"; } # conta <texto> <saída>: linhas com o texto
+
+echo "== 13. papel com JWT: 401 é token recusado (não medido), 403 JSON é negado =="
+# O PostgREST responde 401 a JWT expirado ou inválido e 403 a quem está autenticado e não tem
+# privilégio. Antes, o 401 de token vencido virava "negado" em toda tabela, com exit 0.
+: > "$TMP/reqs.log"
+saida="$(EXTRA_ENV="MATRIZ_JWT_B=$JEXP" roda "$URL" pedidos perfis)"; rc=$?
+[ "$rc" -eq 3 ] && ok "JWT expirado sai 3" || falha "JWT expirado: exit esperado 3, veio $rc"
+nao_tem "papel=B tabela=pedidos resultado=negado" "$saida" "B com JWT expirado não sai negado em pedidos"
+nao_tem "papel=B tabela=perfis resultado=negado" "$saida" "B com JWT expirado não sai negado em perfis"
+tem "op=SELECT papel=B tabela=pedidos resultado=nao_medido http=401 motivo=jwt_recusado" "$saida" "a célula de B diz o motivo (jwt_recusado)"
+tem "matriz-supabase controle=apikey papel=anon resultado=ok http=200" "$saida" "linha do controle da apikey (anon)"
+tem "op=SELECT papel=A tabela=pedidos resultado=3 http=200" "$saida" "os outros papéis seguem medidos"
+sem_token "$saida" "JWT expirado"
+reqs="$(cat "$TMP/reqs.log" 2>/dev/null)"
+[ "$(conta "GET /auth/v1/settings" "$reqs")" = 1 ] && ok "o controle da apikey é um GET só no /auth/v1/settings" || falha "esperado 1 GET no /auth/v1/settings, veio $(conta "GET /auth/v1/settings" "$reqs")"
+# JWT de auth de terceiro vale no PostgREST e não no GoTrue: conferir lá tiraria papel medível.
+nao_tem "/auth/v1/user" "$reqs" "nenhum JWT de papel é conferido no GoTrue"
+nao_tem "POST" "$reqs" "o controle não faz POST"
+saida="$(EXTRA_ENV="MATRIZ_JWT_B=$JEXP MATRIZ_FILTRO=id=eq.1 MATRIZ_CORPO_INSERT={\"x\":1} MATRIZ_CORPO_UPDATE={\"x\":2}" roda "$URL" --escrita pedidos)"; rc=$?
+[ "$rc" -eq 3 ] && ok "escrita com JWT expirado sai 3" || falha "escrita com JWT expirado: exit esperado 3, veio $rc"
+tem "op=INSERT papel=B tabela=pedidos resultado=nao_medido http=401 motivo=jwt_recusado" "$saida" "a regra do 401 vale no modo escrita"
+nao_tem "papel=B tabela=pedidos resultado=negado" "$saida" "B com JWT expirado não sai negado na escrita"
+tem "op=INSERT papel=A tabela=pedidos resultado=aceito http=201" "$saida" "A segue medido na escrita"
+tem "op=INSERT papel=anon tabela=pedidos resultado=negado http=401" "$saida" "401 JSON do anon segue negado na escrita"
+saida="$(roda "$URL" restrita)"; rc=$?
+[ "$rc" -eq 0 ] && ok "tabela sem privilégio: tudo medido, sai 0" || falha "tabela sem privilégio: exit esperado 0, veio $rc"
+tem "op=SELECT papel=A tabela=restrita resultado=negado http=403" "$saida" "403 JSON de papel autenticado é negado"
+tem "op=SELECT papel=anon tabela=restrita resultado=negado http=401" "$saida" "401 JSON do anon com o controle ok é negado"
+
+echo "== 14. controle da apikey: inválida ou borda trava a matriz; sem GoTrue, mede =="
+: > "$TMP/reqs.log"
+saida="$(EXTRA_ENV="SUPABASE_ANON_KEY=$ANON_RUIM" roda "$URL" pedidos)"; rc=$?
+[ "$rc" -eq 3 ] && ok "apikey inválida sai 3" || falha "apikey inválida: exit esperado 3, veio $rc"
+tem "matriz-supabase controle=apikey papel=anon resultado=apikey_invalida http=401" "$saida" "linha do controle da apikey reprovada"
+for p in anon A B admin; do
+  tem "op=SELECT papel=$p tabela=pedidos resultado=nao_medido http=- motivo=apikey_invalida" "$saida" "apikey inválida: $p sai não medido com o motivo"
+done
+nao_tem "resultado=negado" "$saida" "nenhuma célula negado com a apikey inválida"
+nao_tem "jwt_" "$saida" "apikey inválida não culpa o JWT de ninguém"
+nao_tem "/rest/v1/" "$(cat "$TMP/reqs.log")" "apikey inválida: nenhuma requisição de célula"
+sem_token "$saida" "apikey inválida"
+echo 404 > "$TMP/modo-controle"
+saida="$(roda "$URL" pedidos)"; rc=$?
+[ "$rc" -eq 0 ] && ok "host sem GoTrue (controle 404): células medidas, sai 0" || falha "controle 404: exit esperado 0, veio $rc"
+tem "matriz-supabase controle=apikey papel=anon resultado=indisponivel http=404" "$saida" "controle 404 sai indisponivel, não apikey_invalida"
+tem "op=SELECT papel=A tabela=pedidos resultado=3 http=200" "$saida" "controle 404: A medido"
+tem "op=SELECT papel=anon tabela=pedidos resultado=0 http=200" "$saida" "controle 404: anon medido"
+echo 429 > "$TMP/modo-controle"
+saida="$(roda "$URL" pedidos)"; rc=$?
+tem "matriz-supabase controle=apikey papel=anon resultado=controle_status_429 http=429" "$saida" "status inesperado no controle fica registrado como é"
+tem "op=SELECT papel=B tabela=pedidos resultado=2 http=200" "$saida" "controle 429: células medidas"
+# Controle 500 não confere a apikey: com a key recusada, o 401 do anon não pode sair negado.
+echo 500 > "$TMP/modo-controle"
+saida="$(EXTRA_ENV="SUPABASE_ANON_KEY=$ANON_RUIM MATRIZ_JWT_A= MATRIZ_JWT_B= MATRIZ_JWT_ADMIN=" roda "$URL" pedidos)"; rc=$?
+tem "matriz-supabase controle=apikey papel=anon resultado=controle_status_500 http=500" "$saida" "controle 500 sai controle_status_500"
+tem "op=SELECT papel=anon tabela=pedidos resultado=nao_medido http=401 motivo=controle_inconclusivo" "$saida" "controle 500 + apikey recusada: anon 401 sai não medido (controle_inconclusivo)"
+nao_tem "resultado=negado" "$saida" "controle 500 + apikey recusada: nenhuma célula negado"
+[ "$rc" -eq 3 ] && ok "controle 500 + apikey recusada sai 3" || falha "controle 500 + apikey recusada: exit esperado 3, veio $rc"
+saida="$(roda "$URL" pedidos)"; rc=$?
+tem "op=SELECT papel=anon tabela=pedidos resultado=0 http=200" "$saida" "controle 500 com a apikey boa: anon 200 segue medido"
+for f in "$SCRIPT" "$REFMD"; do
+  for rot in 'controle_status_<code>' controle_inconclusivo '`rede`'; do
+    /usr/bin/grep -qF -- "$rot" "$f" && ok "${f##*/} documenta $rot" || falha "${f##*/} não documenta $rot"
+  done
+done
+echo 403html > "$TMP/modo-controle"; : > "$TMP/reqs.log"
+saida="$(roda "$URL" pedidos)"; rc=$?
+[ "$rc" -eq 3 ] && ok "403 text/html no controle sai 3" || falha "controle 403 html: exit esperado 3, veio $rc"
+tem "matriz-supabase controle=apikey papel=anon resultado=borda http=403" "$saida" "403 text/html no controle é borda, não apikey_invalida"
+tem "op=SELECT papel=A tabela=pedidos resultado=nao_medido http=- motivo=borda" "$saida" "borda no controle: A sai não medido"
+nao_tem "/rest/v1/" "$(cat "$TMP/reqs.log")" "borda no controle: nenhuma requisição de célula"
+rm -f "$TMP/modo-controle"
+
+echo "== 15. 401/403 que não vem da API (borda): não medido =="
+saida="$(roda "$URL" borda segredo)"; rc=$?
+[ "$rc" -eq 3 ] && ok "403 da borda sai 3" || falha "403 da borda: exit esperado 3, veio $rc"
+tem "op=SELECT papel=A tabela=borda resultado=nao_medido http=403 motivo=borda" "$saida" "403 text/html vira não medido motivo=borda"
+nao_tem "tabela=borda resultado=negado" "$saida" "403 da borda nunca sai negado"
+tem "op=SELECT papel=anon tabela=segredo resultado=negado http=401" "$saida" "401 JSON da API segue negado"
+
+awk '/^## IDOR diferencial/{a=1} a && /^```bash/{b=1; next} b && /^```/{exit} b' "$REFMD" > "$TMP/ler.sh"
+mkdir -p "$TMP/home-idor" "$TMP/home-vazio" "$TMP/home-vencido" "$TMP/tmp-idor"
+echo "export MATRIZ_JWT_A='$JA'" > "$TMP/home-idor/.matriz-auditoria.conf"
+echo "MATRIZ_JWT_B=$JB" > "$TMP/home-vazio/.matriz-auditoria.conf"
+echo "MATRIZ_JWT_A=$JEXP" > "$TMP/home-vencido/.matriz-auditoria.conf"
+SH_IDOR=bash
+idor() { # idor <cenário> <id próprio> <id vítima> <id inexistente> — roda o bloco inteiro
+  env -i PATH="$PATH" HOME="${HOME_IDOR:-$TMP/home-idor}" TMPDIR="$TMP/tmp-idor" BASE="$URL/idor-$1" \
+    ID_PROPRIO="$2" ID_VITIMA="$3" ID_INEXISTENTE="$4" "$SH_IDOR" "$TMP/ler.sh" 2>&1
+}
+campo() { # campo <saída> <rótulo> <nome> — o valor de nome= na linha do rótulo
+  printf '%s\n' "$1" | awk -v r="$2" -v k="$3=" '$1 == r { for (i = 2; i <= NF; i++) if (index($i, k) == 1) print substr($i, length(k) + 1) }'
+}
+# A regra da seção "O corpo decide, não o status", aplicada só aos campos impressos, na ordem
+# em que o reference a escreve: pré-condição (nada medido, ou rota que não devolve o id), "não é
+# prova", "é prova", e o resto é inconclusivo.
+veredito() {
+  local s="$1" hp hv fp fv fx sp sv np nv ni cp cv up uv x v2xx=0 json=1
+  hp="$(campo "$s" proprio http)"; hv="$(campo "$s" vitima http)"
+  fp="$(campo "$s" proprio forma)"; fv="$(campo "$s" vitima forma)"; fx="$(campo "$s" inexistente forma)"
+  sp="$(campo "$s" proprio sha)"; sv="$(campo "$s" vitima sha)"
+  np="$(campo "$s" proprio sha_norm)"; nv="$(campo "$s" vitima sha_norm)"; ni="$(campo "$s" inexistente sha_norm)"
+  cp="$(campo "$s" proprio cita_id)"; cv="$(campo "$s" vitima cita_id)"
+  up="$(campo "$s" proprio nulos)"; uv="$(campo "$s" vitima nulos)"
+  for x in "$hp" "$hv" "$fp" "$fv" "$fx" "$sp" "$sv" "$np" "$nv" "$ni" "$cp" "$cv" "$up" "$uv"; do [ -n "$x" ] || { echo SEM_CAMPOS; return; }; done
+  case "$hp" in 2??) ;; *) echo NADA_MEDIDO; return ;; esac
+  [ "$cp" -gt 0 ] || { echo ROTA_SEM_ID; return; }
+  case "$hv" in 2??) v2xx=1 ;; esac
+  case "$fp" in nao_json|sem_chaves) json=0 ;; esac
+  # 2. não é prova
+  if [ "$sv" = "$sp" ] || [ "$nv" = "$ni" ]; then echo NAO_PROVA; return; fi
+  if [ "$fv" != "$fp" ] && [ "$v2xx" = 0 ]; then echo NAO_PROVA; return; fi
+  if [ "$json" = 1 ] && [ "$fx" = "$fp" ]; then echo NAO_PROVA; return; fi
+  if [ "$json" = 0 ] && [ "$fv" = "$fp" ] && { [ "$v2xx" = 0 ] || [ "$hv" != "$hp" ]; }; then echo NAO_PROVA; return; fi
+  # 3 e 4. é prova (JSON) ou prova mais fraca (não JSON); 5. o resto é inconclusivo
+  if [ "$fv" != "$fp" ] || [ "$cv" -eq 0 ] || [ "$nv" = "$np" ]; then echo INCONCLUSIVO
+  elif [ "$json" = 1 ]; then if [ "$uv" -le "$up" ]; then echo PROVA; else echo INCONCLUSIVO; fi
+  elif [ "$nv" != "$np" ] && [ "$np" != "$ni" ]; then echo PROVA_FRACA
+  else echo INCONCLUSIVO; fi
+}
+cenario() { # cenario <esperado> <descrição> <cenário> <ids...>
+  local esp="$1" desc="$2" s v; shift 2
+  s="$(idor "$@")"; v="$(veredito "$s")"
+  [ "$v" = "$esp" ] && ok "$SH_IDOR: $desc: $esp" || falha "$SH_IDOR: $desc: esperado $esp, veio $v [$(printf '%s' "$s" | tr '\n' '|')]"
+}
+# Um servidor que aceita a conexão e nunca responde: o curl de ler() fica parado com o corpo aberto.
+python3 -I -c 'import socket, sys, time
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(4)
+open(sys.argv[1], "w").write(str(s.getsockname()[1])); time.sleep(60)' "$TMP/porta-muda.tmp" &
+MUDO_PID=$!
+for _ in $(seq 1 50); do [ -s "$TMP/porta-muda.tmp" ] && break; sleep 0.1; done
+MUDA="$(cat "$TMP/porta-muda.tmp" 2>/dev/null)"
+
+for SH_IDOR in bash zsh; do
+command -v "$SH_IDOR" >/dev/null 2>&1 || { echo "== 16-18. $SH_IDOR não instalado: pulado =="; continue; }
+echo "== 16. IDOR diferencial: o bloco ler() do reference, como está escrito ($SH_IDOR) =="
+[ -s "$TMP/ler.sh" ] && ok "bloco ler() extraído do corroborar-dinamico.md" || falha "não achei o bloco bash da seção IDOR diferencial"
+: > "$TMP/reqs.log"
+saida="$(idor real 1001 2002 9999)"
+tem "proprio http=200 bytes=" "$saida" "linha do próprio com status e bytes"
+tem "inexistente http=404" "$saida" "linha do inexistente com o status"
+for k in cita_id forma nulos sha sha_norm; do
+  [ -n "$(campo "$saida" vitima "$k")" ] && ok "ler() imprime $k=" || falha "ler() não imprime $k="
+done
+nao_tem "cliente" "$saida" "o corpo não aparece na saída"
+nao_tem "sku" "$saida" "nem nome de chave do corpo"
+sem_token "$saida" "ler()"
+[ -z "$(ls -A "$TMP/tmp-idor")" ] && ok "o corpo baixado é apagado do disco" || falha "sobrou arquivo de corpo em TMPDIR"
+reqs="$(cat "$TMP/reqs.log")"
+tem "GET /idor-real/api/pedidos/2002 host=127.0.0.1:$PORTA apikey=nao papel=A" "$reqs" "o GET sai com o Bearer do ator lido do .conf"
+nao_tem "POST" "$reqs" "ler() só faz GET"
+cenario PROVA        "IDOR verdadeiro (registro da vítima, 404 JSON no inexistente)" real 1001 2002 9999
+cenario NAO_PROVA    "(a) negativa que ecoa o id da vítima"                          negativa 1001 2002 9999
+cenario PROVA        "(b) IDOR real com 404 que ecoa o id pedido"                    eco404 1001 2002 9999
+cenario INCONCLUSIVO "(c) id 7 só como pedaço de 10:17:30"                           substr 88 7 9999
+cenario INCONCLUSIVO "id com ponto não é regex (2.02 não casa 2x02)"                 regex 1001 2.02 9999
+cenario NAO_PROVA    "página genérica que ecoa o id nas três"                        generica 1001 2002 9999
+cenario NAO_PROVA    "vítima igual ao próprio (o handler ignora o id)"               igual 1001 2002 9999
+cenario NAO_PROVA    "inexistente com a forma de registro"                           fantasma 1001 2002 9999
+cenario PROVA_FRACA  "HTML nas três: decide pelo corpo normalizado, prova fraca"     html 1001 2002 9999
+cenario INCONCLUSIVO "negativa mascarada: mesmas chaves, valores anulados"           mascarada 1001 2002 9999
+cenario NAO_PROVA    "negativa em HTML que ecoa o id (403 na vítima)"                htmlneg 1001 2002 9999
+cenario INCONCLUSIVO "campo opcional muda a forma, vítima 200 citando o id"          opcional 1001 2002 9999
+cenario INCONCLUSIVO "HTML igual ao do próprio, mudando só o eco do id"              ecoid 1001 2002 9999
+cenario INCONCLUSIVO "JSON igual ao do próprio, mudando só o eco do id"              jsonecoid 1001 2002 9999
+cenario ROTA_SEM_ID  "rota que não devolve o id no corpo (próprio 200, cita_id=0)"   semid 1001 2002 9999
+HOME_IDOR="$TMP/home-vencido" cenario NADA_MEDIDO "token do ator vencido: 401 nas três" real 1001 2002 9999
+[ "$(campo "$(idor substr 88 7 9999)" vitima cita_id)" = 0 ] && ok "cita_id é token: 7 não casa dentro de 10:17:30" || falha "cita_id casou o id como substring"
+[ "$(campo "$(idor html 1001 2002 9999)" vitima forma)" = nao_json ] && ok "corpo HTML sai forma=nao_json" || falha "corpo HTML sem forma=nao_json"
+[ "$(campo "$(idor mascarada 1001 2002 9999)" vitima nulos)" = 3 ] && ok "nulos conta as folhas anuladas (3)" || falha "nulos da vítima mascarada não é 3"
+
+echo "== 17. ler() sem token ou sem id: aborta sem requisição ($SH_IDOR) =="
+: > "$TMP/reqs.log"
+saida="$(HOME_IDOR="$TMP/home-vazio" idor real 1001 2002 9999)"
+tem "nada foi pedido" "$saida" "sem MATRIZ_JWT_A no .conf, ler() aborta"
+[ ! -s "$TMP/reqs.log" ] && ok "nenhuma requisição anônima saiu" || falha "ler() pediu sem token: $(head -1 "$TMP/reqs.log")"
+: > "$TMP/reqs.log"
+saida="$(idor real 1001 "" 9999)"
+nao_tem "GET /idor-real/api/pedidos/ " "$(cat "$TMP/reqs.log")" "id vazio não vira GET na coleção inteira"
+
+echo "== 18. ler(): id com [ ] não vira várias requisições; shell morto não deixa o corpo ($SH_IDOR) =="
+: > "$TMP/reqs.log"
+saida="$(idor real '100[1-3]' 2002 9999)"
+reqs="$(cat "$TMP/reqs.log")"
+tem "GET /idor-real/api/pedidos/100[1-3] " "$reqs" "o id com colchetes vai literal na URL"
+nao_tem "pedidos/1002" "$reqs" "nenhum GET em id que ninguém pediu"
+[ "$(conta "GET /idor-real/" "$reqs")" = 3 ] && ok "três chamadas de ler(), três requisições" || falha "esperado 3 GET, veio $(conta "GET /idor-real/" "$reqs")"
+# O bloco roda em grupo de processos próprio e leva SIGTERM no grupo, como num timeout ou Ctrl-C.
+env -i PATH="$PATH" HOME="$TMP/home-idor" TMPDIR="$TMP/tmp-idor" BASE="http://127.0.0.1:$MUDA" ID_PROPRIO=1001 ID_VITIMA=2002 ID_INEXISTENTE=9999 \
+  python3 -I -c 'import os, sys; os.setpgrp(); os.execvp(sys.argv[1], sys.argv[1:])' "$SH_IDOR" "$TMP/ler.sh" >/dev/null 2>&1 &
+GRUPO=$!
+for _ in $(seq 1 50); do [ -n "$(ls -A "$TMP/tmp-idor")" ] && break; sleep 0.1; done
+# Sem isto a asserção de "apagado" seria cega: mktemp sem template ignora o TMPDIR no macOS.
+[ -n "$(ls -A "$TMP/tmp-idor")" ] && ok "o corpo é gravado dentro do TMPDIR" || falha "o corpo não foi para o TMPDIR (mktemp sem template?)"
+{ kill -TERM -- "-$GRUPO"; wait "$GRUPO"; } 2>/dev/null
+for _ in $(seq 1 30); do [ -z "$(ls -A "$TMP/tmp-idor")" ] && break; sleep 0.1; done
+[ -z "$(ls -A "$TMP/tmp-idor")" ] && ok "shell interrompido no meio: o corpo é apagado" || falha "shell interrompido deixou o corpo em TMPDIR"
+find "$TMP/tmp-idor" -type f -delete
+done
+kill "$MUDO_PID" 2>/dev/null; wait "$MUDO_PID" 2>/dev/null
+com="$(/usr/bin/grep -nE '(^|[[:space:]])#.*[<>]' "$TMP/ler.sh")"
+[ -z "$com" ] && ok "nenhum comentário do bloco tem < ou > (colado em zsh interativo viraria redirecionamento)" || falha "comentário com < ou > no bloco: $com"
+# Os outros blocos: o aviso vale para a página inteira, e as duas linhas que quebravam caladas.
+awk '/^## /{exit} 1' "$REFMD" | /usr/bin/grep -q 'zsh interativo' && ok "o aviso do zsh interativo abre o reference, antes da primeira seção" || falha "o aviso do zsh interativo não está no começo do reference"
+com="$(/usr/bin/grep -nE '^[[:space:]]*SENHA_SEED=.*[[:space:]]#' "$REFMD")"
+[ -z "$com" ] && ok "a atribuição de SENHA_SEED não tem comentário na mesma linha" || falha "SENHA_SEED com comentário na linha (em zsh interativo a variável fica vazia): $com"
+com="$(/usr/bin/grep -nE '#.*rpc_local.*[<>]' "$REFMD")"
+[ -z "$com" ] && ok "o comentário de rpc_local não tem < nem >" || falha "comentário de rpc_local com < ou >: $com"
+# O texto das regras que o veredito() acima espelha.
+regras="$(awk '/^\*\*O corpo decide/{a=1} a && /^Com corpo JSON e a mesma forma/{exit} a' "$REFMD" | tr '\n' ' ' | tr -s ' ')"
+tem "o \`sha_norm\` dela difere do do próprio" "$(awk '/^3\. /{a=1} /^4\. /{exit} a' "$REFMD" | tr '\n' ' ' | tr -s ' ')" "a prova em JSON (passo 3) pede sha_norm diferente do do próprio"
+tem "em JSON ou não" "$regras" "igual ao próprio fora o eco do id é Inconclusivo em JSON ou não"
+tem "a rota não devolve o id no corpo" "$regras" "próprio 2xx com cita_id=0 tem veredito próprio no passo 1"
+tem "sozinha não sobe para \`corroborado\`" "$regras" "prova fraca sozinha não sobe para corroborado"
+
+echo "== 19. matriz --escrita: filtro com { } vai intacto, uma requisição por papel =="
+: > "$TMP/reqs.log"
+saida="$(EXTRA_ENV="MATRIZ_FILTRO=tags=cs.{a,b} MATRIZ_CORPO_UPDATE={\"x\":2}" roda "$URL" --escrita pedidos)"; rc=$?
+reqs="$(cat "$TMP/reqs.log")"
+tem "PATCH /rest/v1/pedidos?tags=cs.{a,b} host=127.0.0.1:$PORTA apikey=sim papel=A" "$reqs" "o PATCH de A sai com o filtro intacto"
+[ "$(conta "PATCH /rest/v1/pedidos" "$reqs")" = 4 ] && ok "um PATCH por papel (4), nenhum a mais" || falha "esperado 4 PATCH, veio $(conta "PATCH /rest/v1/pedidos" "$reqs")"
+[ "$(conta "DELETE /rest/v1/pedidos" "$reqs")" = 4 ] && ok "um DELETE por papel (4), nenhum a mais" || falha "esperado 4 DELETE, veio $(conta "DELETE /rest/v1/pedidos" "$reqs")"
+nao_tem "tags=cs.a " "$reqs" "nenhuma requisição com filtro que não é o configurado"
+tem "op=UPDATE papel=A tabela=pedidos resultado=1 http=204" "$saida" "a célula mede o UPDATE com o filtro de chaves"
+
+echo "== 20. cada exemplo de fonte do reference passa no --verificar do gerador =="
+GERADOR="$RAIZ/plugin/skills/auditoria-seguranca/scripts/gerar-relatorio.py"
+EXEMPLO="$RAIZ/plugin/skills/auditoria-seguranca/references/exemplo-findings.json"
+# Troca fonte e fonte_tipo do primeiro achado corroborado do exemplo e roda o --verificar.
+verifica_fonte() { # verifica_fonte <fonte_tipo> <fonte> — imprime as reclamações sobre a fonte
+  python3 -I -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+a = next(x for x in d["achados"] if x.get("evidencia") == "corroborado")
+a["fonte_tipo"], a["fonte"] = sys.argv[3], sys.argv[4]
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)' "$EXEMPLO" "$TMP/fonte.json" "$1" "$2" || { echo "não montei o findings"; return; }
+  python3 -I "$GERADOR" --verificar "$TMP/fonte.json" 2>&1 | /usr/bin/grep -E "'fonte'|fonte_tipo"
+}
+python3 -I -c 'import re, sys
+for t, f in re.findall(r"\"fonte_tipo\": \"(\w+)\", \"fonte\": \"([^\"]+)\"", open(sys.argv[1], encoding="utf-8").read()):
+    print(t + "\t" + f)' "$REFMD" > "$TMP/fontes.tsv"
+for t in requisicao matriz_local personificacao; do
+  [ -n "$(awk -F'\t' -v t="$t" '$1 == t' "$TMP/fontes.tsv")" ] && ok "o reference traz exemplo de fonte para $t" || falha "sem exemplo \"fonte_tipo\": \"$t\", \"fonte\": \"...\" no reference"
+done
+while IFS="$(printf '\t')" read -r t f; do
+  r="$(verifica_fonte "$t" "$f")"
+  [ -z "$r" ] && ok "exemplo de $t aceito: ${f%%:*}" || falha "exemplo de $t reprovado [$f]: $r"
+done < "$TMP/fontes.tsv"
+r="$(verifica_fonte requisicao "matriz-supabase op=SELECT papel=B tabela=pedidos resultado=3 http=200 url=https://abc.supabase.co/rest/v1/pedidos")"
+[ -n "$r" ] && ok "controle: a linha da célula crua é reprovada como fonte" || falha "o --verificar aceitou a linha da célula crua (o caso 20 não mede nada)"
+nao_tem "a linha da célula" "$(cat "$REFMD")" "o reference não manda colar a linha da célula em fonte"
 
 echo
 if [ "$falhas" -eq 0 ]; then echo "PASSOU"; exit 0; fi
