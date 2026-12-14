@@ -14,15 +14,20 @@ maquina de quem gerou -- vazamento gratuito num PDF que vai pro cliente.
   python3 gerar-relatorio.py findings.json --verificar --raiz .    # confere contra o repo
   python3 gerar-relatorio.py findings.json --verificar --raiz . --anterior antigo.json
   python3 gerar-relatorio.py antigo.json --listar                  # um achado por linha
+  python3 gerar-relatorio.py --recibo docs/security-audit/recibos/F3.json   # recalcula o veredito
 
 O --verificar cobra o que o schema promete em prosa e ninguem confere sozinho:
 arquivo existe, linhas cabem nele, trecho foi copiado (nao reescrito de memoria),
 corroborado tem fonte e fonte_tipo, falso positivo tem motivo, corrigido cita onde esta'
 o fix, lead a validar tem bloqueio e plano, alta/critica acionavel lida tem
-contraevidencia, issue cita achado que existe. Sem --raiz ele confere so' o JSON e avisa
+contraevidencia, issue cita achado que existe, e corroborado de requisicao leva 'recibo' (com
+--raiz ele abre o arquivo, recalcula o veredito e so' aceita o que o recibo sustenta). Sem --raiz ele confere so' o JSON e avisa
 que o codigo NAO foi conferido. O que merece olho sem reprovar (caractere invisivel,
 requisicao de escrita sem host local, codigo alterado depois do commit auditado) sai
 como "AVISO:".
+
+O findings.json leva o 'denominador' (denominador.py --gravar) e a cobertura[] com estado
+medido, parcial ou nao_medido: sem eles um zero achado nao se distingue de nada varrido.
 
 Ele tambem cobra a memoria entre auditorias: commit_auditado e versao_kit preenchidos e,
 com --anterior, destino para cada achado do findings.json antigo (nada some calado, id
@@ -484,7 +489,7 @@ def redigir_segredos(texto):
 _CAMPOS_ESTRUTURAIS = frozenset({
     "id", "arquivo", "linhas", "linha", "categoria", "severidade", "evidencia", "status", "tipo",
     "confianca", "compliance", "cwe", "desde", "redacao", "achados", "trecho", "markdown",
-    "fonte_tipo", "revisto_em"})
+    "fonte_tipo", "revisto_em", "recibo"})
 
 
 def _redigir_campos(obj, redacoes):
@@ -853,7 +858,7 @@ def carregar_anterior(caminho, dados):
     try:
         ant = json.loads(Path(caminho).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise SystemExit(f"--anterior: não consegui ler {caminho}: {exc}")
+        raise SystemExit(f"--anterior: não consegui ler {_limpo(caminho, 200)}: {_limpo(exc, 200)}")
     if not isinstance(ant, dict) or not isinstance(ant.get("achados"), list):
         raise SystemExit(f"--anterior: {caminho} não é um findings.json (objeto com a lista "
                          f"'achados')")
@@ -866,7 +871,7 @@ def carregar_anterior(caminho, dados):
             raise SystemExit(f"{onde}: 'id' tem de ser texto ou número")
         st = a.get("status")
         if st is not None and str(st).strip().lower() not in STATUS_ROTULO:
-            raise SystemExit(f"{onde}: status inválido {st!r} (use: {', '.join(STATUS_ROTULO)}) "
+            raise SystemExit(f"{onde}: status inválido {_limpo(repr(st), 60)} (use: {', '.join(STATUS_ROTULO)}) "
                              f"— {_SAIDA_ANTIGO}")
     # O arquivo atual passado como antigo casa tudo consigo mesmo e a conferencia vira teatro.
     if ant == dados:
@@ -1027,6 +1032,13 @@ def bloco_memoria(m):
 
 # C0, DEL, C1 e substituto solto: ESC e companhia reescrevem a tela e o titulo do terminal.
 _CONTROLE = re.compile("[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
+
+
+def _limpo(x, n=80):
+    """Texto do alvo (repo ou findings.json) dentro de uma mensagem: sem invisivel, sem controle
+    (C0, C1, ESC), sem U+2028/2029, em uma linha e cortado em n caracteres."""
+    s = _CONTROLE.sub(" ", _INVISIVEL.sub("", str(x))).replace("\u2028", " ").replace("\u2029", " ")
+    return s if len(s) <= n else s[:max(n - 3, 1)] + "..."
 
 
 def _campo_lista(valor):
@@ -1438,13 +1450,36 @@ td.arq {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size
 
     # ---- cobertura
     cobertura = d.get("cobertura", [])
+    cobertura = [c for c in cobertura if isinstance(c, dict)] if isinstance(cobertura, list) else []
+    den = d.get("denominador")
+    den_ok = not forma_denominador(den)
+    p.append("<h3>Cobertura da auditoria</h3>")
     if cobertura:
-        p.append("<h3>Cobertura da auditoria</h3>")
-        p.append("<table><tr><th>Categoria</th><th>Estado</th><th>Como foi medido</th></tr>")
+        cont = any(k in c for c in cobertura for k in ("lidos", "triados", "total"))
+        p.append("<table><tr><th>Categoria</th><th>Estado</th>"
+                 + ("<th>Lidos</th><th>Triados</th><th>Total</th>" if cont else "")
+                 + "<th>Como foi medido</th></tr>")
         for c in cobertura:
-            p.append(f"<tr><td>{e(cats.get(c.get('categoria'), c.get('categoria')))}</td>"
-                     f"<td>{e(c.get('estado',''))}</td><td>{e(c.get('medido',''))}</td></tr>")
+            nums = "".join(f"<td>{e(c.get(k, ''))}</td>" for k in ("lidos", "triados", "total")) \
+                if cont else ""
+            cat_c = c.get("categoria")
+            nome_c = cats.get(cat_c, cat_c) if isinstance(cat_c, str) else cat_c
+            p.append(f"<tr><td>{e(nome_c)}</td>"
+                     f"<td>{e(c.get('estado',''))}</td>{nums}<td>{e(c.get('medido',''))}</td></tr>")
         p.append("</table>")
+    if den_ok:
+        p.append("<h4>Contado por script (denominador)</h4>")
+        p.append("<table><tr><th>Item</th><th>Arquivos</th></tr>")
+        for cid in _CATEGORIAS_DEN:
+            p.append(f"<tr><td>{e(cats.get(cid, cid))}</td><td>{den['categorias'][cid]}</td></tr>")
+        p.append("</table>")
+        p.append("<table><tr><th>Superfície de handlers</th><th>Itens</th></tr>")
+        for k in SUPERFICIE:
+            p.append(f"<tr><td>{e(k)}</td><td>{den['superficie'][k]}</td></tr>")
+        p.append("</table>")
+    else:
+        p.append('<div class="nota">Denominador não medido: a contagem de arquivos e de '
+                 'handlers não foi feita por script nesta auditoria.</div>')
 
     # ---- ferramentas
     if ferramentas:
@@ -1890,6 +1925,16 @@ def erros_fonte(a, executadas, avisos):
         if not _REQ_RESULTADO.search(fonte):
             return [f"achado {ident}: fonte_tipo requisicao, mas 'fonte' não traz o resultado da "
                     f"requisição (o status HTTP, ou a contagem em linhas ou bytes)"]
+    # Verbo HTTP e rota e' requisicao: com outro tipo ela fugia do recibo que a requisicao cobra.
+    if tipo in ("personificacao", "log") and _REQ_HTTP.search(fonte):
+        if tipo == "log":
+            # Log de verdade nao tem recibo: a mensagem diz como escrever a linha, nao pede um.
+            return [f"achado {ident}: fonte_tipo log, mas 'fonte' cita verbo HTTP e rota na "
+                    f"forma VERBO /rota, que o gate lê como requisição; descreva a linha do log "
+                    f"sem essa forma (ex.: \"rota /api/x, método POST: 500\"). Requisição que "
+                    f"você mesmo fez é fonte_tipo requisicao"]
+        return [f"achado {ident}: fonte_tipo {tipo}, mas 'fonte' cita verbo HTTP e rota: isto é "
+                f"requisicao; use fonte_tipo requisicao, com recibo"]
     if tipo in _FONTE_MINIMO and not _FONTE_MINIMO[tipo][0].search(fonte):
         return [f"achado {ident}: fonte_tipo {tipo}, mas 'fonte' {_FONTE_MINIMO[tipo][1]}"]
     if tipo == "ferramenta" and not any(
@@ -1897,6 +1942,667 @@ def erros_fonte(a, executadas, avisos):
         return [f"achado {ident}: fonte_tipo ferramenta, mas 'fonte' não nomeia ferramenta de "
                 f"ferramentas[] com estado executado (a leitura do próprio auditor não conta)"]
     return []
+
+
+# --------------------------------------------------------------------------- recibo
+# O 'corroborado' de requisicao leva um recibo: o que o script mediu, em numeros, gravado em
+# docs/security-audit/recibos/. O gerador recalcula o veredito a partir dele (a regra de prova
+# mora so' aqui) e o --verificar cobra que o achado diga o que o recibo sustenta. O recibo e'
+# dado nao confiavel (vem do repo auditado): validado antes do uso, e nada dele e' impresso
+# sem passar pelo formato. Ele nao e' assinatura: dar para escrever um a mao e' o limite
+# declarado; a regra roda por maquina sobre numeros, e quem tem a conta de teste mede de novo.
+RECIBO_PASTA = PASTA_AUDITORIA + "recibos/"
+RECIBO_TETO = 256 * 1024
+RECIBO_VERSAO = 1
+RECIBO_A4_MAX = 200
+VEREDITOS_IDOR = ("PROVA", "PROVA_FRACA", "INCONCLUSIVO", "NAO_PROVA", "NADA_MEDIDO",
+                  "ROTA_SEM_ID")
+# Host local e' igualdade com estes tres literais: o _HOST_LOCAL de texto livre aceita
+# "0.0.0.0" e a palavra "local", que num recibo nao provam que a escrita foi numa maquina de teste.
+HOSTS_LOCAIS = ("localhost", "127.0.0.1", "::1")
+OP_METODO = {"SELECT": "HEAD", "INSERT": "POST", "UPDATE": "PATCH", "DELETE": "DELETE"}
+_OPS_ESCRITA = ("INSERT", "UPDATE", "DELETE")
+_A = re.ASCII
+_RC_QUANDO = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", _A)
+_RC_HOST = re.compile(r"[a-z0-9._:-]{1,253}", _A)
+_RC_ROTA = re.compile(r"/[\x21-\x7e]{0,299}", _A)
+_RC_CHAVE = re.compile(r"[A-Z][A-Z0-9_]{0,63}", _A)
+_RC_HEX = re.compile(r"[0-9a-f]{12}", _A)
+_RC_TABELA = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,62}", _A)
+_RC_MOTIVO = re.compile(r"[A-Za-z0-9_]{1,40}", _A)
+_RC_CONTROLE = re.compile(r"ok|indisponivel|rede|apikey_invalida|borda|controle_status_[0-9]{3}", _A)
+_RC_RESULTADO = re.compile(r"[0-9]{1,12}|negado|aceito|nao_medido", _A)
+_RC_CHAVES_COMUNS = ("versao", "tipo", "quando", "esquema", "host", "porta")
+_RC_CHAVES_IDOR = _RC_CHAVES_COMUNS + ("metodo", "rota", "chave", "leituras")
+_RC_CHAVES_MATRIZ = _RC_CHAVES_COMUNS + ("modo", "controle", "celulas")
+_RC_CHAVES_MEDIDA = ("http", "bytes", "cita_id", "forma", "nulos", "sha", "sha_norm", "truncado")
+_RC_ERROS_LEITURA = ("rede", "timeout", "tls", "nao_enviada")
+
+# Texto fixo de cada passo da regra de prova (o que ele diz quando e' ele que decide).
+_MOTIVO_PASSO = {
+    "1a": "alguma leitura ficou sem resposta; erro de sonda nunca refuta",
+    "1b": "o próprio não respondeu 2xx (token vencido ou rota errada)",
+    "1c": "uma leitura passou do teto de bytes ou de estrutura da sonda (o de bytes se aumenta "
+          "com --teto-bytes; o de estrutura não)",
+    "1d": "o corpo do próprio não cita o id: a rota não devolve o que ela recebe",
+    "2a": "a vítima devolveu o mesmo corpo do próprio",
+    "2b": "a vítima devolveu o mesmo corpo normalizado do id inexistente",
+    "2c": "a vítima tem outra forma que a do próprio e não respondeu 2xx",
+    "2d": "o inexistente tem a forma do próprio: a forma não separa registro de negativa",
+    "2e": "corpo que não é JSON, igual em forma ao do próprio, com status que não confirma registro",
+    "3": "a vítima tem a forma do próprio, cita o id dela, corpo diferente e sem nulos a mais",
+    "4": "corpo que não é JSON: duas páginas diferentes, não dois registros",
+    "5a": "a vítima tem outra forma que a do próprio, mesmo com 2xx",
+    "5b": "o corpo da vítima não cita o id dela",
+    "5c": "o corpo da vítima só difere do próprio no id",
+    "5d": "a vítima tem mais campos nulos que o próprio: pode ser negativa mascarada",
+    "5e": "o corpo do próprio não se separa do inexistente",
+}
+
+
+def _rc_int(v, lo=None, hi=None):
+    return (isinstance(v, int) and not isinstance(v, bool)
+            and (lo is None or v >= lo) and (hi is None or v <= hi))
+
+
+def _rc_txt(v, rx):
+    return isinstance(v, str) and rx.fullmatch(v) is not None
+
+
+def _rc_chaves(obj, esperadas, onde, erros, opcionais=()):
+    """Lista fechada de chaves. O nome da chave desconhecida nao e' ecoado (e' dado do alvo)."""
+    if not isinstance(obj, dict):
+        erros.append(f"{onde}: não é objeto")
+        return False
+    if any(k not in esperadas and k not in opcionais for k in obj):
+        erros.append(f"{onde}: tem chave fora da lista do formato")
+    for k in esperadas:
+        if k not in obj:
+            erros.append(f"{onde}: falta {k}")
+    return True
+
+
+def _rc_leitura(nome, lei, erros):
+    """Valida uma leitura do recibo de IDOR. Devolve True quando e' uma medida coerente."""
+    onde = f"leituras.{nome}"
+    if not isinstance(lei, dict):
+        erros.append(f"{onde}: não é objeto")
+        return False
+    if _rc_int(lei.get("http")) and lei["http"] == 0:
+        if set(lei) != {"http", "erro"} or lei.get("erro") not in _RC_ERROS_LEITURA:
+            erros.append(f"{onde}: leitura sem resposta é {{http 0, erro rede|timeout|tls|"
+                         f"nao_enviada}} e nada mais")
+        return False
+    antes = len(erros)
+    _rc_chaves(lei, _RC_CHAVES_MEDIDA, onde, erros)
+    if not _rc_int(lei.get("http"), 100, 599):
+        erros.append(f"{onde}.http: tem de ser inteiro de 100 a 599")
+    for campo in ("bytes", "cita_id"):
+        if not _rc_int(lei.get(campo), 0):
+            erros.append(f"{onde}.{campo}: tem de ser inteiro maior ou igual a 0")
+    forma = lei.get("forma")
+    if not (_rc_txt(forma, _RC_HEX) or (isinstance(forma, str) and forma in ("nao_json", "sem_chaves"))):
+        erros.append(f"{onde}.forma: tem de ser 12 hex, nao_json ou sem_chaves")
+    nulos = lei.get("nulos")
+    if not (nulos is None or _rc_int(nulos, 0)):
+        erros.append(f"{onde}.nulos: tem de ser inteiro maior ou igual a 0, ou null")
+    for campo in ("sha", "sha_norm"):
+        if not _rc_txt(lei.get(campo), _RC_HEX):
+            erros.append(f"{onde}.{campo}: tem de ser 12 hex minúsculo")
+    if not isinstance(lei.get("truncado"), bool):
+        erros.append(f"{onde}.truncado: tem de ser verdadeiro ou falso")
+    if len(erros) > antes:
+        return False
+    # Coerencia interna: o que a sonda grava nunca contradiz a si mesmo.
+    if (nulos is None) != (forma == "nao_json"):
+        erros.append(f"{onde}.nulos: é null se e só se a forma é nao_json")
+    if lei["cita_id"] == 0 and lei["sha_norm"] != lei["sha"]:
+        erros.append(f"{onde}: não cita o id, então sha_norm tem de ser igual ao sha")
+    if lei["cita_id"] > 0 and lei["sha_norm"] == lei["sha"]:
+        erros.append(f"{onde}: cita o id, então sha_norm tem de diferir do sha")
+    if lei["bytes"] == 0 and not (forma == "nao_json" and lei["cita_id"] == 0):
+        erros.append(f"{onde}: corpo vazio não tem forma nem cita o id")
+    if lei["cita_id"] > lei["bytes"]:
+        erros.append(f"{onde}: cita o id mais vezes do que tem bytes")
+    if _rc_txt(forma, _RC_HEX) and lei["bytes"] < 2:
+        erros.append(f"{onde}: forma de JSON pede ao menos 2 bytes")
+    return True
+
+
+def _rc_rota_ok(rota):
+    """Rota do recibo: ASCII sem espaco, com {id}, e '=' so' em nome={id} na query (o que a
+    sonda grava): 'veredito=...' na rota imprimiria um segundo veredito na linha do --recibo."""
+    if not (_rc_txt(rota, _RC_ROTA) and "{id}" in rota):
+        return False
+    caminho, _, query = rota.partition("?")
+    if "=" in caminho:
+        return False
+    for par in query.split("&") if query else []:
+        nome, igual, valor = par.partition("=")
+        if "{id}" in nome or (igual and (not nome or valor != "{id}")):
+            return False
+    return True
+
+
+def _rc_quando_ok(q):
+    if not _rc_txt(q, _RC_QUANDO):
+        return False
+    try:
+        datetime.datetime(int(q[0:4]), int(q[5:7]), int(q[8:10]), int(q[11:13]), int(q[14:16]),
+                          int(q[17:19]))
+    except ValueError:
+        return False
+    return True
+
+
+def _rc_formato_idor(r, erros):
+    if not _rc_chaves(r, _RC_CHAVES_IDOR, "recibo", erros):
+        return
+    if r.get("metodo") != "GET":
+        erros.append("metodo: idor_diferencial só mede GET")
+    rota = r.get("rota")
+    if not _rc_rota_ok(rota):
+        erros.append("rota: tem de começar em /, ser ASCII sem espaço, ter até 300 caracteres e "
+                     "conter {id}; '=' só em nome={id} na query")
+    if not _rc_txt(r.get("chave"), _RC_CHAVE):
+        erros.append("chave: tem de ser o NOME da variável (A-Z, 0-9 e _), nunca o valor")
+    lei = r.get("leituras")
+    if not _rc_chaves(lei, ("proprio", "vitima", "inexistente"), "leituras", erros):
+        return
+    medidas = [(n, lei[n]) for n in ("proprio", "vitima", "inexistente")
+               if n in lei and _rc_leitura(n, lei[n], erros)]
+    vistos = {}
+    for nome, m in medidas:
+        antigo = vistos.setdefault(m["sha"], (nome, m))
+        if antigo[1] is not m and any(antigo[1][c] != m[c] for c in ("bytes", "forma", "nulos")):
+            erros.append(f"leituras.{nome}: mesmo sha de leituras.{antigo[0]} com bytes, forma "
+                         f"ou nulos diferentes")
+
+
+def _rc_formato_matriz(r, erros):
+    if not _rc_chaves(r, _RC_CHAVES_MATRIZ, "recibo", erros):
+        return
+    if r.get("modo") not in ("leitura", "escrita"):
+        erros.append("modo: tem de ser leitura ou escrita")
+    ctl = r.get("controle")
+    if _rc_chaves(ctl, ("resultado", "http"), "controle", erros):
+        if not _rc_txt(ctl.get("resultado"), _RC_CONTROLE):
+            erros.append("controle.resultado: fora da lista do formato")
+        if not _rc_int(ctl.get("http"), 0, 599):
+            erros.append("controle.http: tem de ser inteiro de 0 a 599")
+    cels = r.get("celulas")
+    if not isinstance(cels, list) or not 1 <= len(cels) <= 2000:
+        erros.append("celulas: tem de ser lista de 1 a 2000 itens")
+        return
+    chaves_vistas = set()
+    for i, c in enumerate(cels):
+        onde = f"celulas[{i}]"
+        if not _rc_chaves(c, ("papel", "tabela", "op", "resultado", "http"), onde, erros,
+                          opcionais=("motivo",)):
+            continue
+        papel, op = c.get("papel"), c.get("op")
+        papel_ok = isinstance(papel, str) and papel in ("anon", "A", "B", "admin")
+        tabela_ok = _rc_txt(c.get("tabela"), _RC_TABELA)
+        op_ok = isinstance(op, str) and op in OP_METODO
+        if not papel_ok:
+            erros.append(f"{onde}.papel: tem de ser anon, A, B ou admin")
+        if not tabela_ok:
+            erros.append(f"{onde}.tabela: tem de ser identificador (letras, dígitos e _)")
+        if not op_ok:
+            erros.append(f"{onde}.op: tem de ser SELECT, INSERT, UPDATE ou DELETE")
+        if papel_ok and tabela_ok and op_ok:
+            if (papel, c["tabela"], op) in chaves_vistas:
+                erros.append(f"{onde}: papel, tabela e op já medidos em outra célula")
+            chaves_vistas.add((papel, c["tabela"], op))
+        if not _rc_txt(c.get("resultado"), _RC_RESULTADO):
+            erros.append(f"{onde}.resultado: tem de ser número, negado, aceito ou nao_medido")
+        elif op == "SELECT" and c["resultado"] == "aceito":
+            erros.append(f"{onde}.resultado: aceito é resultado de escrita, não de SELECT")
+        if not _rc_int(c.get("http"), 0, 599):
+            erros.append(f"{onde}.http: tem de ser inteiro de 0 a 599")
+        if "motivo" in c and not _rc_txt(c["motivo"], _RC_MOTIVO):
+            erros.append(f"{onde}.motivo: tem de ser identificador de até 40 caracteres")
+
+
+def erros_formato_recibo(r):
+    """Problemas do recibo (campo e problema, nunca o valor). Lista vazia: formato valido."""
+    erros = []
+    if not isinstance(r, dict):
+        return ["recibo: não é objeto JSON"]
+    if r.get("tipo") not in ("idor_diferencial", "matriz_supabase"):
+        return ["tipo: tem de ser idor_diferencial ou matriz_supabase"]
+    if not (_rc_int(r.get("versao")) and r["versao"] == RECIBO_VERSAO):
+        erros.append(f"versao: só a versão {RECIBO_VERSAO} é conhecida")
+    if not _rc_quando_ok(r.get("quando")):
+        erros.append("quando: tem de ser data e hora válidas, AAAA-MM-DDTHH:MM:SSZ")
+    if r.get("esquema") not in ("http", "https"):
+        erros.append("esquema: tem de ser http ou https")
+    if not (_rc_txt(r.get("host"), _RC_HOST) and re.search(r"[a-z0-9]", r["host"])):
+        erros.append("host: tem de ser ASCII minúsculo, com letra ou dígito, sem barra, @, "
+                     "espaço nem colchete")
+    if not _rc_int(r.get("porta"), 1, 65535):
+        erros.append("porta: tem de ser inteiro de 1 a 65535")
+    if r["tipo"] == "idor_diferencial":
+        _rc_formato_idor(r, erros)
+    else:
+        _rc_formato_matriz(r, erros)
+    # A regra de escrita so' vale com o resto do formato em ordem: ela imprime host e op.
+    if not erros and r["tipo"] == "matriz_supabase":
+        escritas = [c["op"] for c in r["celulas"] if c["op"] != "SELECT"]
+        if (r["modo"] == "escrita" or escritas) and r["host"] not in HOSTS_LOCAIS:
+            op = escritas[0] if escritas else "modo escrita"
+            erros.append(f"recibo registra escrita ({op}) em host não local ({r['host']}): ler "
+                         f"pode, escrever nunca; a medição não corrobora, e a escrita no "
+                         f"ambiente do cliente precisa ser reportada ao dono")
+    return erros
+
+
+def _rc_sem_constante(_):
+    raise ValueError("constante")
+
+
+def _rc_int_curto(txt):
+    if len(txt) > 18:
+        raise ValueError("inteiro longo")
+    return int(txt)
+
+
+def ler_recibo(caminho):
+    """(recibo, None) ou (None, problema). Nao confia no arquivo: teto de tamanho, UTF-8,
+    sem NaN, sem inteiro gigante, sem aninhamento que estoura a pilha."""
+    try:
+        if not os.path.isfile(caminho):   # FIFO e dispositivo travam o open()
+            return None, "arquivo ilegível"
+        with open(caminho, "rb") as f:
+            bruto = f.read(RECIBO_TETO + 1)
+    except (OSError, ValueError):
+        return None, "arquivo ilegível"
+    if len(bruto) > RECIBO_TETO:
+        return None, f"arquivo acima de {RECIBO_TETO // 1024} KiB"
+    try:
+        r = json.loads(bruto.decode("utf-8"), parse_constant=_rc_sem_constante,
+                       parse_int=_rc_int_curto)
+    except (ValueError, RecursionError):
+        return None, "não é JSON em UTF-8"
+    if not isinstance(r, dict):
+        return None, "recibo: não é objeto JSON"
+    return r, None
+
+
+def veredito_idor(r):
+    """(veredito, passo, motivo) do recibo de IDOR. Unica implementacao da regra de prova: a
+    sonda mede, o gerador decide. A primeira condicao que casa decide. Espera recibo que
+    passou em erros_formato_recibo."""
+    lei = r["leituras"]
+    p, v, x = lei["proprio"], lei["vitima"], lei["inexistente"]
+
+    def res(veredito, passo):
+        return veredito, passo, _MOTIVO_PASSO[passo]
+    if any(l["http"] == 0 for l in (p, v, x)):
+        return res("NADA_MEDIDO", "1a")
+    if not 200 <= p["http"] < 300:
+        return res("NADA_MEDIDO", "1b")
+    if any(l["truncado"] for l in (p, v, x)):
+        return res("INCONCLUSIVO", "1c")
+    if p["cita_id"] == 0:
+        return res("ROTA_SEM_ID", "1d")
+    json_ = p["forma"] not in ("nao_json", "sem_chaves")
+    v2xx = 200 <= v["http"] < 300
+    # 2. nao e' prova
+    if v["sha"] == p["sha"]:
+        return res("NAO_PROVA", "2a")
+    if v["sha_norm"] == x["sha_norm"]:
+        return res("NAO_PROVA", "2b")
+    if v["forma"] != p["forma"] and not v2xx:
+        return res("NAO_PROVA", "2c")
+    if json_ and x["forma"] == p["forma"]:
+        return res("NAO_PROVA", "2d")
+    if (not json_ and v["forma"] == p["forma"]
+            and (not v2xx or v["http"] != p["http"])):
+        return res("NAO_PROVA", "2e")
+    # 5. o que nao separa registro de negativa
+    if v["forma"] != p["forma"]:
+        return res("INCONCLUSIVO", "5a")
+    if v["cita_id"] == 0:
+        return res("INCONCLUSIVO", "5b")
+    if v["sha_norm"] == p["sha_norm"]:
+        return res("INCONCLUSIVO", "5c")
+    # 3 e 4. e' prova (JSON) ou prova mais fraca (nao JSON)
+    if json_:
+        if v["nulos"] <= p["nulos"]:
+            return res("PROVA", "3")
+        return res("INCONCLUSIVO", "5d")
+    if p["sha_norm"] != x["sha_norm"]:
+        return res("PROVA_FRACA", "4")
+    return res("INCONCLUSIVO", "5e")
+
+
+def _rc_positivo(resultado):
+    return resultado == "aceito" or (resultado.isdigit() and int(resultado) > 0)
+
+
+def _rc_medidas(r, tabela, op):
+    """(papeis medidos, papeis com linha, anon leu linha) da tabela e op."""
+    medidos, positivos, anon = set(), set(), False
+    for c in r["celulas"]:
+        if c["tabela"] == tabela and c["op"] == op and c["resultado"] != "nao_medido":
+            medidos.add(c["papel"])
+            if _rc_positivo(c["resultado"]):
+                positivos.add(c["papel"])
+                anon = anon or (c["papel"] == "anon" and c["resultado"].isdigit())
+    return medidos, positivos, anon
+
+
+def _rc_tabelas(r):
+    vistas = []
+    for c in r["celulas"]:
+        if c["tabela"] not in vistas:
+            vistas.append(c["tabela"])
+    return vistas
+
+
+def sustenta_matriz(r, tabelas, ops, anon_basta=False):
+    """(bool, motivo): o recibo da matriz sustenta o corroborado para alguma das tabelas
+    citadas e das ops. Sustenta com dois papeis medidos (o teste e o controle) e ao menos um
+    com linha. Com anon_basta (requisicao), o papel anon com linha e o controle da apikey
+    'ok' bastam: o controle e' o da apikey, e o vazamento so' para anon e' o achado classico
+    que nao pede conta de teste. Controle fora de ok e indisponivel nunca sustenta."""
+    ctl = r["controle"]["resultado"]
+    if ctl not in ("ok", "indisponivel"):
+        return False, f"controle da apikey {ctl}"
+    candidatos = []
+    for t in tabelas:
+        for op in ops:
+            medidos, positivos, anon = _rc_medidas(r, t, op)
+            # O admin e' o controle (service role le tudo): a linha dele nunca e' o teste.
+            if len(medidos) >= 2 and positivos - {"admin"}:
+                return True, ""
+            if anon_basta and ctl == "ok" and anon:
+                return True, ""
+            candidatos.append((len(medidos), len(positivos), t, op))
+    if not candidatos:
+        return False, "nenhuma tabela do recibo é citada em 'fonte'"
+    n, _, t, op = max(candidatos, key=lambda c: c[0])
+    if n < 2:
+        return False, (f"tabela {t} op {op}: {n} papel(is) medido(s), precisa de dois (o teste "
+                       f"e o controle)")
+    return False, (f"tabela {t} op {op}: nenhum papel leu ou escreveu linha (só 0, negado ou não "
+                   f"medido; a linha do admin é o controle e não conta)")
+
+
+def _rota_sem_query(rota):
+    return rota.split("?", 1)[0]
+
+
+def saida_recibo(caminho):
+    """Modo --recibo: imprime o que o recibo sustenta. Exit 0 para recibo valido (qualquer
+    veredito), 2 para invalido. Host e rota so' saem depois da validacao de formato."""
+    r, erro = ler_recibo(caminho)
+    if erro is None:
+        erros = erros_formato_recibo(r)
+        erro = erros[0] if erros else None
+    if erro is not None:
+        print(f"recibo: veredito=RECIBO_INVALIDO motivo={erro}")
+        return 2
+    if r["tipo"] == "idor_diferencial":
+        v, passo, motivo = veredito_idor(r)
+        print(f"recibo: tipo=idor_diferencial metodo=GET host={r['host']} rota={r['rota']} "
+              f"veredito={v} passo={passo} motivo={motivo}")
+        return 0
+    ctl = r["controle"]["resultado"]
+    print(f"recibo: tipo=matriz_supabase modo={r['modo']} host={r['host']} controle={ctl}")
+    vistos = []
+    for c in r["celulas"]:
+        if (c["tabela"], c["op"]) not in vistos:
+            vistos.append((c["tabela"], c["op"]))
+    for t, op in vistos:
+        medidos, positivos, _ = _rc_medidas(r, t, op)
+        if sustenta_matriz(r, [t], (op,))[0]:
+            sustenta = "sim"
+        elif op == "SELECT" and sustenta_matriz(r, [t], (op,), anon_basta=True)[0]:
+            sustenta = "sim (anon; vale para requisicao)"
+        else:
+            sustenta = "nao"
+        print(f"  tabela={t} op={op} medidos={len(medidos)} positivos={len(positivos)} "
+              f"sustenta={sustenta}")
+    return 0
+
+
+def _caminho_recibo_ok(rec):
+    if not isinstance(rec, str) or not rec or len(rec) > 300 or "\0" in rec or "\\" in rec:
+        return False
+    if ".." in rec.split("/"):
+        return False
+    return rec.startswith(RECIBO_PASTA) and rec.endswith(".json")
+
+
+def _tabela_citada(tabela, fonte):
+    """A tabela e' citada como token inteiro: depois de /rest/v1/, entre crases ou aspas, ou
+    logo depois da palavra tabela/em. Palavra solta da prosa ("id", "como") nao conta."""
+    t = re.escape(tabela)
+    fim = r"(?![A-Za-z0-9_])"
+    return re.search(r"/rest/v1/" + t + fim + r"|[`'\"]" + t + r"[`'\"]|(?i:\b(?:tabela|em)\s+)"
+                     + t + fim, fonte) is not None
+
+
+def _caminho_da_rota(g):
+    """Caminho de uma rota de 'fonte': sem esquema e host, sem query nem fragmento, sem a
+    pontuacao que a prosa cola no fim."""
+    g = re.sub(r"^https?://[^/?#]*", "", g)
+    g = re.split(r"[?#]", g, maxsplit=1)[0].rstrip(".,:;)'\"`]") or "/"
+    return g
+
+
+def _formas_da_rota(g):
+    """As duas formas de uma rota citada na 'fonte': crua (como escrita, sem host nem query) e
+    limpa da pontuacao que a prosa cola no fim. Sem barra final, para comparar."""
+    cru = re.split(r"[?#]", re.sub(r"^https?://[^/?#]*", "", g), maxsplit=1)[0]
+    limpa = cru.rstrip(".,:;)'\"`]")
+    return {(f.rstrip("/") or "/") for f in (cru, limpa)}
+
+
+def _host_da_fonte(g):
+    """Host de uma URL com esquema citada na 'fonte' (minusculo, sem porta, sem ponto final)."""
+    m = re.match(r"https?://(\[[^\]/]*\]|[^/?#:]*)", g, re.I)
+    return m.group(1).strip("[]").lower().rstrip(".") if m else None
+
+
+def _resumo_recibo(r):
+    """Veredito (idor) ou contagem de celulas (matriz) para o aviso do achado que o carrega."""
+    if r["tipo"] == "idor_diferencial":
+        return f"veredito {veredito_idor(r)[0]}"
+    return f"{len(r['celulas'])} célula(s)"
+
+
+def erros_recibo(a, raiz, avisos, citados):
+    """O que o --verificar cobra do campo 'recibo' do achado (R1 a R8, avisos A1 a A3).
+
+    Sem raiz so' confere o caminho; com raiz abre o recibo, valida o formato e recalcula. O
+    recibo de requisicao corroborada tem de sustentar a alegacao: IDOR com veredito PROVA ou
+    matriz com papeis medidos e linha. Nao e' assinatura: a regra roda sobre numeros, e nao
+    sobre prosa, mas quem escreve o recibo e' quem audita."""
+    ident = a.get("id", "?")
+    pre = f"achado {ident}: "
+    rec = a.get("recibo")
+    corrob = nivel_evidencia(a) == "corroborado"
+    tipo = a.get("fonte_tipo") if corrob else None
+    if rec is None:
+        if tipo == "requisicao":
+            return [pre + "fonte_tipo requisicao sem 'recibo'; a requisição sai pela "
+                    "sonda-idor.py ou pela matriz-supabase.sh --recibo, que gravam o arquivo "
+                    f"em {RECIBO_PASTA}; requisição de outro formato ainda não tem recibo e o "
+                    "achado fica lido"]
+        if tipo == "matriz_local":
+            avisos.append(pre + "fonte_tipo matriz_local sem 'recibo'; a prova não foi "
+                          "conferida (matriz-supabase.sh --recibo grava; o bloco do ator C "
+                          "ainda não)")
+        return []
+    if not _caminho_recibo_ok(rec):
+        return [pre + f"'recibo' não é caminho relativo dentro de {RECIBO_PASTA} terminado "
+                "em .json"]
+    recs = _limpo(rec, 120)
+    chave = os.path.normpath(rec)
+    if chave in citados:
+        avisos.append(pre + f"recibo {recs} já é citado pelo achado {_limpo(citados[chave], 40)}; "
+                      f"um recibo é de uma medição só")
+    else:
+        citados[chave] = ident
+    if not raiz:
+        return []
+    base_recibos = _dentro_da_raiz(raiz, RECIBO_PASTA)
+    alvo = _dentro_da_raiz(raiz, rec)
+    if alvo is not None and base_recibos is not None:
+        try:
+            alvo.relative_to(base_recibos)
+        except ValueError:
+            alvo = None
+    if alvo is None or not _e_arquivo(alvo):
+        return [pre + f"recibo fora da raiz auditada ou inexistente: {recs}"]
+    r, erro = ler_recibo(alvo)
+    if erro is None:
+        erros = erros_formato_recibo(r)
+        erro = erros[0] if erros else None
+    if erro is not None:
+        return [pre + f"recibo ilegível ou fora do formato ({recs}): {erro}"]
+
+    if tipo not in ("requisicao", "matriz_local"):
+        msg = pre + f"carrega recibo {recs} com {_resumo_recibo(r)}"
+        if r["tipo"] == "idor_diferencial" and veredito_idor(r)[0] == "NAO_PROVA":
+            msg += ("; a medição refuta por este caminho, o juiz precisa ver e "
+                    "'contraevidencia' deve dizer por que não derruba")
+        avisos.append(msg)
+        return []
+
+    esperado = ("idor_diferencial ou matriz_supabase" if tipo == "requisicao"
+                else "matriz_supabase")
+    if r["tipo"] not in esperado.split(" ou "):
+        return [pre + f"recibo é de {r['tipo']}, e fonte_tipo {tipo} pede {esperado}"]
+    fonte = str(a.get("fonte", ""))
+    erros = []
+    if r["tipo"] == "idor_diferencial":
+        metodos = {"GET"}
+        if tipo == "requisicao" and r["host"] in HOSTS_LOCAIS:
+            avisos.append(pre + f"recibo medido em host local ({r['host']}): prova o commit, não "
+                          f"o deploy")
+        v, passo, motivo = veredito_idor(r)
+        if v != "PROVA":
+            erros.append(pre + f"recibo não sustenta corroborado: veredito {v} (passo {passo}: "
+                         f"{motivo}); o achado fica lido")
+        else:
+            rota = _rota_sem_query(r["rota"])
+            rotas_fonte = set()
+            for m in _REQ_HTTP.finditer(fonte):
+                rotas_fonte |= _formas_da_rota(m.group(2))
+            if not (_formas_da_rota(rota) & rotas_fonte):
+                erros.append(pre + f"'fonte' não cita a rota do recibo ({rota}); escreva a rota "
+                             f"como no recibo, com {{id}}: {rota}; o recibo é de outra medição")
+    else:
+        if tipo == "requisicao":
+            ops = ("SELECT",)
+        else:
+            ops = _OPS_ESCRITA if r["modo"] == "escrita" else ("SELECT",)
+        presentes = {c["op"] for c in r["celulas"]}
+        metodos = {OP_METODO[o] for o in presentes}
+        tabelas = [t for t in _rc_tabelas(r) if _tabela_citada(t, fonte)]
+        if tipo == "matriz_local" and r["host"] not in HOSTS_LOCAIS:
+            ok_, motivo = False, f"fonte_tipo matriz_local com recibo de host não local ({r['host']})"
+        else:
+            ok_, motivo = sustenta_matriz(r, tabelas, ops, anon_basta=tipo == "requisicao")
+        if not ok_:
+            erros.append(pre + f"recibo da matriz não sustenta corroborado: {motivo}; o achado "
+                         f"fica lido")
+    for h in sorted({_host_da_fonte(m.group(2)) for m in _REQ_HTTP.finditer(fonte)} - {None}):
+        if h != r["host"]:
+            avisos.append(pre + f"'fonte' cita o host {_limpo(h, 80)}, mas o recibo é de "
+                          f"{r['host']}: confira que o recibo é desta medição")
+    # O controle da apikey e' a primeira linha que a matriz imprime: a fonte honesta o cita.
+    controle = set()
+    if r["tipo"] == "matriz_supabase":
+        controle = {m.start() for m in _REQ_HTTP.finditer(fonte)
+                    if _caminho_da_rota(m.group(2)).rstrip("/") == "/auth/v1/settings"}
+    fora_da_matriz = set()
+    if tipo == "requisicao" and r["tipo"] == "matriz_supabase":
+        # O recibo da matriz prova que um papel leu linha de /rest/v1/<tabela>; rota do app
+        # (GET /contacts/{id}) e' outra medicao, que so' o recibo de IDOR sustenta.
+        for m in _REQ_HTTP.finditer(fonte):
+            if m.start() in controle:
+                continue
+            mt = re.fullmatch(r"/rest/v1/([A-Za-z_][A-Za-z0-9_]*)",
+                              _caminho_da_rota(m.group(2)).rstrip("/"))
+            if not (mt and mt.group(1) in tabelas):
+                fora_da_matriz.add(m.start())
+        if fora_da_matriz:
+            m = min((m for m in _REQ_HTTP.finditer(fonte) if m.start() in fora_da_matriz),
+                    key=lambda m: m.start())
+            erros.append(pre + f"'fonte' cita {m.group(1).upper()} "
+                         f"{_limpo(_caminho_da_rota(m.group(2)), 80)}, rota que não é "
+                         f"/rest/v1/<tabela do recibo>: recibo de matriz não sustenta alegação "
+                         f"sobre rota do app; o achado fica lido")
+    for m in _REQ_HTTP.finditer(fonte):
+        if (m.start() not in fora_da_matriz and m.start() not in controle
+                and m.group(1).upper() not in metodos):
+            rota = _limpo(m.group(2).rstrip(".,:;)'\""), 80)
+            avisos.append(pre + f"'fonte' cita {m.group(1).upper()} {rota}, que o recibo não "
+                          f"registra (só {', '.join(sorted(metodos))})")
+    return erros
+
+
+_NOME_RECIBO = re.compile(r"[A-Za-z0-9._-]+", _A)
+_DESTINO_A4 = ("recibo de medição descartada se apaga; medição que refuta vai em 'recibo' do "
+               "achado lido")
+
+
+def _recibo_citado(raiz, completo, rel, citados):
+    """O arquivo e' o de algum 'recibo' de achado? Igualdade de caminho e, quando falha, o mesmo
+    arquivo no disco (samefile): em filesystem sem caixa f2.json e F2.json sao um so'."""
+    if os.path.normpath(rel) in citados:
+        return True
+    for k in citados:
+        try:
+            if os.path.samefile(completo, os.path.join(str(raiz), k)):
+                return True
+        except (OSError, ValueError):
+            pass
+    return False
+
+
+def avisos_recibos_sem_achado(raiz, citados, avisos):
+    """A4: .json regular (nao symlink) em recibos/ que nenhum achado cita. A medicao que nao
+    subiu vai no achado; recibo antigo de achado que sumiu aparece aqui ate alguem apagar. O
+    nome do arquivo e' do repo auditado: fora de [A-Za-z0-9._-] ele nao e' impresso."""
+    pasta = _dentro_da_raiz(raiz, RECIBO_PASTA)
+    if pasta is None or not pasta.is_dir() or (Path(raiz) / RECIBO_PASTA).is_symlink():
+        return
+    n = 0
+    for dp, dirs, nomes in os.walk(str(pasta), followlinks=False):
+        dirs.sort()
+        for nome in sorted(nomes):
+            completo = os.path.join(dp, nome)
+            if not nome.endswith(".json") or os.path.islink(completo) \
+                    or not os.path.isfile(completo):
+                continue
+            n += 1
+            if n > RECIBO_A4_MAX:
+                return
+            rel = os.path.relpath(completo, str(raiz)).replace(os.sep, "/")
+            if _recibo_citado(raiz, completo, rel, citados):
+                continue
+            r, erro = ler_recibo(completo)
+            erros = erros_formato_recibo(r) if erro is None else []
+            if erro is not None or erros:
+                desc = "inválido"
+                if any(x.startswith("recibo registra escrita") for x in erros):
+                    desc = ("inválido: escrita em host não local; a escrita no ambiente do "
+                            "cliente precisa ser reportada ao dono")
+            elif r["tipo"] == "idor_diferencial":
+                desc = f"veredito {veredito_idor(r)[0]}"
+            else:
+                desc = "matriz"
+            if all(_NOME_RECIBO.fullmatch(p) for p in rel.split("/")):
+                avisos.append(f"recibo sem achado: {rel} ({desc}); {_DESTINO_A4}")
+            else:
+                avisos.append(f"recibo sem achado: arquivo com nome fora de [A-Za-z0-9._-] em "
+                              f"{RECIBO_PASTA} ({desc}); {_DESTINO_A4}")
 
 
 def _git(raiz, *args):
@@ -2055,6 +2761,183 @@ def conferir_commit(dados, raiz, avisos, caminho=None, tem_anterior=False):
     return erros
 
 
+COBERTURA_ESTADO = ("medido", "parcial", "nao_medido")
+SUPERFICIE = ("rota-app-router", "pages-api", "server-action", "edge-function", "n8n-webhook")
+_CATEGORIAS_DEN = ("A1", "A2", "A3", "A4", "A5", "A6")
+_SHA40 = re.compile(r"[0-9a-fA-F]{40}")
+
+
+def _inteiro(x):
+    return isinstance(x, int) and not isinstance(x, bool) and x >= 0
+
+
+def _cat_id(x):
+    return str(x).strip().upper()
+
+
+def _curto(x):
+    r = repr(x)
+    return r if len(r) <= 40 else r[:37] + "..."
+
+
+def forma_denominador(den):
+    """O que falta para 'denominador' ser a saida do denominador.py (lista vazia = bem formado).
+    O campo vem do findings.json, dado nao confiavel: so' a forma e' conferida, e a unica
+    mensagem que repete texto dele (os avisos) passa por _limpo. O gerador nao importa o script (e' copiado sozinho)."""
+    if not isinstance(den, dict):
+        return ["não é um objeto"]
+    falta = []
+    if den.get("versao") != 1 or isinstance(den.get("versao"), bool):
+        falta.append("'versao' não é 1")
+    commit = den.get("commit")
+    if commit is not None and not (isinstance(commit, str) and _SHA40.fullmatch(commit)):
+        falta.append("'commit' não é null nem sha de 40 hex")
+    if not _inteiro(den.get("arquivos")):
+        falta.append("'arquivos' não é inteiro maior ou igual a 0")
+    cats = den.get("categorias")
+    if not (isinstance(cats, dict) and all(_inteiro(cats.get(c)) for c in _CATEGORIAS_DEN)):
+        falta.append("'categorias' sem A1 a A6 como inteiros")
+    sup = den.get("superficie")
+    if not (isinstance(sup, dict) and all(_inteiro(sup.get(k)) for k in SUPERFICIE)):
+        falta.append("'superficie' sem os 5 tipos como inteiros")
+    avs = den.get("avisos")
+    if not (isinstance(avs, list) and all(isinstance(x, str) and len(x) <= 300
+                                          and not _CONTROLE.search(x) for x in avs)):
+        falta.append("'avisos' não é lista de texto de uma linha até 300 caracteres")
+    return falta
+
+
+def _commit_do_denominador(den, dados, raiz, avisos):
+    """D8: o bloco herdado da auditoria anterior carrega o commit de meses atras. So' aviso:
+    quem commita a auditoria antes do --gravar nao teria como obedecer."""
+    bruto = dados.get("commit_auditado")
+    aud = bruto.strip().lower() if isinstance(bruto, str) else ""
+    if not _SHA.fullmatch(aud):
+        return
+    comm = den.get("commit")
+    if comm is None:
+        avisos.append("denominador contado fora de repositório git: não dá para saber de que "
+                      "código ele é")
+        return
+    comm = comm.lower()
+    if comm.startswith(aud) or aud.startswith(comm):
+        return
+    a12, b12 = comm[:12], aud[:12]
+    if not raiz:
+        avisos.append(f"denominador contado no commit {a12} e o commit_auditado é {b12}: sem "
+                      f"--raiz a diferença não foi conferida")
+        return
+    saida = _git(raiz, "diff", "--name-only", "-z", "--relative", comm, aud)
+    if saida is None:
+        avisos.append(f"denominador contado no commit {a12}: o git não comparou com o commit "
+                      f"auditado {b12}")
+        return
+    fora = [n for n in saida.split("\0") if n and not n.startswith(PASTA_AUDITORIA)]
+    if fora:
+        avisos.append(f"denominador contado no commit {a12}, e {len(fora)} arquivo(s) fora de "
+                      f"{PASTA_AUDITORIA} diferem do commit auditado {b12} — rode o "
+                      f"denominador.py --gravar de novo (bloco herdado da auditoria anterior "
+                      f"não vale para esta)")
+
+
+def erros_denominador(dados, raiz, avisos):
+    """O zero que nao e' zero: categoria aplicavel sem o que varrer, cobertura sem as duas
+    contagens e findings.json sem o numero que o denominador.py contou. Nunca traceback: o
+    JSON e' do auditor."""
+    erros = []
+    den = dados.get("denominador")
+    cobertura = dados.get("cobertura")
+    if cobertura is None:
+        cobertura = []
+    if not isinstance(cobertura, list):
+        erros.append("'cobertura' não é uma lista de linhas {categoria, estado, medido}")
+        cobertura = []
+    linhas = []
+    for i, c in enumerate(cobertura):
+        if not isinstance(c, dict):
+            erros.append(f"cobertura[{i}]: não é um objeto {{categoria, estado, medido}}")
+        else:
+            linhas.append((i, c))
+    por_cat = {}
+    for a in dados.get("achados") or []:
+        if isinstance(a, dict):
+            por_cat[_cat_id(a.get("categoria"))] = True
+    lista = dados.get("categorias")
+    declaradas = {}
+    for c in lista if isinstance(lista, list) else []:
+        if isinstance(c, dict) and c.get("id") is not None:
+            declaradas[_cat_id(c["id"])] = c
+    for i, c in linhas:
+        if c.get("estado") not in COBERTURA_ESTADO:
+            erros.append(f"cobertura[{i}]: estado {_curto(c.get('estado'))} inválido (use: "
+                         f"medido, parcial, nao_medido)")
+        if _cat_id(c.get("categoria")) not in declaradas:
+            erros.append(f"cobertura[{i}]: categoria {_curto(c.get('categoria'))} não está em "
+                         f"categorias[]")
+    com_linha = {_cat_id(c.get("categoria")) for _, c in linhas}
+    for cid, cat in declaradas.items():
+        if cat.get("aplicavel") is not False and cid not in com_linha:
+            erros.append(f"categoria {_limpo(cid, 20)}: aplicável e sem linha em cobertura[] — declare "
+                         f"medido, parcial ou nao_medido; calada, ela sai no PDF como 'nenhum "
+                         f"achado'")
+    for _, c in linhas:
+        cid = _cat_id(c.get("categoria"))
+        cidv = _limpo(cid, 20)
+        tres = [k for k in ("lidos", "triados", "total") if k in c]
+        if not tres:
+            if cid == "A3" and c.get("estado") == "medido":
+                erros.append("cobertura da A3 'medido' sem 'lidos', 'triados' e 'total' — a "
+                             "regra de ferro pede as duas contagens somando o total")
+            continue
+        if len(tres) < 3 or not all(_inteiro(c[k]) for k in tres):
+            erros.append(f"cobertura da {cidv}: 'lidos', 'triados' e 'total' vão juntos, como "
+                         f"inteiros")
+            continue
+        soma = c["lidos"] + c["triados"]
+        if soma > c["total"]:
+            erros.append(f"cobertura da {cidv}: lidos {c['lidos']} + triados {c['triados']} "
+                         f"passam do total {c['total']}")
+        elif soma < c["total"] and c.get("estado") == "medido":
+            erros.append(f"cobertura da {cidv}: lidos {c['lidos']} + triados {c['triados']} = "
+                         f"{soma}, e o total declarado é {c['total']} — com item sem ler, o "
+                         f"estado é parcial")
+        if (cid == "A3" and c.get("estado") == "medido" and c["total"] == 0
+                and "A3" not in por_cat):
+            erros.append("cobertura da A3 'medido' com total 0 e sem achado: sem handler "
+                         "nenhum a categoria não foi medida; use nao_medido ou parcial, "
+                         "dizendo qual")
+    if den is None:
+        erros.append("findings.json sem 'denominador' — rode python3 -I "
+                     "\"${CLAUDE_PLUGIN_ROOT}/skills/auditoria-seguranca/scripts/denominador.py\" "
+                     "--root . --gravar docs/security-audit/findings.json: sem ele, zero achado "
+                     "não se distingue de nada varrido")
+        return erros
+    falta = forma_denominador(den)
+    if falta:
+        erros.append("'denominador' não é a saída do denominador.py: " + "; ".join(falta))
+        return erros
+    for cid, cat in declaradas.items():
+        if (cat.get("aplicavel") is not False and den["categorias"].get(cid) == 0
+                and cid not in por_cat
+                and any(c.get("estado") == "medido" and _cat_id(c.get("categoria")) == cid
+                        for _, c in linhas)):
+            erros.append(f"categoria {_limpo(cid, 20)}: cobertura 'medido' sem achado, e nenhum arquivo do "
+                         f"repo entrou nos greps dela (denominador 0) — se a medição veio de "
+                         f"outra via (banco vivo, ferramenta, leitura à mão), o estado é parcial "
+                         f"dizendo qual; senão, nao_medido")
+    sup = den["superficie"]
+    piso = sum(sup[k] for k in SUPERFICIE)
+    for _, c in linhas:
+        if _cat_id(c.get("categoria")) == "A3" and _inteiro(c.get("total")) and c["total"] < piso:
+            erros.append(f"cobertura da A3: total {c['total']} é menor que os {piso} itens que o "
+                         f"denominador contou ({', '.join(f'{k} {sup[k]}' for k in SUPERFICIE)}) "
+                         f"— o total é o universo: item do inventário que não é handler entra "
+                         f"como triado, e função SQL exposta e ação de gateway somam por cima")
+    _commit_do_denominador(den, dados, raiz, avisos)
+    avisos.extend(f"denominador: {_limpo(x, 300)}" for x in den["avisos"])
+    return erros
+
+
 def verificar(dados, raiz=None, avisos=None, anterior=None, caminho=None):
     """Confere o que o schema promete em prosa. Devolve a lista de problemas.
 
@@ -2067,6 +2950,11 @@ def verificar(dados, raiz=None, avisos=None, anterior=None, caminho=None):
     """
     avisos = avisos if avisos is not None else []
     erros, ids = conferir_commit(dados, raiz, avisos, caminho, anterior is not None), {}
+    erros.extend(erros_denominador(dados, raiz, avisos))
+    citados = {}   # recibo -> achado que o cita primeiro (o resto e' o aviso A4)
+    if raiz and (Path(raiz) / RECIBO_PASTA).is_symlink():
+        erros.append(f"{RECIBO_PASTA.rstrip('/')} é link simbólico: a pasta dos recibos tem de "
+                     f"ser pasta de verdade dentro do repositório")
     # A 'data' do topo vira historico no commit: fora do formato, trava a auditoria seguinte.
     if _data(dados.get("data")) is None:
         erros.append(f"'data' {str(dados.get('data', '')).strip()!r} não é dd/mm/aaaa "
@@ -2095,6 +2983,7 @@ def verificar(dados, raiz=None, avisos=None, anterior=None, caminho=None):
                    for campo, cods in _invisiveis_em(a)]
         if nivel_evidencia(a) == "corroborado":
             erros.extend(erros_fonte(a, executadas, avisos))
+        erros.extend(erros_recibo(a, raiz, avisos, citados))
         # Data fora do formato caia na comparacao de texto ou passava sem ninguem ler.
         for campo in ("desde", "revisto_em"):
             valor = a.get(campo)
@@ -2131,6 +3020,8 @@ def verificar(dados, raiz=None, avisos=None, anterior=None, caminho=None):
                 erros += verificar_local(raiz, f"achado {ident} caminho[{i}]",
                                          passo.get("arquivo"), passo.get("linha"), None, avisos,
                                          antigo)
+    if raiz:
+        avisos_recibos_sem_achado(raiz, citados, avisos)
     for iss in dados.get("issues", []):
         for ref in iss.get("achados", []):
             if ref not in ids:
@@ -2180,7 +3071,7 @@ def servir_e_imprimir(html_txt, saida_pdf, chrome):
 
 def main():
     ap = argparse.ArgumentParser(description="Gera o PDF da auditoria de seguranca.")
-    ap.add_argument("findings", help="caminho do findings.json")
+    ap.add_argument("findings", nargs="?", help="caminho do findings.json")
     ap.add_argument("--out", help="caminho do PDF de saida")
     ap.add_argument("--html-only", action="store_true", help="so escreve o HTML")
     ap.add_argument("--verificar", action="store_true",
@@ -2193,7 +3084,18 @@ def main():
     ap.add_argument("--listar", action="store_true",
                     help="imprime um achado por linha (id, status, severidade, desde, local, "
                          "titulo) e sai")
+    ap.add_argument("--recibo", metavar="ARQUIVO",
+                    help="recalcula o veredito de um recibo de medicao (docs/security-audit/"
+                         "recibos/) e sai; exclusivo, nao le findings.json")
     args = ap.parse_args()
+    if args.recibo is not None:
+        if (args.findings or args.out or args.html_only or args.verificar or args.listar
+                or args.raiz or args.anterior):
+            ap.error("--recibo é exclusivo: não combina com findings, --out, --html-only, "
+                     "--verificar, --listar, --raiz nem --anterior")
+        raise SystemExit(saida_recibo(args.recibo))
+    if not args.findings:
+        ap.error("passe o findings.json ou --recibo <arquivo>")
     if not args.out and not args.verificar and not args.listar:
         ap.error("--out e' obrigatorio (ou rode so' com --verificar ou --listar)")
 
@@ -2201,7 +3103,7 @@ def main():
     try:
         dados = json.loads(Path(args.findings).read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise SystemExit(f"não consegui ler {args.findings}: {exc}")
+        raise SystemExit(f"não consegui ler {_limpo(args.findings, 200)}: {_limpo(exc, 200)}")
     if not isinstance(dados, dict):
         raise SystemExit(f"{args.findings} não é um findings.json (objeto JSON)")
     if args.listar:
@@ -2218,34 +3120,35 @@ def main():
     # e mudaria o veredito sem ninguem notar. Falha alto.
     for a in achados:
         ident = a.get("id", "?")
+        idn = _limpo(ident if isinstance(ident, (str, int)) else repr(ident), 40)
         # Id vira chave de dicionario no --verificar e no par com a auditoria anterior.
         if ident is not None and not isinstance(ident, (str, int)):
-            raise SystemExit(f"achado com 'id' {ident!r}: tem de ser texto ou número")
+            raise SystemExit(f"achado com 'id' {_limpo(repr(ident), 60)}: tem de ser texto ou número")
         ev = a.get("evidencia")
         if ev is not None and str(ev).strip().lower() not in EVIDENCIA:
-            raise SystemExit(f"achado {ident}: evidencia invalida {ev!r} "
+            raise SystemExit(f"achado {idn}: evidencia invalida {_limpo(repr(ev), 60)} "
                              f"(use: {', '.join(EVIDENCIA)})")
         # Severidade e' comparada crua no veredito, na cor e no gate da contraevidencia:
         # "Alta" ou "alta " sairia do calculo sem aviso. Enum exato, como o schema escreve.
         sev = a.get("severidade")
         if sev is not None and sev not in SEV:
-            raise SystemExit(f"achado {ident}: severidade invalida {sev!r} "
+            raise SystemExit(f"achado {idn}: severidade invalida {_limpo(repr(sev), 60)} "
                              f"(use, sem acento e minuscula: {', '.join(SEV)})")
         st = a.get("status")
         if st is not None and str(st).strip().lower() not in STATUS_ROTULO:
-            raise SystemExit(f"achado {ident}: status invalido {st!r} "
+            raise SystemExit(f"achado {idn}: status invalido {_limpo(repr(st), 60)} "
                              f"(use: {', '.join(STATUS_ROTULO)})")
         # Sem isso a secao "A validar" sai vazia e o falso positivo vira opiniao.
         st = status_achado(a)
         if st == "a_validar" and not str(a.get("bloqueio", "")).strip():
-            raise SystemExit(f"achado {ident}: a_validar exige 'bloqueio' (o fato exato que falta)")
+            raise SystemExit(f"achado {idn}: a_validar exige 'bloqueio' (o fato exato que falta)")
         if st in STATUS_COM_MOTIVO and not str(a.get("motivo", "")).strip():
-            raise SystemExit(f"achado {ident}: status {st} exige 'motivo'")
+            raise SystemExit(f"achado {idn}: status {st} exige 'motivo'")
         # Sem isso o PDF sai com control ID inventado etiquetado num achado provado;
         # o --verificar e' opcional, esta checagem nao pode ser.
         comp_erros = erros_compliance(a) + erros_campos_juiz(a)
         if comp_erros:
-            raise SystemExit("\n".join(comp_erros))
+            raise SystemExit("\n".join(_limpo(x, 300) for x in comp_erros))
 
     anterior = carregar_anterior(args.anterior, dados) if args.anterior else None
     if args.verificar:
@@ -2254,16 +3157,19 @@ def main():
             raise SystemExit(f"--raiz nao e' um diretorio: {raiz}")
         avisos = []
         problemas = verificar(dados, raiz, avisos, anterior, args.findings)
+        # Texto do alvo dentro de uma mensagem nunca abre linha nova nem muda o terminal.
         for x in avisos:
-            print(f"AVISO: {x}", file=sys.stderr)
+            print(f"AVISO: {_limpo(x, 1500)}", file=sys.stderr)
         for x in problemas:
-            print(f"VERIFICAR: {x}", file=sys.stderr)
+            print(f"VERIFICAR: {_limpo(x, 1500)}", file=sys.stderr)
         if problemas:
             raise SystemExit(f"{len(problemas)} problema(s) no findings.json - corrija antes de gerar.")
         if raiz:
             print(f"Verificacao: ok - arquivo, linhas e trecho conferidos contra {raiz}.")
         else:
-            print("Verificacao: referencias ok. Codigo NAO conferido (passe --raiz <repo>).")
+            nao_abertos = sum(1 for a in achados if a.get("recibo") is not None)
+            print("Verificacao: referencias ok. Codigo NAO conferido (passe --raiz <repo>)."
+                  + (f" Recibos NAO abertos: {nao_abertos}." if nao_abertos else ""))
         if anterior is not None and not anterior["achados"]:
             print("Auditoria anterior: o findings.json antigo não tinha achados, nada a carregar.")
         elif anterior is not None:
@@ -2280,13 +3186,13 @@ def main():
     html_path.write_text(html_txt, encoding="utf-8")
 
     gate, motivo = calcular_veredito(dados.get("achados", []))
-    print(f"Veredito: {gate} — {motivo}")
+    print(f"Veredito: {gate} — {_limpo(motivo, 300)}")
     pendentes = sum(1 for a in dados.get("achados", []) if status_achado(a) == "a_validar")
     if pendentes:
         print(f"A validar: {pendentes} hipotese(s) bloqueada(s) por fato fora do codigo.")
     if redacoes[0]:
         print(f"Redacao: {redacoes[0]} segredo(s) mascarado(s) no relatorio.")
-    sem_medida = [f.get("nome", "?") for f in dados.get("ferramentas", [])
+    sem_medida = [_limpo(f.get("nome", "?"), 40) for f in dados.get("ferramentas", [])
                   if str(f.get("estado", "")).strip().lower() in ESTADO_SEM_MEDIDA]
     if sem_medida:
         print(f"ATENCAO: superficie nao medida - {', '.join(sem_medida)} nao rodou.")

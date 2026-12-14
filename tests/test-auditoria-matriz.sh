@@ -16,10 +16,9 @@
 #      recusado), apikey inválida e 401/403 da borda (HTML do WAF) saem "não medido", senão a
 #      matriz inteira "negado" de um token vencido passaria por medição (casos 13 a 15).
 #
-# O mesmo servidor de mentira serve os corpos do IDOR diferencial: o bloco `ler()` é extraído do
-# corroborar-dinamico.md e rodado como está escrito, em bash e em zsh, e o teste aplica a regra
-# de prova da seção aos campos que ele imprime (casos 16 a 18). O caso 20 passa cada exemplo de
-# `fonte` do reference pelo `--verificar` do gerador.
+# O IDOR diferencial (medição, veredito e o bloco do reference) é testado em
+# `tests/test-auditoria-sonda-idor.sh`. O caso 20 passa cada exemplo de `fonte` do reference
+# pelo `--verificar` do gerador.
 #
 # O teste não aborta quando o script falta: roda todos os casos e conta as falhas, para que a
 # execução antes do script mostre cada asserção caindo.
@@ -34,8 +33,8 @@ REFMD="$RAIZ/plugin/skills/auditoria-seguranca/references/corroborar-dinamico.md
 falhas=0
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/auditoria-matriz.XXXXXX")"
 [ -n "$TMP" ] && [ -d "$TMP" ] || { echo "mktemp -d falhou — abortando"; exit 2; }
-MOCK_PID=""
-trap '[ -n "$MOCK_PID" ] && { kill "$MOCK_PID" 2>/dev/null; wait "$MOCK_PID" 2>/dev/null; }; rm -rf "$TMP"' EXIT
+MOCK_PID=""; DRIP_PID=""
+trap '[ -n "$MOCK_PID" ] && { kill "$MOCK_PID" 2>/dev/null; wait "$MOCK_PID" 2>/dev/null; }; [ -n "$DRIP_PID" ] && { kill "$DRIP_PID" 2>/dev/null; wait "$DRIP_PID" 2>/dev/null; }; rm -rf "$TMP"' EXIT
 ok()      { printf '  ok    %s\n' "$1"; }
 falha()   { printf '  FALHA %s\n' "$1"; falhas=$((falhas+1)); }
 tem()     { case "$2" in *"$1"*) ok "$3" ;; *) falha "$3 (não achei '$1')" ;; esac; }
@@ -64,8 +63,8 @@ PUB="sb_publishable_FALSO$(printf 'p%.0s' $(seq 1 20))assinatura"
 # PostgREST, a negativa da API vem com content-type JSON: 401 para JWT expirado, e na tabela
 # "restrita" (sem privilégio) 401 para o anon e 403 para quem está autenticado. Como o gateway,
 # apikey desconhecida leva 401 JSON em tudo. Responde também o /auth/v1/settings do controle da
-# apikey (o arquivo de modo troca a resposta: 404, 403html, 429, 500) e as rotas /idor-<cenário>/ do
-# IDOR diferencial. Grava método, caminho e se a apikey chegou.
+# apikey (o arquivo de modo troca a resposta: 404, 403html, 429, 500). Grava método, caminho e se a
+# apikey chegou.
 cat > "$TMP/cfg.py" <<EOF
 TOKENS = {"$ANON": "anon", "$PUB": "anon", "$JA": "A", "$JB": "B", "$JADM": "admin", "$JEXP": "expirado"}
 EOF
@@ -74,39 +73,6 @@ import http.server, sys, os, importlib.util
 spec = importlib.util.spec_from_file_location("cfg", sys.argv[1]); cfg = importlib.util.module_from_spec(spec); spec.loader.exec_module(cfg)
 LOG, MODO = sys.argv[3], sys.argv[4]
 CONTAGEM = {"pedidos": {"anon": 0, "A": 3, "B": 2, "admin": 5}, "perfis": {"anon": 7, "A": 7, "B": 7, "admin": 7}}
-# Corpos do IDOR diferencial, por cenário e id: (status, content-type, corpo). "*" é qualquer
-# outro id, e {id} no corpo ecoa o id pedido.
-JS, HTML, TXT = "application/json", "text/html", "text/plain"
-NAO_ACHOU = (404, JS, '{"error":"not found"}')
-REG_A = (200, JS, '{"id":"1001","cliente":{"nome":"A"},"itens":[{"sku":"x1"}]}')
-REG_B = (200, JS, '{"id":"2002","cliente":{"nome":"B"},"itens":[{"sku":"y2"}]}')
-IDOR = {
-    "real":     {"1001": REG_A, "2002": REG_B, "*": NAO_ACHOU},
-    # (a) a negativa ecoa o id da vítima: cita o id, hash próprio, e não é registro
-    "negativa": {"1001": (200, JS, '{"id":"1001","cliente":"A"}'), "2002": (403, JS, '{"error":"forbidden","id":"2002"}'), "*": NAO_ACHOU},
-    # (b) IDOR real em que o 404 ecoa o id pedido
-    "eco404":   {"1001": REG_A, "2002": REG_B, "*": (404, TXT, "pedido {id} nao encontrado")},
-    # (c) o id 7 só "aparece" dentro de 10:17:30; o registro devolvido não é o da vítima
-    "substr":   {"88": (200, JS, '{"id":"88","criado":"2026-11-07T10:17:00"}'), "7": (200, JS, '{"id":"89","criado":"2026-11-07T10:17:30"}'), "*": NAO_ACHOU},
-    # id com ponto: como regex, 2.02 casaria 2x02
-    "regex":    {"1001": (200, JS, '{"id":"1001","cliente":"A"}'), "2.02": (200, JS, '{"id":"2x02","cliente":"B"}'), "*": NAO_ACHOU},
-    "generica": {"*": (200, HTML, "<html><p>pedido {id} em processamento</p></html>")},
-    "igual":    {"1001": REG_A, "2002": REG_A, "*": NAO_ACHOU},
-    "fantasma": {"1001": (200, JS, '{"id":"1001","cliente":"A"}'), "2002": (200, JS, '{"id":"2002","cliente":"B"}'), "*": (200, JS, '{"id":null,"cliente":null}')},
-    "html":     {"1001": (200, HTML, "<html><h1>Pedido 1001</h1><p>cliente A</p></html>"), "2002": (200, HTML, "<html><h1>Pedido 2002</h1><p>cliente B</p></html>"), "*": (404, HTML, "<html>nao encontrado</html>")},
-    # negativa mascarada: as mesmas chaves do registro, valores anulados para quem não tem acesso
-    "mascarada": {"1001": (200, JS, '{"id":"1001","nome":"Ana","email":"ana@exemplo.test","doc":"000"}'), "2002": (200, JS, '{"id":"2002","nome":null,"email":null,"doc":null}'), "*": NAO_ACHOU},
-    # negativa em HTML que ecoa o id, com 404 que também ecoa
-    "htmlneg":  {"1001": (200, HTML, "<html><h1>Pedido 1001</h1><p>cliente A</p></html>"), "2002": (403, HTML, "<html>Sem acesso ao pedido 2002</html>"), "*": (404, HTML, "<html>Pedido {id} nao existe</html>")},
-    # IDOR real em que um campo opcional muda a forma (lista vazia não tem as chaves dos itens)
-    "opcional": {"1001": (200, JS, '{"id":"1001","nome":"Ana","itens":[{"sku":"a"}]}'), "2002": (200, JS, '{"id":"2002","nome":"Bia","itens":[]}'), "*": NAO_ACHOU},
-    # a mesma página para qualquer id que o ator pede, mudando só o eco; o inexistente é outra
-    "ecoid":    {"1001": (200, HTML, "<html>pedido {id}: cliente A</html>"), "2002": (200, HTML, "<html>pedido {id}: cliente A</html>"), "*": (404, HTML, "<html>nao encontrado</html>")},
-    # o mesmo em JSON: o handler devolve o dado de quem pede e ecoa o id da rota
-    "jsonecoid": {"1001": (200, JS, '{"id":"{id}","nome":"Ana","email":"ana@exemplo.test"}'), "2002": (200, JS, '{"id":"{id}","nome":"Ana","email":"ana@exemplo.test"}'), "*": NAO_ACHOU},
-    # rota que não devolve o id no corpo (perfil, configurações)
-    "semid":    {"1001": (200, JS, '{"nome":"Ana","email":"ana@exemplo.test"}'), "2002": (200, JS, '{"nome":"Bia","email":"bia@exemplo.test"}'), "*": NAO_ACHOU},
-}
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def _papel(self):
@@ -135,6 +101,11 @@ class H(http.server.BaseHTTPRequestHandler):
         if t == "restrita": return self._responde(401 if p == "anon" else 403)
         if t == "segredo": return self._responde(401 if p == "anon" else 200, None if p == "anon" else "*/1")
         if t == "semrange": return self._responde(200)
+        # Content-Range hostil ou torto: o total vem do servidor do cliente e vai para a saída e o recibo.
+        if t == "gigante": return self._responde(200, "0-0/" + "9" * 60000)
+        if t == "treze": return self._responde(200, "0-0/" + "1" * 13)
+        if t == "doze": return self._responde(200, "0-0/" + "9" * 12)
+        if t == "naonum": return self._responde(200, "0-0/abc")
         n = CONTAGEM.get(t, {}).get(p)
         if n is None: return self._responde(404)
         self._responde(200, ("0-%d/%d" % (n - 1, n)) if n else "*/0")
@@ -148,13 +119,6 @@ class H(http.server.BaseHTTPRequestHandler):
             if modo == "429": return self._responde(429, corpo=b"{}")
             if modo == "500": return self._responde(500, corpo=b"{}")
             return self._responde(200 if cfg.TOKENS.get(self.headers.get("apikey") or "") == "anon" else 401, corpo=b"{}")
-        if caminho.startswith("/idor-"):
-            self._registra()
-            if self._papel() != "A": return self._responde(401, corpo=b'{"message":"sem sessao"}')
-            cen, ident = caminho[6:].split("/", 1)[0], caminho.rsplit("/", 1)[-1]
-            rotas = IDOR.get(cen, {})
-            codigo, ctype, corpo = rotas.get(ident) or rotas.get("*") or (404, JS, "{}")
-            return self._responde(codigo, corpo=corpo.replace("{id}", ident).encode(), ctype=ctype)
         self.do_HEAD()
     def _escrita(self):
         self._registra(); p = self._papel()
@@ -439,140 +403,13 @@ tem "op=SELECT papel=A tabela=borda resultado=nao_medido http=403 motivo=borda" 
 nao_tem "tabela=borda resultado=negado" "$saida" "403 da borda nunca sai negado"
 tem "op=SELECT papel=anon tabela=segredo resultado=negado http=401" "$saida" "401 JSON da API segue negado"
 
-awk '/^## IDOR diferencial/{a=1} a && /^```bash/{b=1; next} b && /^```/{exit} b' "$REFMD" > "$TMP/ler.sh"
-mkdir -p "$TMP/home-idor" "$TMP/home-vazio" "$TMP/home-vencido" "$TMP/tmp-idor"
-echo "export MATRIZ_JWT_A='$JA'" > "$TMP/home-idor/.matriz-auditoria.conf"
-echo "MATRIZ_JWT_B=$JB" > "$TMP/home-vazio/.matriz-auditoria.conf"
-echo "MATRIZ_JWT_A=$JEXP" > "$TMP/home-vencido/.matriz-auditoria.conf"
-SH_IDOR=bash
-idor() { # idor <cenário> <id próprio> <id vítima> <id inexistente> — roda o bloco inteiro
-  env -i PATH="$PATH" HOME="${HOME_IDOR:-$TMP/home-idor}" TMPDIR="$TMP/tmp-idor" BASE="$URL/idor-$1" \
-    ID_PROPRIO="$2" ID_VITIMA="$3" ID_INEXISTENTE="$4" "$SH_IDOR" "$TMP/ler.sh" 2>&1
-}
-campo() { # campo <saída> <rótulo> <nome> — o valor de nome= na linha do rótulo
-  printf '%s\n' "$1" | awk -v r="$2" -v k="$3=" '$1 == r { for (i = 2; i <= NF; i++) if (index($i, k) == 1) print substr($i, length(k) + 1) }'
-}
-# A regra da seção "O corpo decide, não o status", aplicada só aos campos impressos, na ordem
-# em que o reference a escreve: pré-condição (nada medido, ou rota que não devolve o id), "não é
-# prova", "é prova", e o resto é inconclusivo.
-veredito() {
-  local s="$1" hp hv fp fv fx sp sv np nv ni cp cv up uv x v2xx=0 json=1
-  hp="$(campo "$s" proprio http)"; hv="$(campo "$s" vitima http)"
-  fp="$(campo "$s" proprio forma)"; fv="$(campo "$s" vitima forma)"; fx="$(campo "$s" inexistente forma)"
-  sp="$(campo "$s" proprio sha)"; sv="$(campo "$s" vitima sha)"
-  np="$(campo "$s" proprio sha_norm)"; nv="$(campo "$s" vitima sha_norm)"; ni="$(campo "$s" inexistente sha_norm)"
-  cp="$(campo "$s" proprio cita_id)"; cv="$(campo "$s" vitima cita_id)"
-  up="$(campo "$s" proprio nulos)"; uv="$(campo "$s" vitima nulos)"
-  for x in "$hp" "$hv" "$fp" "$fv" "$fx" "$sp" "$sv" "$np" "$nv" "$ni" "$cp" "$cv" "$up" "$uv"; do [ -n "$x" ] || { echo SEM_CAMPOS; return; }; done
-  case "$hp" in 2??) ;; *) echo NADA_MEDIDO; return ;; esac
-  [ "$cp" -gt 0 ] || { echo ROTA_SEM_ID; return; }
-  case "$hv" in 2??) v2xx=1 ;; esac
-  case "$fp" in nao_json|sem_chaves) json=0 ;; esac
-  # 2. não é prova
-  if [ "$sv" = "$sp" ] || [ "$nv" = "$ni" ]; then echo NAO_PROVA; return; fi
-  if [ "$fv" != "$fp" ] && [ "$v2xx" = 0 ]; then echo NAO_PROVA; return; fi
-  if [ "$json" = 1 ] && [ "$fx" = "$fp" ]; then echo NAO_PROVA; return; fi
-  if [ "$json" = 0 ] && [ "$fv" = "$fp" ] && { [ "$v2xx" = 0 ] || [ "$hv" != "$hp" ]; }; then echo NAO_PROVA; return; fi
-  # 3 e 4. é prova (JSON) ou prova mais fraca (não JSON); 5. o resto é inconclusivo
-  if [ "$fv" != "$fp" ] || [ "$cv" -eq 0 ] || [ "$nv" = "$np" ]; then echo INCONCLUSIVO
-  elif [ "$json" = 1 ]; then if [ "$uv" -le "$up" ]; then echo PROVA; else echo INCONCLUSIVO; fi
-  elif [ "$nv" != "$np" ] && [ "$np" != "$ni" ]; then echo PROVA_FRACA
-  else echo INCONCLUSIVO; fi
-}
-cenario() { # cenario <esperado> <descrição> <cenário> <ids...>
-  local esp="$1" desc="$2" s v; shift 2
-  s="$(idor "$@")"; v="$(veredito "$s")"
-  [ "$v" = "$esp" ] && ok "$SH_IDOR: $desc: $esp" || falha "$SH_IDOR: $desc: esperado $esp, veio $v [$(printf '%s' "$s" | tr '\n' '|')]"
-}
-# Um servidor que aceita a conexão e nunca responde: o curl de ler() fica parado com o corpo aberto.
-python3 -I -c 'import socket, sys, time
-s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(4)
-open(sys.argv[1], "w").write(str(s.getsockname()[1])); time.sleep(60)' "$TMP/porta-muda.tmp" &
-MUDO_PID=$!
-for _ in $(seq 1 50); do [ -s "$TMP/porta-muda.tmp" ] && break; sleep 0.1; done
-MUDA="$(cat "$TMP/porta-muda.tmp" 2>/dev/null)"
-
-for SH_IDOR in bash zsh; do
-command -v "$SH_IDOR" >/dev/null 2>&1 || { echo "== 16-18. $SH_IDOR não instalado: pulado =="; continue; }
-echo "== 16. IDOR diferencial: o bloco ler() do reference, como está escrito ($SH_IDOR) =="
-[ -s "$TMP/ler.sh" ] && ok "bloco ler() extraído do corroborar-dinamico.md" || falha "não achei o bloco bash da seção IDOR diferencial"
-: > "$TMP/reqs.log"
-saida="$(idor real 1001 2002 9999)"
-tem "proprio http=200 bytes=" "$saida" "linha do próprio com status e bytes"
-tem "inexistente http=404" "$saida" "linha do inexistente com o status"
-for k in cita_id forma nulos sha sha_norm; do
-  [ -n "$(campo "$saida" vitima "$k")" ] && ok "ler() imprime $k=" || falha "ler() não imprime $k="
-done
-nao_tem "cliente" "$saida" "o corpo não aparece na saída"
-nao_tem "sku" "$saida" "nem nome de chave do corpo"
-sem_token "$saida" "ler()"
-[ -z "$(ls -A "$TMP/tmp-idor")" ] && ok "o corpo baixado é apagado do disco" || falha "sobrou arquivo de corpo em TMPDIR"
-reqs="$(cat "$TMP/reqs.log")"
-tem "GET /idor-real/api/pedidos/2002 host=127.0.0.1:$PORTA apikey=nao papel=A" "$reqs" "o GET sai com o Bearer do ator lido do .conf"
-nao_tem "POST" "$reqs" "ler() só faz GET"
-cenario PROVA        "IDOR verdadeiro (registro da vítima, 404 JSON no inexistente)" real 1001 2002 9999
-cenario NAO_PROVA    "(a) negativa que ecoa o id da vítima"                          negativa 1001 2002 9999
-cenario PROVA        "(b) IDOR real com 404 que ecoa o id pedido"                    eco404 1001 2002 9999
-cenario INCONCLUSIVO "(c) id 7 só como pedaço de 10:17:30"                           substr 88 7 9999
-cenario INCONCLUSIVO "id com ponto não é regex (2.02 não casa 2x02)"                 regex 1001 2.02 9999
-cenario NAO_PROVA    "página genérica que ecoa o id nas três"                        generica 1001 2002 9999
-cenario NAO_PROVA    "vítima igual ao próprio (o handler ignora o id)"               igual 1001 2002 9999
-cenario NAO_PROVA    "inexistente com a forma de registro"                           fantasma 1001 2002 9999
-cenario PROVA_FRACA  "HTML nas três: decide pelo corpo normalizado, prova fraca"     html 1001 2002 9999
-cenario INCONCLUSIVO "negativa mascarada: mesmas chaves, valores anulados"           mascarada 1001 2002 9999
-cenario NAO_PROVA    "negativa em HTML que ecoa o id (403 na vítima)"                htmlneg 1001 2002 9999
-cenario INCONCLUSIVO "campo opcional muda a forma, vítima 200 citando o id"          opcional 1001 2002 9999
-cenario INCONCLUSIVO "HTML igual ao do próprio, mudando só o eco do id"              ecoid 1001 2002 9999
-cenario INCONCLUSIVO "JSON igual ao do próprio, mudando só o eco do id"              jsonecoid 1001 2002 9999
-cenario ROTA_SEM_ID  "rota que não devolve o id no corpo (próprio 200, cita_id=0)"   semid 1001 2002 9999
-HOME_IDOR="$TMP/home-vencido" cenario NADA_MEDIDO "token do ator vencido: 401 nas três" real 1001 2002 9999
-[ "$(campo "$(idor substr 88 7 9999)" vitima cita_id)" = 0 ] && ok "cita_id é token: 7 não casa dentro de 10:17:30" || falha "cita_id casou o id como substring"
-[ "$(campo "$(idor html 1001 2002 9999)" vitima forma)" = nao_json ] && ok "corpo HTML sai forma=nao_json" || falha "corpo HTML sem forma=nao_json"
-[ "$(campo "$(idor mascarada 1001 2002 9999)" vitima nulos)" = 3 ] && ok "nulos conta as folhas anuladas (3)" || falha "nulos da vítima mascarada não é 3"
-
-echo "== 17. ler() sem token ou sem id: aborta sem requisição ($SH_IDOR) =="
-: > "$TMP/reqs.log"
-saida="$(HOME_IDOR="$TMP/home-vazio" idor real 1001 2002 9999)"
-tem "nada foi pedido" "$saida" "sem MATRIZ_JWT_A no .conf, ler() aborta"
-[ ! -s "$TMP/reqs.log" ] && ok "nenhuma requisição anônima saiu" || falha "ler() pediu sem token: $(head -1 "$TMP/reqs.log")"
-: > "$TMP/reqs.log"
-saida="$(idor real 1001 "" 9999)"
-nao_tem "GET /idor-real/api/pedidos/ " "$(cat "$TMP/reqs.log")" "id vazio não vira GET na coleção inteira"
-
-echo "== 18. ler(): id com [ ] não vira várias requisições; shell morto não deixa o corpo ($SH_IDOR) =="
-: > "$TMP/reqs.log"
-saida="$(idor real '100[1-3]' 2002 9999)"
-reqs="$(cat "$TMP/reqs.log")"
-tem "GET /idor-real/api/pedidos/100[1-3] " "$reqs" "o id com colchetes vai literal na URL"
-nao_tem "pedidos/1002" "$reqs" "nenhum GET em id que ninguém pediu"
-[ "$(conta "GET /idor-real/" "$reqs")" = 3 ] && ok "três chamadas de ler(), três requisições" || falha "esperado 3 GET, veio $(conta "GET /idor-real/" "$reqs")"
-# O bloco roda em grupo de processos próprio e leva SIGTERM no grupo, como num timeout ou Ctrl-C.
-env -i PATH="$PATH" HOME="$TMP/home-idor" TMPDIR="$TMP/tmp-idor" BASE="http://127.0.0.1:$MUDA" ID_PROPRIO=1001 ID_VITIMA=2002 ID_INEXISTENTE=9999 \
-  python3 -I -c 'import os, sys; os.setpgrp(); os.execvp(sys.argv[1], sys.argv[1:])' "$SH_IDOR" "$TMP/ler.sh" >/dev/null 2>&1 &
-GRUPO=$!
-for _ in $(seq 1 50); do [ -n "$(ls -A "$TMP/tmp-idor")" ] && break; sleep 0.1; done
-# Sem isto a asserção de "apagado" seria cega: mktemp sem template ignora o TMPDIR no macOS.
-[ -n "$(ls -A "$TMP/tmp-idor")" ] && ok "o corpo é gravado dentro do TMPDIR" || falha "o corpo não foi para o TMPDIR (mktemp sem template?)"
-{ kill -TERM -- "-$GRUPO"; wait "$GRUPO"; } 2>/dev/null
-for _ in $(seq 1 30); do [ -z "$(ls -A "$TMP/tmp-idor")" ] && break; sleep 0.1; done
-[ -z "$(ls -A "$TMP/tmp-idor")" ] && ok "shell interrompido no meio: o corpo é apagado" || falha "shell interrompido deixou o corpo em TMPDIR"
-find "$TMP/tmp-idor" -type f -delete
-done
-kill "$MUDO_PID" 2>/dev/null; wait "$MUDO_PID" 2>/dev/null
-com="$(/usr/bin/grep -nE '(^|[[:space:]])#.*[<>]' "$TMP/ler.sh")"
-[ -z "$com" ] && ok "nenhum comentário do bloco tem < ou > (colado em zsh interativo viraria redirecionamento)" || falha "comentário com < ou > no bloco: $com"
-# Os outros blocos: o aviso vale para a página inteira, e as duas linhas que quebravam caladas.
+# O bloco do reference e o IDOR diferencial ficam em test-auditoria-sonda-idor.sh. Aqui, os
+# outros blocos: o aviso vale para a página inteira, e as duas linhas que quebravam caladas.
 awk '/^## /{exit} 1' "$REFMD" | /usr/bin/grep -q 'zsh interativo' && ok "o aviso do zsh interativo abre o reference, antes da primeira seção" || falha "o aviso do zsh interativo não está no começo do reference"
 com="$(/usr/bin/grep -nE '^[[:space:]]*SENHA_SEED=.*[[:space:]]#' "$REFMD")"
 [ -z "$com" ] && ok "a atribuição de SENHA_SEED não tem comentário na mesma linha" || falha "SENHA_SEED com comentário na linha (em zsh interativo a variável fica vazia): $com"
 com="$(/usr/bin/grep -nE '#.*rpc_local.*[<>]' "$REFMD")"
 [ -z "$com" ] && ok "o comentário de rpc_local não tem < nem >" || falha "comentário de rpc_local com < ou >: $com"
-# O texto das regras que o veredito() acima espelha.
-regras="$(awk '/^\*\*O corpo decide/{a=1} a && /^Com corpo JSON e a mesma forma/{exit} a' "$REFMD" | tr '\n' ' ' | tr -s ' ')"
-tem "o \`sha_norm\` dela difere do do próprio" "$(awk '/^3\. /{a=1} /^4\. /{exit} a' "$REFMD" | tr '\n' ' ' | tr -s ' ')" "a prova em JSON (passo 3) pede sha_norm diferente do do próprio"
-tem "em JSON ou não" "$regras" "igual ao próprio fora o eco do id é Inconclusivo em JSON ou não"
-tem "a rota não devolve o id no corpo" "$regras" "próprio 2xx com cita_id=0 tem veredito próprio no passo 1"
-tem "sozinha não sobe para \`corroborado\`" "$regras" "prova fraca sozinha não sobe para corroborado"
 
 echo "== 19. matriz --escrita: filtro com { } vai intacto, uma requisição por papel =="
 : > "$TMP/reqs.log"
@@ -609,6 +446,285 @@ done < "$TMP/fontes.tsv"
 r="$(verifica_fonte requisicao "matriz-supabase op=SELECT papel=B tabela=pedidos resultado=3 http=200 url=https://abc.supabase.co/rest/v1/pedidos")"
 [ -n "$r" ] && ok "controle: a linha da célula crua é reprovada como fonte" || falha "o --verificar aceitou a linha da célula crua (o caso 20 não mede nada)"
 nao_tem "a linha da célula" "$(cat "$REFMD")" "o reference não manda colar a linha da célula em fonte"
+
+# --recibo: o JSON com os metadados das células. Roda num cwd real (pwd -P): o script recusa
+# pasta-pai que seja link ou que saia do diretório atual, e o TMPDIR do macOS passa por link.
+RC="$(mkdir -p "$TMP/cwd" && cd "$TMP/cwd" && pwd -P)"
+RD=docs/security-audit/recibos # o único lugar onde --recibo grava
+rrecibo() { ( cd "$RC" && roda "$@" ); } # rrecibo <url> [args...]: roda dentro do cwd real
+# pj <arquivo> <código python sobre d>: imprime o que o código imprimir; erro vira texto "ERRO ..."
+pj() {
+  python3 -I -c 'import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+    exec(sys.argv[2])
+except Exception as e:
+    print("ERRO", type(e).__name__)' "$1" "$2"
+}
+gera() { ( cd "$RC" && python3 -I "$GERADOR" --recibo "$1" 2>&1 ); } # saída do gerador sobre um recibo
+
+echo "== 21. --recibo (leitura): uma célula por papel e tabela, sem segredo =="
+rm -rf "$RC/docs"; : > "$TMP/reqs.log"
+saida="$(rrecibo "$URL" --recibo "$RD/r1.json" pedidos perfis)"; rc=$?
+[ "$rc" -eq 0 ] && ok "leitura com --recibo sai 0" || falha "leitura com --recibo: exit esperado 0, veio $rc"
+[ "$(printf '%s\n' "$saida" | tail -1)" = "recibo=$RD/r1.json" ] && ok "a saída termina com recibo=<caminho>" || falha "última linha: $(printf '%s\n' "$saida" | tail -1)"
+[ -f "$RC/$RD/r1.json" ] && ok "o arquivo foi gravado" || falha "r1.json não existe"
+r="$(pj "$RC/$RD/r1.json" 'c = {(x["papel"], x["tabela"], x["op"]): (x["resultado"], x["http"]) for x in d["celulas"]}
+chaves = sorted(d)
+ok = (chaves == ["celulas", "controle", "esquema", "host", "modo", "porta", "quando", "tipo", "versao"]
+      and d["versao"] == 1 and d["tipo"] == "matriz_supabase" and d["modo"] == "leitura"
+      and d["esquema"] == "http" and d["host"] == "127.0.0.1" and isinstance(d["porta"], int)
+      and d["controle"] == {"resultado": "ok", "http": 200}
+      and len(d["celulas"]) == 8 and all(sorted(x) == ["http", "op", "papel", "resultado", "tabela"] for x in d["celulas"])
+      and c[("A", "pedidos", "SELECT")] == ("3", 200) and c[("B", "pedidos", "SELECT")] == ("2", 200)
+      and c[("anon", "pedidos", "SELECT")] == ("0", 200) and c[("admin", "perfis", "SELECT")] == ("7", 200)
+      and d["quando"][4] == "-" and d["quando"].endswith("Z"))
+print("OK" if ok else "DIFERENTE", chaves, d["porta"])')"
+case "$r" in OK*) ok "JSON com as chaves da spec, controle ok/200 e as 8 células com resultado e http da linha impressa" ;; *) falha "conteúdo do recibo: $r" ;; esac
+r="$(pj "$RC/$RD/r1.json" 'print(d["porta"])')"
+[ "$r" = "$PORTA" ] && ok "a porta do recibo é a do SUPABASE_URL ($PORTA)" || falha "porta do recibo: $r (esperado $PORTA)"
+arq="$(cat "$RC/$RD/r1.json")"
+sem_token "$arq" "o arquivo do recibo"
+nao_tem '"url"' "$arq" "o recibo não tem url"
+nao_tem '"metodo"' "$arq" "o recibo não tem metodo"
+nao_tem "rest/v1" "$arq" "o recibo não traz a URL de nenhuma célula"
+r="$(gera "$RD/r1.json")"
+tem "tabela=pedidos op=SELECT medidos=4 positivos=3 sustenta=sim" "$r" "o gerador --recibo aceita e dá sustenta=sim em pedidos"
+tem "tipo=matriz_supabase modo=leitura host=127.0.0.1 controle=ok" "$r" "o gerador lê o modo, o host e o controle"
+saida2="$(rrecibo "$URL" pedidos perfis)"
+nao_tem "recibo=" "$saida2" "sem --recibo a saída não fala de recibo"
+
+echo "== 22. --recibo com --escrita local: INSERT, UPDATE e DELETE; filtro e corpos ficam de fora =="
+rm -rf "$RC/docs"
+saida="$(EXTRA_ENV="MATRIZ_FILTRO=id=eq.FILTROZZ MATRIZ_CORPO_INSERT={\"segredo\":\"CORPOZZ\"} MATRIZ_CORPO_UPDATE={\"segredo\":\"CORPOYY\"}" rrecibo "$URL" --escrita --recibo "$RD/r2.json" pedidos)"; rc=$?
+[ "$rc" -eq 0 ] && ok "escrita local com --recibo sai 0" || falha "escrita local com --recibo: exit $rc"
+r="$(pj "$RC/$RD/r2.json" 'c = {(x["papel"], x["op"]): (x["resultado"], x["http"]) for x in d["celulas"]}
+ok = (d["modo"] == "escrita" and len(d["celulas"]) == 16
+      and c[("A", "INSERT")] == ("aceito", 201) and c[("anon", "INSERT")] == ("negado", 401)
+      and c[("A", "UPDATE")] == ("1", 204) and c[("B", "DELETE")] == ("0", 204) and c[("A", "SELECT")] == ("3", 200))
+print("OK" if ok else "DIFERENTE")')"
+[ "$r" = OK ] && ok "16 células (4 papéis × SELECT, INSERT, UPDATE, DELETE) com o resultado de cada uma" || falha "recibo de escrita: $r"
+arq="$(cat "$RC/$RD/r2.json")"
+for proibido in FILTROZZ CORPOZZ CORPOYY "eq." segredo; do nao_tem "$proibido" "$arq" "o recibo de escrita não traz '$proibido'"; done
+sem_token "$arq" "o recibo de escrita"
+r="$(gera "$RD/r2.json")"
+tem "modo=escrita host=127.0.0.1" "$r" "o gerador aceita escrita em host local"
+
+echo "== 23. --escrita em host remoto com --recibo: recusa antes de tudo, nada gravado =="
+rm -rf "$RC/docs"; : > "$TMP/curl-falso.log"
+saida="$(PATH_TESTE="$TMP/bin:$PATH" rrecibo "https://abcdefghij.supabase.co" --escrita --recibo "$RD/r3.json" pedidos)"; rc=$?
+[ "$rc" -eq 2 ] && ok "escrita remota com --recibo sai 2" || falha "escrita remota com --recibo: exit esperado 2, veio $rc"
+[ ! -s "$TMP/curl-falso.log" ] && ok "o curl falso não foi chamado" || falha "curl chamado na escrita remota"
+[ ! -e "$RC/$RD/r3.json" ] && ok "recusa não deixa recibo" || falha "recusa deixou r3.json"
+
+echo "== 24. controle da apikey inválida: recibo com a trava e toda célula não medida =="
+rm -rf "$RC/docs"
+saida="$(EXTRA_ENV="SUPABASE_ANON_KEY=$ANON_RUIM" rrecibo "$URL" --recibo "$RD/r4.json" pedidos)"; rc=$?
+[ "$rc" -eq 3 ] && ok "apikey inválida com --recibo sai 3" || falha "apikey inválida com --recibo: exit esperado 3, veio $rc"
+r="$(pj "$RC/$RD/r4.json" 'ok = (d["controle"] == {"resultado": "apikey_invalida", "http": 401} and len(d["celulas"]) == 4
+      and all(x["resultado"] == "nao_medido" and x["http"] == 0 and x.get("motivo") == "apikey_invalida" for x in d["celulas"]))
+print("OK" if ok else "DIFERENTE")')"
+[ "$r" = OK ] && ok "controle apikey_invalida e 4 células nao_medido, http 0, com o motivo" || falha "recibo da trava: $r"
+sem_token "$(cat "$RC/$RD/r4.json" 2>/dev/null)" "o recibo da trava"
+tem "tipo=matriz_supabase modo=leitura host=127.0.0.1 controle=apikey_invalida" "$(gera "$RD/r4.json")" "o gerador lê o recibo travado"
+
+echo "== 25. exit 3 (tabela sem Content-Range) também grava o recibo =="
+rm -rf "$RC/docs"
+saida="$(rrecibo "$URL" --recibo "$RD/r5.json" pedidos semrange)"; rc=$?
+[ "$rc" -eq 3 ] && ok "célula não medida sai 3" || falha "semrange: exit esperado 3, veio $rc"
+[ "$(printf '%s\n' "$saida" | tail -1)" = "recibo=$RD/r5.json" ] && ok "e imprime recibo=" || falha "última linha: $(printf '%s\n' "$saida" | tail -1)"
+r="$(pj "$RC/$RD/r5.json" 'x = [c for c in d["celulas"] if c["tabela"] == "semrange" and c["papel"] == "A"][0]
+print("OK" if (x["resultado"], x["http"], x.get("motivo")) == ("nao_medido", 200, "sem_content_range") else "DIFERENTE")')"
+[ "$r" = OK ] && ok "célula nao_medido, http 200, motivo sem_content_range" || falha "célula semrange: $r"
+tem "tipo=matriz_supabase" "$(gera "$RD/r5.json")" "o gerador aceita recibo com célula nao_medido"
+
+echo "== 26. SUPABASE_URL com caminho: a base continua certa com a porta no PARSE =="
+rm -rf "$RC/docs"; : > "$TMP/reqs.log"
+saida="$(rrecibo "$URL/prefixo/" --recibo "$RD/r6.json" pedidos)"; rc=$?
+tem "url=$URL/prefixo/rest/v1/pedidos" "$saida" "a célula usa a base com o caminho (sem barra sobrando)"
+tem "HEAD /prefixo/rest/v1/pedidos" "$(cat "$TMP/reqs.log")" "a requisição chegou no caminho com prefixo"
+r="$(pj "$RC/$RD/r6.json" 'print(d["host"], d["porta"], d["esquema"])')"
+[ "$r" = "127.0.0.1 $PORTA http" ] && ok "host, porta e esquema do recibo vêm da URL" || falha "recibo com prefixo: $r"
+rm -rf "$RC/docs"
+saida="$(rrecibo "http://127.0.0.1" --recibo "$RD/r6.json" pedidos)"
+r="$(pj "$RC/$RD/r6.json" 'print(d["porta"])' 2>/dev/null)"
+[ "$r" = 80 ] && ok "sem porta na URL o recibo grava a padrão do esquema (80)" || falha "porta padrão: '$r'"
+
+echo "== 27. --recibo inválido: exit 2, valor não ecoado, nada enviado, nada gravado =="
+rm -rf "$RC"/* "$TMP/fora"; mkdir -p "$TMP/fora" "$RC/$RD"; : > "$TMP/reqs.log"
+saida="$(rrecibo "$URL" pedidos --recibo)"; rc=$?
+[ "$rc" -eq 2 ] && ok "--recibo sem valor sai 2" || falha "--recibo sem valor: exit $rc"
+saida="$(rrecibo "$URL" --recibo "$JA" pedidos)"; rc=$?
+[ "$rc" -eq 2 ] && ok "--recibo com valor sem .json (um JWT colado) sai 2" || falha "JWT em --recibo: exit $rc"
+sem_token "$saida" "--recibo com JWT"
+rm -rf "$RC/docs"; mkdir -p "$RC/docs/security-audit"
+ln -s "$TMP/fora" "$RC/$RD"
+saida="$(rrecibo "$URL" --recibo "$RD/r7.json" pedidos)"; rc=$?
+[ "$rc" -eq 2 ] && ok "pasta-pai que é link para fora sai 2" || falha "pasta-pai link: exit $rc"
+[ ! -e "$TMP/fora/r7.json" ] && ok "nada gravado fora do cwd" || falha "gravou em $TMP/fora"
+rm "$RC/$RD"; mkdir -p "$RC/$RD"
+ln -s "$TMP/fora/alvo.json" "$RC/$RD/ln.json"
+saida="$(rrecibo "$URL" --recibo "$RD/ln.json" pedidos)"; rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$TMP/fora/alvo.json" ] && ok "arquivo que é link: exit 2 e o alvo não é criado" || falha "recibo em link: exit $rc"
+mkdir "$RC/$RD/dir.json"
+saida="$(rrecibo "$URL" --recibo "$RD/dir.json" pedidos)"; rc=$?
+[ "$rc" -eq 2 ] && ok "diretório no lugar do arquivo sai 2" || falha "diretório: exit $rc"
+saida="$(rrecibo "$URL" --recibo "$RD/../../../../fora/r8.json" pedidos)"; rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$TMP/fora/r8.json" ] && ok "pasta-pai fora do diretório atual: exit 2, nada gravado" || falha "recibo fora do cwd: exit $rc"
+[ ! -s "$TMP/reqs.log" ] && ok "nenhuma requisição saiu em nenhuma recusa" || falha "requisição saiu: $(head -1 "$TMP/reqs.log")"
+
+echo "== 28. flag desconhecida e --help citam --recibo =="
+saida="$(roda "$URL" --nada pedidos)"
+tem "--recibo" "$saida" "a mensagem de flag desconhecida lista --recibo"
+tem "posição 1" "$saida" "e continua dizendo a posição"
+saida="$(bash "$SCRIPT" --help 2>&1)"
+tem "--recibo" "$saida" "--help documenta --recibo"
+
+echo "== 29. sem --recibo nenhum arquivo é criado; com --recibo não sobra temporário =="
+rm -rf "$TMP/cwd2"; mkdir -p "$TMP/cwd2"
+( cd "$TMP/cwd2" && roda "$URL" pedidos >/dev/null )
+[ -z "$(ls -A "$TMP/cwd2")" ] && ok "sem --recibo o cwd continua vazio" || falha "criou: $(ls -A "$TMP/cwd2")"
+rm -rf "$RC"/*; mkdir -p "$RC"
+rrecibo "$URL" --recibo "$RD/sub/r9.json" pedidos >/dev/null; rrecibo "$URL" --recibo "$RD/sub/r9.json" perfis >/dev/null
+[ "$(ls "$RC/$RD/sub")" = "r9.json" ] && ok "cria a pasta, não deixa .tmp- e o recibo novo substitui o antigo" || falha "pasta: $(ls "$RC/$RD/sub")"
+r="$(pj "$RC/$RD/sub/r9.json" 'print(sorted({x["tabela"] for x in d["celulas"]}))')"
+[ "$r" = "['perfis']" ] && ok "o segundo recibo substituiu o primeiro inteiro" || falha "conteúdo após sobrescrever: $r"
+
+echo "== 30. paridade de host local com o gerador (recusa de --escrita <=> recibo de escrita inválido) =="
+: > "$TMP/curl-falso.log"
+mkdir -p "$RC/$RD"
+for h in localhost 127.0.0.1 "[::1]" 0.0.0.0 127.0.0.1.evil.test local; do
+  saida="$(PATH_TESTE="$TMP/bin:$PATH" roda "http://$h:$PORTA" --escrita pedidos)"
+  case "$saida" in *"--escrita recusada"*) script=recusa ;; *) script=aceita ;; esac
+  hr="${h#[}"; hr="${hr%]}"
+  printf '{"versao":1,"tipo":"matriz_supabase","quando":"2026-12-14T15:04:05Z","esquema":"http","host":"%s","porta":%s,"modo":"escrita","controle":{"resultado":"ok","http":200},"celulas":[{"papel":"A","tabela":"x","op":"INSERT","resultado":"aceito","http":201}]}' "$hr" "$PORTA" > "$RC/$RD/par.json"
+  case "$(gera "$RD/par.json")" in *RECIBO_INVALIDO*) gerador=recusa ;; *) gerador=aceita ;; esac
+  [ "$script" = "$gerador" ] && ok "host $h: script e gerador concordam ($script)" || falha "host $h: script $script, gerador $gerador"
+done
+
+echo "== 31. --recibo só grava em docs/security-audit/recibos/: o resto do repo fica intacto =="
+limpa_cwd() { rm -rf "$RC"/* "$RC"/.[!.]* 2>/dev/null; return 0; }
+limpa_cwd; rm -rf "$TMP/fora"; : > "$TMP/reqs.log"
+printf '%s' '{"name":"app-do-cliente"}' > "$RC/package.json"
+saida="$(rrecibo "$URL" --recibo package.json pedidos)"; rc=$?
+[ "$rc" -eq 2 ] && ok "--recibo package.json sai 2" || falha "--recibo package.json: exit esperado 2, veio $rc"
+[ "$(cat "$RC/package.json")" = '{"name":"app-do-cliente"}' ] && ok "o package.json existente ficou intacto" || falha "package.json mudou: $(head -c 80 "$RC/package.json")"
+for ruim in outro/x.json docs/x.json docs/security-audit/x.json docs/security-audit/recibos-x/y.json docs/security-audit/recibosx.json docs/security-audit/recibos/../x.json; do
+  rrecibo "$URL" --recibo "$ruim" pedidos >/dev/null 2>&1; rc=$?
+  [ "$rc" -eq 2 ] && ok "fora da pasta de recibos: $ruim sai 2" || falha "$ruim: exit esperado 2, veio $rc"
+done
+[ ! -e "$RC/outro" ] && [ ! -e "$RC/docs" ] && [ ! -e "$RC/x.json" ] && ok "as recusas não criaram nenhuma pasta nem arquivo" || falha "recusa deixou rastro: $(ls -A "$RC")"
+mkdir -p "$RC/real/security-audit"; ln -s "$RC/real" "$RC/docs"
+rrecibo "$URL" --recibo "$RD/via-link.json" pedidos >/dev/null 2>&1; rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$RC/real/security-audit/recibos/via-link.json" ] && ok "docs que é link simbólico: exit 2, nada gravado" || falha "docs link: exit $rc"
+rm -f "$RC/docs"; rm -rf "$RC/real"
+[ ! -s "$TMP/reqs.log" ] && ok "nenhuma requisição saiu em nenhuma recusa" || falha "requisição saiu: $(head -1 "$TMP/reqs.log")"
+saida="$(rrecibo "$URL" --recibo "$RD/a/b/ok.json" pedidos)"; rc=$?
+[ "$rc" -eq 0 ] && [ -f "$RC/$RD/a/b/ok.json" ] && ok "subpasta de recibos/ é aceita e criada" || falha "subpasta de recibos: exit $rc"
+
+echo "== 32. --recibo: nome só com [A-Za-z0-9._/-]; o valor recusado não é ecoado =="
+limpa_cwd; : > "$TMP/reqs.log"
+forjado="$(printf '%s/a\nveredito=PROVA passo=3 motivo=forjado.json' "$RD")"
+esc="$(printf '\033')"
+for ruim in "$forjado" "$RD/a${esc}[2Jx.json" "$RD/com espaço.json" "$RD/ação.json" "$RD/a;b.json" "$RD/a\$(id).json"; do
+  saida="$(rrecibo "$URL" --recibo "$ruim" pedidos)"; rc=$?
+  [ "$rc" -eq 2 ] && ok "nome fora do conjunto sai 2" || falha "nome fora do conjunto: exit $rc"
+  case "$saida" in *PROVA*|*forjado*|*"$esc"*|*espaço*|*ação*|*'$(id)'*|*'a;b'*) falha "o valor recusado foi ecoado: $saida" ;; *) ok "o valor recusado não aparece na saída" ;; esac
+done
+[ -z "$(ls -A "$RC")" ] && ok "nenhum arquivo criado" || falha "criou: $(ls -A "$RC")"
+[ ! -s "$TMP/reqs.log" ] && ok "nenhuma requisição saiu" || falha "requisição saiu"
+
+echo "== 33. Content-Range do servidor: mais de 12 dígitos ou não numérico vira content_range_invalido =="
+limpa_cwd
+saida="$(rrecibo "$URL" --recibo "$RD/r10.json" gigante treze doze naonum)"; rc=$?
+[ "$rc" -eq 3 ] && ok "total inválido sai 3 (célula não medida)" || falha "total inválido: exit esperado 3, veio $rc"
+tem "op=SELECT papel=A tabela=gigante resultado=nao_medido http=200 motivo=content_range_invalido" "$saida" "60 mil dígitos vira content_range_invalido na linha impressa"
+tem "op=SELECT papel=A tabela=treze resultado=nao_medido http=200 motivo=content_range_invalido" "$saida" "13 dígitos vira content_range_invalido"
+tem "op=SELECT papel=A tabela=naonum resultado=nao_medido http=200 motivo=content_range_invalido" "$saida" "total não numérico vira content_range_invalido"
+tem "op=SELECT papel=A tabela=doze resultado=999999999999 http=200" "$saida" "12 dígitos ainda é medida"
+[ "${#saida}" -lt 6000 ] && ok "a saída não incha com o total do servidor (${#saida} caracteres)" || falha "saída com ${#saida} caracteres"
+nao_tem "99999999999999" "$saida" "o total hostil não aparece na saída"
+nao_tem "11111111111111" "$saida" "nem o de 13 dígitos"
+tam="$(wc -c < "$RC/$RD/r10.json" 2>/dev/null | tr -d ' ')"
+[ "${tam:-999999}" -lt 6000 ] && ok "o recibo não incha ($tam bytes)" || falha "recibo com ${tam:-ausente} bytes"
+r="$(pj "$RC/$RD/r10.json" 'x = {(c["tabela"], c["papel"]): c for c in d["celulas"]}
+g = x[("gigante", "A")]; t = x[("treze", "A")]; z = x[("doze", "A")]
+ok = (g["resultado"] == "nao_medido" and g["motivo"] == "content_range_invalido" and g["http"] == 200
+      and t["motivo"] == "content_range_invalido" and z["resultado"] == "9" * 12 and "motivo" not in z)
+print("OK" if ok else "DIFERENTE")')"
+[ "$r" = OK ] && ok "recibo: nao_medido com motivo content_range_invalido; 12 dígitos segue número" || falha "recibo do Content-Range: $r"
+
+echo "== 34. tabela repetida na linha de comando não duplica célula =="
+limpa_cwd
+saida="$(rrecibo "$URL" --recibo "$RD/r11.json" pedidos perfis pedidos)"; rc=$?
+[ "$(conta "tabela=pedidos " "$saida")" = 4 ] && ok "pedidos sai uma vez por papel (4 linhas)" || falha "linhas de pedidos: $(conta "tabela=pedidos " "$saida")"
+r="$(pj "$RC/$RD/r11.json" 'k = [(c["papel"], c["tabela"], c["op"]) for c in d["celulas"]]
+print("OK" if len(k) == 8 and len(set(k)) == 8 else "DIFERENTE %d/%d" % (len(k), len(set(k))))')"
+[ "$r" = OK ] && ok "recibo sem célula duplicada (8 únicas)" || falha "recibo com célula duplicada: $r"
+
+echo "== 35. teto de 2.000 células do recibo: 2.000 passa, 2.001 recusa antes de qualquer requisição =="
+# Só o anon (sem JWT) e a porta fechada: o controle da apikey trava a matriz, então nenhuma célula faz requisição.
+limpa_cwd; : > "$TMP/reqs.log"
+SEM_JWT="MATRIZ_JWT_A= MATRIZ_JWT_B= MATRIZ_JWT_ADMIN="
+saida="$(EXTRA_ENV="$SEM_JWT" rrecibo "http://127.0.0.1:$FECHADA" --recibo "$RD/teto.json" $(seq -f 't%g' 1 2001))"; rc=$?
+[ "$rc" -eq 2 ] && [ ! -e "$RC/$RD/teto.json" ] && ok "2.001 células: exit 2 e nenhum recibo" || falha "2.001 células: exit $rc"
+tem "mais de 2000 células" "$saida" "a mensagem cita o teto"
+saida="$(EXTRA_ENV="$SEM_JWT" rrecibo "http://127.0.0.1:$FECHADA" --recibo "$RD/teto.json" $(seq -f 't%g' 1 2000))"; rc=$?
+r="$(pj "$RC/$RD/teto.json" 'print(len(d["celulas"]))' 2>/dev/null)"
+[ "$rc" -eq 3 ] && [ "$r" = 2000 ] && ok "2.000 células: grava o recibo com 2000" || falha "2.000 células: exit $rc, células '$r'"
+
+echo "== 36. a limpeza só apaga o temporário que este processo criou =="
+limpa_cwd; mkdir -p "$RC/$RD"
+awk "/<<'PY' \|\| true/{f=1; next} /^PY\$/{f=0} f" "$SCRIPT" > "$TMP/recibo.py"
+[ -s "$TMP/recibo.py" ] && ok "extraí o gravador do script" || falha "não achei o gravador no script"
+printf '%s\t%s\t%s\t%s\t%s\t%s\n' A pedidos SELECT 3 200 "" > "$TMP/celulas.tsv"
+printf 'do cliente' > "$RC/$RD/z.json.tmp-4242"
+( cd "$RC" && python3 -I -c "import os; os.getpid = lambda: 4242
+$(cat "$TMP/recibo.py")" gravar "$RD/z.json" 127.0.0.1 http 80 leitura ok 200 2026-12-14T15:04:05Z "$TMP/celulas.tsv" >/dev/null 2>&1 ); rc=$?
+[ "$rc" -eq 2 ] && ok "temporário já existente: o gravador recusa (exit 2)" || falha "temporário já existente: exit $rc"
+[ "$(cat "$RC/$RD/z.json.tmp-4242" 2>/dev/null)" = "do cliente" ] && ok "o arquivo que não era do script segue lá, intacto" || falha "o gravador apagou arquivo que não criou"
+[ ! -e "$RC/$RD/z.json" ] && ok "e nenhum recibo foi gravado" || falha "gravou o recibo por cima"
+
+echo "== 37. resposta em goteira: prazo estourado vira rede, não http=200 sem_content_range =="
+cat > "$TMP/gota.py" <<'EOF'
+import socketserver, sys, os, time
+class H(socketserver.BaseRequestHandler):
+    def handle(self):
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            d = self.request.recv(4096)
+            if not d: return
+            buf += d
+        if buf.startswith(b"GET /auth/v1/settings"):
+            self.request.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+            return
+        try:  # HEAD de célula: a linha de status sai e os cabeçalhos pingam, sem nunca terminar
+            self.request.sendall(b"HTTP/1.1 200 OK\r\n")
+            for _ in range(100):
+                time.sleep(0.2); self.request.sendall(b"X-g: 1\r\n")
+        except OSError:
+            pass
+class S(socketserver.ThreadingTCPServer):
+    daemon_threads = True; allow_reuse_address = True
+s = S(("127.0.0.1", 0), H)
+with open(sys.argv[1] + ".tmp", "w") as f: f.write(str(s.server_address[1]))
+os.rename(sys.argv[1] + ".tmp", sys.argv[1])
+s.serve_forever()
+EOF
+python3 -I "$TMP/gota.py" "$TMP/porta-gota" &
+DRIP_PID=$!
+for _ in $(seq 1 50); do [ -s "$TMP/porta-gota" ] && break; sleep 0.1; done
+# O prazo do script (20 s) é longo para um teste: um curl na frente repete o mesmo --max-time com 1 s (vale o último).
+mkdir -p "$TMP/bin-rapido"
+printf '#!/bin/sh\nexec "%s" "$@" --max-time 1\n' "$REAL_CURL" > "$TMP/bin-rapido/curl"; chmod +x "$TMP/bin-rapido/curl"
+t0=$SECONDS
+saida="$(PATH_TESTE="$TMP/bin-rapido:$PATH" roda "http://127.0.0.1:$(cat "$TMP/porta-gota")" pedidos)"; rc=$?
+[ "$rc" -eq 3 ] && ok "goteira sai 3" || falha "goteira: exit esperado 3, veio $rc"
+tem "op=SELECT papel=A tabela=pedidos resultado=nao_medido http=000 motivo=rede" "$saida" "a célula com prazo estourado é rede (http=000)"
+nao_tem "sem_content_range" "$saida" "a goteira não vira sem_content_range"
+nao_tem "tabela=pedidos resultado=nao_medido http=200" "$saida" "o 200 da linha de status solta não vira medida"
+[ $((SECONDS - t0)) -lt 30 ] && ok "terminou em $((SECONDS - t0)) s" || falha "demorou $((SECONDS - t0)) s"
+kill "$DRIP_PID" 2>/dev/null; wait "$DRIP_PID" 2>/dev/null; DRIP_PID=""
 
 echo
 if [ "$falhas" -eq 0 ]; then echo "PASSOU"; exit 0; fi

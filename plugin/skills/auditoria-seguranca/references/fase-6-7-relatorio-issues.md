@@ -11,10 +11,14 @@ gráficos saem dos mesmos dados da tabela, e não podem discordar.
 mkdir -p docs/security-audit
 cp "${CLAUDE_PLUGIN_ROOT}/skills/auditoria-seguranca/scripts/gerar-relatorio.py" docs/security-audit/
 # escreva docs/security-audit/findings.json (schema em references/findings-schema.md)
+python3 -I "${CLAUDE_PLUGIN_ROOT}/skills/auditoria-seguranca/scripts/denominador.py" --root . --gravar docs/security-audit/findings.json
 python3 docs/security-audit/gerar-relatorio.py docs/security-audit/findings.json --verificar --raiz .
 python3 docs/security-audit/gerar-relatorio.py docs/security-audit/findings.json \
   --out docs/security-audit/relatorio-auditoria-seguranca.pdf
 ```
+
+O `--gravar` põe no JSON a chave `denominador` (arquivos e handlers contados por script) e
+roda em toda auditoria, da raiz do repo, também quando o `findings.json` veio da anterior.
 
 O `--verificar` é a regra "trecho copiado, não reescrito de memória" virando
 código (o que ele cobra está em `findings-schema.md`). Ele **falha alto**: corrija

@@ -10,9 +10,9 @@ engolido, e o último comando conta os arquivos varridos:
 
 ```bash
 # sonda: xss
-# `command grep`: no shell do agente `grep` é uma função (ugrep) que pula o que o .gitignore cobre,
-# e o `find` da contagem não pula. dist, build, coverage, out, .turbo, .open-next e .claude só são
-# podados na raiz do app: página chamada `dist` dentro de app/ existe e é varrida.
+# `command grep`: no shell do agente `grep` é uma função (ugrep) que pula o que o .gitignore cobre.
+# dist, build, coverage, out, .turbo, .open-next e .claude só são podados na raiz do app:
+# página chamada `dist` dentro de app/ existe e é varrida.
 {
   command grep -rnE "dangerouslySetInnerHTML|v-html|\[innerHTML\]|innerHTML *=|\{@html|\|safe|html_safe|raw\(" \
     --include='*.tsx' --include='*.jsx' --include='*.vue' --include='*.svelte' --include='*.html' \
@@ -22,11 +22,7 @@ engolido, e o último comando conta os arquivos varridos:
     --exclude-dir=node_modules --exclude-dir=.next --exclude-dir=.git --exclude-dir=.vercel .
 } | sed 's#^\./##' | command grep -vE '^(dist|build|coverage|out|\.turbo|\.open-next|\.claude)/'
 # arquivos varridos pelos dois greps acima
-printf 'arquivos varridos: %s\n' "$(find . \( -name node_modules -o -name .next -o -name .git -o -name .vercel \
-  -o -name venv -o -name .venv -o -name __pycache__ -o -path ./dist -o -path ./build -o -path ./coverage \
-  -o -path ./out -o -path ./.turbo -o -path ./.open-next -o -path ./.claude \) -prune \
-  -o -type f \( -name '*.tsx' -o -name '*.jsx' -o -name '*.vue' -o -name '*.svelte' -o -name '*.html' \
-  -o -name '*.erb' -o -name '*.py' \) -print | wc -l | tr -d ' ')"
+python3 -I "${CLAUDE_PLUGIN_ROOT}/skills/auditoria-seguranca/scripts/denominador.py" --root . --varridos A5.sinks
 ```
 
 **Zero hit só vale com `arquivos varridos` acima de zero.** Sem arquivo daquelas extensões,

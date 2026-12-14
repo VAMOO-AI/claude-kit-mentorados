@@ -18,7 +18,12 @@ set -uo pipefail
 RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
 REF="${1:-$RAIZ/plugin/skills/auditoria-seguranca/references}"
 A13="$REF/a1-a3-inquilino-permissao-idor.md"; A56="$REF/a5-a6-xss-agente.md"
-[ -f "$A13" ] && [ -f "$A56" ] || { echo "references não encontradas em $REF"; exit 2; }
+F0="$REF/fase-0-stack.md"; F67="$REF/fase-6-7-relatorio-issues.md"; A4="$REF/a4-chaves-expostas.md"
+[ -f "$A13" ] && [ -f "$A56" ] && [ -f "$F0" ] && [ -f "$F67" ] && [ -f "$A4" ] || { echo "references não encontradas em $REF"; exit 2; }
+# Os blocos chamam o denominador.py por ${CLAUDE_PLUGIN_ROOT}, como o agente os cola.
+export CLAUDE_PLUGIN_ROOT="$RAIZ/plugin"
+DEN="$CLAUDE_PLUGIN_ROOT/skills/auditoria-seguranca/scripts/denominador.py"
+[ -f "$DEN" ] || { echo "denominador.py não encontrado em $DEN"; exit 2; }
 
 falhas=0
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/auditoria-sondas.XXXXXX")"
@@ -43,13 +48,33 @@ bloco "$A56" '# sonda: xss'              > "$TMP/xss.sh"
 bloco "$A13" '# sonda: handlers-next'    | sed "s#/tmp/#$TMP/out/#g" > "$TMP/handlers.sh"
 bloco "$A13" '# sonda: ssrf-dois-passos' | sed "s#/tmp/#$TMP/out/#g" > "$TMP/ssrf.sh"
 bloco "$A13" 'integration'                | sed "s#/tmp/#$TMP/out/#g" > "$TMP/ssrf-inline.sh"
+bloco "$A13" '# sonda: gates-a2'         > "$TMP/gates.sh"
 for b in xss handlers ssrf ssrf-inline; do
   [ -s "$TMP/$b.sh" ] || { echo "bloco $b não encontrado nas references"; exit 2; }
 done
 # Cada marcador casa um bloco só: o texto extraído tem uma linha `# sonda:` e nenhuma outra.
-for b in xss handlers ssrf; do
-  [ "$(/usr/bin/grep -c '^# sonda: ' "$TMP/$b.sh")" -eq 1 ] || { echo "marcador do bloco $b não é único"; exit 2; }
+for b in xss handlers ssrf gates; do
+  [ "$(/usr/bin/grep -c '^# sonda: ' "$TMP/$b.sh")" -eq 1 ] || falha "marcador do bloco $b não é único (ou não existe)"
 done
+
+echo "== o inventário e a contagem saem do denominador.py, não de blocos colados =="
+H="$(cat "$TMP/handlers.sh")"; X="$(cat "$TMP/xss.sh")"
+tem 'denominador.py' "$H" "bloco de handlers chama o denominador.py"
+nao_tem 'find .' "$H" "bloco de handlers não tem find"
+nao_tem 'acha()' "$H" "bloco de handlers não tem a função acha()"
+nao_tem 'find .' "$X" "bloco de XSS não tem find"
+tem '--varridos A5.sinks' "$X" "bloco de XSS conta os arquivos pelo denominador.py --varridos A5.sinks"
+tem 'denominador.py' "$(bloco "$F0" 'denominador.py')" "fase-0 roda o denominador.py num bloco bash"
+/usr/bin/grep -qF 'workflow n8n exportado' "$F0" \
+  && ok "fase-0 diz que só workflow n8n exportado no repo entra no denominador" \
+  || falha "fase-0 não diz que só workflow n8n exportado no repo conta"
+g="$(bloco "$F67" '--gravar docs/security-audit/findings.json')"
+tem 'denominador.py' "$g" "fase-6-7 grava o denominador com --gravar docs/security-audit/findings.json"
+gl="$(printf '%s\n' "$g" | /usr/bin/grep -n -- '--gravar' | head -n 1 | cut -d: -f1)"; vl="$(printf '%s\n' "$g" | /usr/bin/grep -n -- '--verificar' | head -n 1 | cut -d: -f1)"
+[ -n "$gl" ] && [ -n "$vl" ] && [ "$gl" -lt "$vl" ] && ok "fase-6-7: --gravar vem antes do --verificar" || falha "fase-6-7: --gravar deveria vir antes do --verificar"
+if /usr/bin/grep -qF 'lidos' "$A13" && /usr/bin/grep -qF 'triados' "$A13" && /usr/bin/grep -qF 'conta como triado' "$A13"; then
+  ok "a1-a3 cita lidos, triados e total, e diz que item do inventário que não é handler conta como triado"
+else falha "a1-a3 não cita lidos, triados e 'conta como triado'"; fi
 
 # Projeto Next + Supabase sem src/: app/, components/ e lib/ na raiz.
 P="$TMP/next"; mkdir -p "$P/app/api/x" "$P/app/api/y" "$P/app/api/proxy" "$P/app/api/img" \
@@ -138,6 +163,15 @@ printf 'gerado/\n' > "$R/.gitignore"
 # O app numa subpasta (monorepo): o bloco roda de dentro da raiz que a Fase 0 descobre.
 M="$TMP/mono/apps/web"; mkdir -p "$M/app" "$M/components"
 printf 'export default function P({ h }) { return <p dangerouslySetInnerHTML={{ __html: h }} /> }\n' > "$M/app/page.tsx"
+# Workflow n8n exportado no repo: o nó Webhook é handler (entrada pública). O valor de
+# parameters.path é dado do alvo e não pode aparecer em saída nenhuma.
+mkdir -p "$P/workflows"
+printf '{"nodes":[{"name":"Entrada","type":"n8n-nodes-base.webhook","parameters":{"path":"CAMINHO-PLANTADO-9f3","authentication":"none"}},{"name":"Resp","type":"n8n-nodes-base.respondToWebhook","parameters":{}}]}\n' > "$P/workflows/lead.json"
+# A2 em pasta NOVA, Next sem src/: mexer em $P mudaria o "arquivos varridos: 2" do XSS.
+A2D="$TMP/a2"; mkdir -p "$A2D/components" "$A2D/lib" "$A2D/node_modules/pkg"
+printf 'export const Menu = ({ u }) => u.isAdmin ? <b>admin</b> : null\n' > "$A2D/components/Menu.tsx"
+printf 'export const guard = (req) => requireRole(req, "admin")\n' > "$A2D/lib/guard.ts"
+printf 'export const x = (u) => u.isAdmin && requireRole(u)\n' > "$A2D/node_modules/pkg/x.tsx"
 # Pasta sem nenhum arquivo daquelas extensões: o zero tem de dizer que não havia o que varrer.
 V="$TMP/vazio"; mkdir -p "$V/docs"; printf '# nada\n' > "$V/docs/a.md"
 
@@ -175,10 +209,29 @@ for sh in "${SHELLS[@]}"; do
   tem "$(printf 'pages-api\t1')" "$s" "$sh: denominador de pages/api = 1"
   tem "$(printf 'server-action\t1')" "$s" "$sh: denominador de Server Actions = 1"
   tem "$(printf 'edge-function\t1')" "$s" "$sh: denominador de Edge Functions = 1"
+  tem "$(printf 'n8n-webhook\t1')" "$s" "$sh: nó Webhook de workflow n8n exportado conta como handler (respondToWebhook não)"
+  tem 'workflows/lead.json' "$s" "$sh: o workflow n8n aparece na lista"
+  nao_tem 'CAMINHO-PLANTADO' "$s" "$sh: parameters.path do nó nunca sai"
+  /usr/bin/grep -q 'workflows/lead.json' "$TMP/out/handlers-next.txt" && ok "$sh: a lista gravada em handlers-next.txt leva a linha n8n" || falha "$sh: handlers-next.txt sem a linha n8n"
+  nao_tem 'CAMINHO-PLANTADO' "$(cat "$TMP/out/handlers-next.txt")" "$sh: handlers-next.txt não leva o path do nó"
   s="$(roda "$sh" "$TMP/handlers.sh" "$V")"
+  tem "$(printf 'n8n-webhook\t0')" "$s" "$sh: sem workflow, o zero de n8n-webhook sai escrito"
   tem "$(printf 'rota-app-router\t0')" "$s" "$sh: sem handler, o zero sai escrito por tipo"
   tem "$(printf 'edge-function\t0')" "$s" "$sh: zero de Edge Function sai escrito"
   tem "$(printf 'server-action\t0')" "$s" "$sh: zero de Server Action sai escrito"
+
+  echo "== $sh: script que não roda não deixa lista de outro projeto =="
+  printf 'handler\tvelho/de-outro-projeto.ts\n' > "$TMP/out/handlers-next.txt"
+  s="$(cd "$P" && CLAUDE_PLUGIN_ROOT="$TMP/nao-existe" "$sh" "$TMP/handlers.sh" 2>&1)"; rc=$?
+  [ "$rc" -ne 0 ] && ok "$sh: sem o script, o bloco de handlers sai com erro (rc=$rc)" || falha "$sh: bloco de handlers saiu 0 sem o script"
+  [ ! -s "$TMP/out/handlers-next.txt" ] && ok "$sh: handlers-next.txt fica vazio, o antigo não sobrevive" || falha "$sh: handlers-next.txt antigo sobreviveu ao script ausente"
+  roda "$sh" "$TMP/handlers.sh" "$P" >/dev/null
+
+  echo "== $sh: gates da A2 varrem a raiz do app =="
+  s="$(roda "$sh" "$TMP/gates.sh" "$A2D")"
+  tem 'components/Menu.tsx' "$s" "$sh: isAdmin em components/ (sem src/ nem app/)"
+  tem 'lib/guard.ts' "$s" "$sh: requireRole em lib/"
+  nao_tem 'node_modules' "$s" "$sh: node_modules não conta"
 
   echo "== $sh: SSRF com a URL fora da chamada =="
   s="$(roda "$sh" "$TMP/ssrf-inline.sh" "$P")"
@@ -279,6 +332,56 @@ echo "== o texto diz o que a sonda não mede =="
 /usr/bin/grep -qiE 'arquivos varridos' "$A56" \
   && ok "a5-a6 manda conferir que havia arquivo para varrer antes de aceitar zero" \
   || falha "a5-a6 não fala em conferir os arquivos varridos"
+
+echo "== extensões dos greps = grupos de extensão do denominador.py =="
+# O script conta por grupo o que cada grep varre. Grep com extensão nova e sem grupo, ou grupo
+# sem grep, deixam o denominador contar outro universo que o do grep.
+incs() { /usr/bin/grep -oE "\-\-include='[^']+'" | sed "s/--include='//; s/'\$//" | sort -u | tr '\n' ' '; }
+# --include do comando lógico (com as linhas continuadas por \) que contém a âncora literal.
+inc_ancora() { # inc_ancora <arquivo> <âncora>
+  ANCORA="$2" awk '
+    /^```/ { b = !b; next }
+    !b { next }
+    { l = (c ? l " " : "") $0; c = ($0 ~ /\\[ \t]*$/); if (!c) { if (index(l, ENVIRON["ANCORA"])) print l; l = "" } }' "$1" | incs
+}
+inc_secao() { # inc_secao <arquivo> <prefixo do ## ; vazio = arquivo inteiro>
+  awk -v p="$2" '
+    p != "" && index($0, "## " p " ") == 1 { s = 1; next }
+    p != "" && /^## / { s = 0 }
+    p == "" { s = 1 }
+    s && /^```bash/ { b = 1; next }
+    s && b && /^```/ { b = 0; next }
+    s && b { print }' "$1" | incs
+}
+grupo() { # grupo <cat> [<grupo>]: globs dos grupos include da categoria (ou do grupo), ordenados
+  python3 -I "$DEN" --grupos | awk -F'\t' -v c="$1" -v g="${2:-}" '$1 == c && $4 == "include" && (g == "" || $2 == g) { print $3 }' \
+    | tr ' ' '\n' | /usr/bin/grep . | sort -u | tr '\n' ' '
+}
+par_grupo() { # <arquivo> <âncora> <cat> <grupo>
+  a="$(inc_ancora "$1" "$2")"; b="$(grupo "$3" "$4")"
+  [ -n "$a" ] && [ "$a" = "$b" ] && ok "grupo $3.$4 = --include do grep de '$2'" || falha "grupo $3.$4: grep de '$2' tem [$a], o denominador.py conta [$b]"
+}
+par_grupo "$A13" '\.(findMany|findFirst'             A1 codigo
+par_grupo "$A13" 'isAdmin|canEdit'                    A2 front
+par_grupo "$A13" 'requireAuth|requireRole'            A2 servidor
+par_grupo "$A13" 'user_meta_?data[^;]{0,40}'          A2 papel
+par_grupo "$A13" '(app|router|fastify)\.(get'         A3 handlers
+par_grupo "$A13" '\.rpc\('                            A3 gateway
+par_grupo "$A13" 'ofetch'                             A3 ssrf
+par_grupo "$A56" 'dangerouslySetInnerHTML'            A5 sinks
+par_grupo "$A56" '<(p|div|a|table'                    A5 html-servidor
+par_grupo "$A56" 'tools?\s*[:=]'                      A6 codigo
+par_grupo "$A4"  'LC_ALL=C grep -arnoiE'              A4 config
+par_secao() { # <arquivo> <prefixo ##> <cat>: união dos --include da seção = união dos grupos da categoria
+  a="$(inc_secao "$1" "$2")"; b="$(grupo "$3")"
+  [ -n "$a" ] && [ "$a" = "$b" ] && ok "seção $3: a união dos --include dos blocos = a dos grupos" || falha "seção $3: blocos usam [$a], o denominador.py conta [$b]"
+}
+par_secao "$A13" A1 A1
+par_secao "$A13" A2 A2
+par_secao "$A13" A3 A3
+par_secao "$A56" A5 A5
+par_secao "$A56" A6 A6
+par_secao "$A4" '' A4
 
 echo "== python3 -c nas references: sempre com -I =="
 # Sem -I o diretório atual entra no sys.path e um re.py/json.py do repo auditado executa no lugar da stdlib.

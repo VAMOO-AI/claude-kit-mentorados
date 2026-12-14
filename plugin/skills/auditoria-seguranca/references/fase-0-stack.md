@@ -16,10 +16,21 @@ bash "${CLAUDE_PLUGIN_ROOT}/skills/baseline/scripts/raizes.sh"   # APP <pasta> �
 
 **Raízes antes de tudo.** O `raizes.sh` lista toda pasta com `package.json` (`APP`) e toda
 pasta `migrations/`, `sql/` ou `schemas/` com `.sql` (`MIGRATIONS`), onde quer que estejam.
-App em subpasta: os greps das categorias rodam de dentro dela, e a nota metodológica diz
-quais raízes foram varridas. Migrations fora de `supabase/migrations`: o `familias-rpc.py`
+App em subpasta: os greps rodam de dentro dela, mas sonda, matriz e `--gravar` rodam da raiz
+do repo; a nota metodológica diz quais raízes foram varridas. Migrations fora de `supabase/migrations`: o `familias-rpc.py`
 e o `quem-entra.py` já as leem; nos greps escritos com `supabase/migrations`, troque pela
 pasta listada.
+
+```bash
+python3 -I "${CLAUDE_PLUGIN_ROOT}/skills/auditoria-seguranca/scripts/denominador.py" --root .
+```
+
+**Pré-voo de denominador.** Roda na raiz do repo antes de qualquer grep (monorepo: de novo
+com `--root <pasta>` por `APP`, só para ler; o número gravado é o da raiz). Linha `ZERO` em categoria aplicável se decide agora: raiz
+errada, ou a categoria é `nao_medido`. Superfície zero fora do Next não é "sem handler".
+Só workflow n8n exportado no repo conta: com n8n na stack e nenhum export, A3 e A6 saem
+`parcial` e a exportação vira pergunta ao dono ou `a_validar` (a auditoria não loga no n8n).
+O script pede aprovação (não está no `allowed-tools`).
 
 Preencha, e **escreva na nota metodológica do PDF**:
 
