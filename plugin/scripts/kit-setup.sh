@@ -129,7 +129,15 @@ rotaciona_backups() {
 }
 
 [ -d "$TPL" ] || { echo "não achei $TPL — o plugin está incompleto." >&2; exit 1; }
+# Sem node o merge do settings.json não roda: deny, ask, barra e auto-update não são gravados.
+# Até 13/12/2026 o setup seguia e fechava em "Pronto.", imprimia o modo de permissão como se
+# tivesse valido e gravava o marcador sem-perguntas; nada pedia para rodar de novo quando o
+# Node chegasse. Agora a instalação pela metade fica marcada em merge-pendente, que o
+# SessionStart (já com node) lê para pedir o /kit-vamoo:setup.
+SEM_NODE=0
+MERGE_PENDENTE="$CLAUDE_DIR/.cache/kit-vamoo/merge-pendente"
 command -v node >/dev/null 2>&1 || {
+  SEM_NODE=1
   warn "node não encontrado — a barra de status e os hooks não funcionam sem ele."
   warn "  Instale o Node.js LTS: https://nodejs.org   (macOS: brew install node)"
 }
@@ -328,6 +336,7 @@ case "$PERGUNTAS" in
   sem-perguntas)
     SEM_PERG=1; MODO_BYPASS=forcar
     if [ "$DRY" -eq 1 ]; then echo "  [dry-run] ligaria o modo sem perguntas (gravaria ~/.claude/kit-vamoo/sem-perguntas e poria o modo de permissão em bypassPermissions)"
+    elif [ "$SEM_NODE" -eq 1 ]; then warn "sem node o modo sem perguntas não é ligado: o marcador só vale com o merge do settings.json."
     elif [ ! -f "$SEM_PERG_MARCA" ]; then mkdir -p "$CLAUDE_DIR/kit-vamoo"; printf 'ligado em %s pelo kit-setup.sh --sem-perguntas\n' "$STAMP" > "$SEM_PERG_MARCA"; fi ;;
   com-perguntas)
     if marca_tem modo_anterior; then SAI_BYPASS="--sai-do-bypass=$(marca_valor modo_anterior)"; fi
@@ -361,6 +370,7 @@ elif command -v node >/dev/null 2>&1; then
     marca_tem modo || marca_poe modo bypass
   fi
   ok "settings.json mesclado (as suas chaves foram preservadas)"
+  rm -f "$MERGE_PENDENTE"
   [ "$PERGUNTAS" = com-perguntas ] && ok "modo sem perguntas desligado: as regras ask de comando do kit voltaram"
 else
   warn "sem node — não deu pra mesclar o settings.json. Modelo em $TPL/settings.json"
@@ -407,6 +417,14 @@ rotaciona_backups
 
 echo
 if [ "$DRY" -eq 1 ]; then ok "Dry-run concluído — nada foi modificado."; exit 0; fi
+if [ "$SEM_NODE" -eq 1 ]; then
+  mkdir -p "${MERGE_PENDENTE%/*}" 2>/dev/null && printf 'setup sem node em %s\n' "$STAMP" > "$MERGE_PENDENTE" 2>/dev/null
+  warn "Instalação pela metade: permissões, barra e auto-update NÃO foram gravados (o merge do settings.json precisa do node)."
+  warn "  Instale o Node.js LTS (https://nodejs.org; macOS: brew install node; Windows: winget install OpenJS.NodeJS.LTS),"
+  warn "  reinicie o Claude Code e rode /kit-vamoo:setup de novo."
+  [ -d "$BACKUP_DIR" ] && say "Seus arquivos antigos: $BACKUP_DIR"
+  exit 0
+fi
 if [ "$SEM_PERG" -eq 0 ]; then
   say "Modo de permissão: quem estava no Manual ou no Accept edits passa para \"Auto\" (auto) — um classificador revisa cada comando no lugar do \"Permitir\"; force push, reset --hard e afins continuam pedindo. bypass e plan ficam."
   say "  Sem Auto disponível na sua conta ou no modelo, o Claude Code abre em Manual: não é o setup que falhou."
