@@ -3,6 +3,7 @@
   "data": "01/09/2026",
   "commit_auditado": "9b1d4e7a2c5f8036b1d4e7a2c5f80369b1d4e7a2",
   "versao_kit": "0.119.0",
+  "denominador": {"versao": 1, "commit": "9b1d4e7a2c5f8036b1d4e7a2c5f80369b1d4e7a2", "arquivos": 412, "categorias": {"A1": 96, "A2": 141, "A3": 118, "A4": 23, "A5": 47, "A6": 131}, "superficie": {"rota-app-router": 0, "pages-api": 0, "server-action": 0, "edge-function": 0, "n8n-webhook": 0}, "avisos": []},
   "escopo": ["src/", "api/routes/", "supabase/", "docker-compose.yml", ".github/workflows/"],
   "stack": {
     "Linguagem": "TypeScript (Node 20)",
@@ -31,7 +32,7 @@
   "cobertura": [
     {"categoria": "A1", "estado": "medido", "medido": "34 queries de listagem/agregação lidas uma a uma; conferido filtro por organizationId"},
     {"categoria": "A2", "estado": "medido", "medido": "12 gates de useRole cruzados com o handler equivalente"},
-    {"categoria": "A3", "estado": "medido", "medido": "34/34 handlers percorridos, não amostra"},
+    {"categoria": "A3", "estado": "medido", "lidos": 34, "triados": 0, "total": 34, "medido": "34/34 handlers percorridos, não amostra"},
     {"categoria": "A4", "estado": "medido", "medido": "gitleaks em HEAD + histórico; grep no bundle dist/"},
     {"categoria": "A5", "estado": "medido", "medido": "sinks de React + 3 templates de e-mail"}
   ],
@@ -66,6 +67,7 @@
       "id": "F2", "categoria": "A3", "severidade": "critica",
       "evidencia": "corroborado", "confianca": 0.95,
       "fonte_tipo": "requisicao",
+      "recibo": "docs/security-audit/recibos/F2.json",
       "fonte": "GET /contacts/{id} como usuário B (tenant 2): próprio 200 412 bytes; vítima (tenant 1) 200 398 bytes, mesma forma do próprio, cita o id dela, sha diferente; id inexistente 404, outra forma. A leitura prova o alcance do id; a escrita não foi testada no cliente.",
       "titulo": "DELETE /contacts/:id não verifica posse",
       "arquivo": "api/routes/contacts.ts", "linhas": "142-149",

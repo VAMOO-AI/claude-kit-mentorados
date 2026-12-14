@@ -35,8 +35,10 @@ quando ausente (seção vazia sai com aviso explícito, nunca em silêncio).
       "nota": "imagem do projeto não foi varrida" }
   ],
 
+  "denominador": { "versao": 1, "commit": "9b1d…", "arquivos": 412, "categorias": {"A1": 96, …}, "superficie": {"pages-api": 0, …}, "avisos": [] },
   "cobertura": [
-    { "categoria": "A3", "estado": "medido", "medido": "34/34 handlers percorridos, não amostra" }
+    { "categoria": "A3", "estado": "medido", "lidos": 34, "triados": 0, "total": 34,
+      "medido": "34/34 handlers percorridos, não amostra" }
   ],
 
   "pontos_fortes": [
@@ -86,6 +88,7 @@ quando ausente (seção vazia sai com aviso explícito, nunca em silêncio).
     { "id": "F2", "categoria": "A3", "severidade": "critica",
       "evidencia": "corroborado", "confianca": 0.95,
       "fonte_tipo": "requisicao",
+      "recibo": "docs/security-audit/recibos/F2.json",
       "fonte": "GET /contacts/{id} como usuário B (tenant 2): próprio 200 412 bytes; vítima (tenant 1) 200 398 bytes, mesma forma do próprio, cita o id dela, sha diferente; id inexistente 404, outra forma",
       "titulo": "Contato de outra organização alcançável pelo id",
       "arquivo": "api/routes/contacts.ts", "linhas": "142-149",
@@ -174,6 +177,7 @@ quando ausente (seção vazia sai com aviso explícito, nunca em silêncio).
   | `ferramenta` | outra ferramenta apontou o mesmo ponto | o nome de uma ferramenta de `ferramentas[]` com `estado: executado` |
   | `log` | log do sistema mostra o caminho acontecendo | de onde veio: a palavra `log` ou o caminho do arquivo |
 
+  `personificacao` e `log` com verbo HTTP e rota na `fonte` reprovam: é `requisicao`.
   Em `ferramenta`, a comparação usa a primeira palavra do `nome` (`gitleaks
   8.18.4` casa com `gitleaks`) e **não conta** a entrada que é a leitura do
   próprio auditor: nome com a palavra `leitura`, `releitura`, `grep`, `rg`,
@@ -187,6 +191,14 @@ quando ausente (seção vazia sai com aviso explícito, nunca em silêncio).
   cala o aviso se a mesma frase cita `produção` ou `prod`. `POST` entra só nas
   rotas que escrevem (`/auth/v1/admin`, `/storage/v1` e `/rest/v1/<tabela>` fora
   de `/rpc/`); fora delas pode ser RPC de leitura.
+- **`recibo`**: caminho relativo, em `docs/security-audit/recibos/`, de um `.json` que
+  `sonda-idor.py` ou `matriz-supabase.sh --recibo` gravam. `requisicao` corroborada sem ele
+  reprova; com `--raiz`, o gerador abre o recibo, recalcula e só aceita IDOR com veredito
+  `PROVA`, ou matriz com dois papéis medidos e um lendo linha (ou anon lendo linha, com o
+  controle da apikey ok); a linha do admin é controle e não conta. Matriz sustenta só
+  `/rest/v1/<tabela>`, nunca rota do app. Aviso: `matriz_local` sem recibo, recibo em achado de outro tipo
+  (com `NAO_PROVA`, o juiz precisa vê-lo), requisição que a `fonte` cita e o recibo não
+  registra, e recibo na pasta que nenhum achado cita. Sem `--raiz` ele não é aberto.
 - **`status`**: `aberto` (default) · `corrigido` · `falso_positivo` ·
   `risco_aceito` · `aceito_por_design` · `a_validar`. Todos menos `aberto` saem
   do cálculo do veredito e aparecem com selo. Valor desconhecido em `evidencia`
@@ -263,6 +275,12 @@ quando ausente (seção vazia sai com aviso explícito, nunca em silêncio).
   `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`). Dizem que código e que
   régua o relatório descreve. **Obrigatórios para o `--verificar`**; a geração
   continua aceitando JSON antigo sem os dois. Saem na capa do PDF.
+- **`denominador`** (topo): o que o `denominador.py --gravar` contou, não se escreve
+  à mão. Falta reprova o `--verificar`; commit diferente do `commit_auditado` avisa.
+- **`cobertura[]`**: `estado` é `medido`, `nao_medido` (nada varrido) ou `parcial`
+  (parte, dizendo qual). `lidos` + `triados` = `total`, juntos, obrigatórios na A3
+  `medido`, que com `total` 0 e sem achado reprova. O `total` é o universo e não fica abaixo do que o script contou; item do
+  inventário que não é handler conta como triado. Toda categoria aplicável tem linha.
 - **`data`** (`dd/mm/aaaa`) (topo do JSON): a data da auditoria, sempre neste
   formato. O `--verificar` reprova qualquer outro (`2026-09-01`, `1 de setembro
   de 2026`), com ou sem `--anterior`: a auditoria seguinte confere contra ela a

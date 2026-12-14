@@ -89,13 +89,14 @@ Método: **cruzamento**, não varredura. Liste os gates de papel do frontend,
 depois abra o endpoint de cada um.
 
 ```bash
+# sonda: gates-a2
 # 1. os gates do frontend
 grep -rnE "isAdmin|canEdit|hasRole|useRole|role *[=!]==|permissions?\.(includes|has)" \
-  --include='*.tsx' --include='*.jsx' --include='*.vue' --include='*.svelte' src/ app/ 2>/dev/null
+  --include='*.tsx' --include='*.jsx' --include='*.vue' --include='*.svelte' . | grep -v node_modules
 
 # 2. o que o servidor exige (compare os dois conjuntos, um por um)
 grep -rnE "requireAuth|requireRole|authorize|before_action|@login_required|middleware\(" \
-  --include='*.ts' --include='*.js' --include='*.py' --include='*.rb' api/ src/ app/ 2>/dev/null
+  --include='*.ts' --include='*.js' --include='*.py' --include='*.rb' . | grep -v node_modules
 ```
 
 O achado é sempre a diferença: gate de papel no front **sem** verificação
@@ -317,10 +318,10 @@ ação de escrita**, não por leitura.
 **Percorra todos os handlers.** Enumere primeiro, audite depois, e reporte a
 razão lidos/total. **Handler não é só rota.** O denominador soma três coisas:
 
-1. os handlers do app, **por tipo** (rotas, Server Actions, Edge Functions): o grep e o
-   inventário abaixo. O `baseline/scripts/rotas-next.py` acusa problema só nas rotas do
-   Next (rate limit, guard) e dá o total, não a lista das que passaram: use o total
-   para conferir a contagem, não como denominador;
+1. os handlers do app, **por tipo** (rotas, Server Actions, Edge Functions, nó Webhook de
+   workflow n8n exportado): o grep e o inventário abaixo. O `baseline/scripts/rotas-next.py`
+   acusa problema só nas rotas do Next (rate limit, guard) e dá o total, não a lista das
+   que passaram: use o total para conferir a contagem, não como denominador;
 2. as **funções SQL expostas** ao papel do browser. Toda função em `public` é uma
    rota `POST /rest/v1/rpc/<nome>`, e em `SECURITY DEFINER` ela roda por cima da RLS;
 3. as **ações de um gateway genérico** (`/api/rpc/[nome]`, `rpc(nomeDoBody)`): ele
@@ -402,55 +403,31 @@ grep -rnE "(app|router|fastify)\.(get|post|put|patch|delete)\(|@(Get|Post|Put|Pa
   | grep -v -e node_modules -e '\.test\.' -e '\.spec\.' | tee /tmp/handlers.txt | wc -l
 ```
 
-O grep acima não vê Next nem Supabase: em projeto Next + Supabase ele sai quase vazio, e
-isso **não é** "poucas rotas". Este inventário conta o que ele perde, por tipo (o
-`rotas-next.py` continua dono dos checks de rate limit e de guard). Todo
-`route.(ts|tsx|js|jsx|mjs)` sob `app/` é rota; a linha `(sem verbo exportado: confira)`
-pede abrir o arquivo, pode ser um `export const { GET, POST } = handlers` que o grep não
-leu. Server Action é contada por arquivo com `'use server'`: abra cada um, e cada função
-exportada é uma ação. `dist`, `build`, `coverage`, `out`, `.turbo`, `.open-next` e
-`.claude` só ficam de fora na **raiz** do app; rota chamada `build` ou `dist` dentro de
-`app/` entra. O `command grep` ignora a função `grep` do shell do agente (ugrep, que
-pula o que o `.gitignore` cobre), para o `find` e o grep contarem o mesmo universo.
+O grep acima não vê Next, Supabase nem n8n: em projeto Next + Supabase ele sai quase vazio, e
+isso **não é** "poucas rotas". O `denominador.py` conta o que ele perde, por tipo e um tipo
+por arquivo (o `rotas-next.py` continua dono dos checks de rate limit e de guard).
+`node_modules` e `.next` saem sempre; `dist`, `build`, `coverage`, `out`, `.turbo` e
+`.open-next` na raiz e em sub-app (`package.json`), com `AVISO podado:` se há código (leia à
+mão). Rota `build` em `app/` entra. `(sem verbo exportado: confira)` pede abrir o arquivo, pode
+ser um `export const { GET, POST } = handlers`. Server Action é contada por arquivo com
+`'use server'`: abra cada um, e cada função exportada é uma ação. Cada nó de entrada de
+workflow n8n exportado no repo (Webhook, formTrigger, chatTrigger, mcpTrigger) é um handler
+público, e `auth=` na linha diz se tem credencial.
 
 ```bash
 # sonda: handlers-next
-acha() { # arquivos do app sem dependência nem saída de build; as pastas de saída só na raiz
-  find . \( -name node_modules -o -name .next -o -name .git -o -name .vercel -o -path ./dist -o -path ./build \
-    -o -path ./coverage -o -path ./out -o -path ./.turbo -o -path ./.open-next -o -path ./.claude \) -prune \
-    -o -type f "$@" -print | sed 's#^\./##'
-}
-varre() { # arquivos que casam a regex $1, com o mesmo corte do acha
-  command grep -rlE "$1" --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' --include='*.mjs' \
-    --exclude-dir=node_modules --exclude-dir=.next --exclude-dir=.git --exclude-dir=.vercel . \
-    | sed 's#^\./##' | command grep -vE '^(dist|build|coverage|out|\.turbo|\.open-next|\.claude)/'
-}
-{
-  acha -path '*/app/*' \( -name 'route.ts' -o -name 'route.tsx' -o -name 'route.js' -o -name 'route.jsx' -o -name 'route.mjs' \) \
-    | while IFS= read -r f; do
-      if command grep -qE '(^|[^A-Za-z0-9_])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)([^A-Za-z0-9_]|$)' "$f"; then
-        printf 'rota-app-router\t%s\n' "$f"
-      else
-        printf 'rota-app-router\t%s\t(sem verbo exportado: confira)\n' "$f"
-      fi
-    done
-  acha -path '*/pages/api/*' \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' -o -name '*.mjs' \) \
-    | awk '{print "pages-api\t" $0}'
-  varre "['\"]use server['\"]" | awk '{print "server-action\t" $0}'
-  acha -path '*/supabase/functions/*/index.*' ! -path '*/supabase/functions/*/*/*' ! -path '*/_shared/*' \
-    \( -name 'index.ts' -o -name 'index.tsx' -o -name 'index.js' -o -name 'index.mjs' -o -name 'index.mts' \) \
-    | awk '{print "edge-function\t" $0}'
-} | command grep -vE '\.(test|spec)\.|__tests__' | tee /tmp/handlers-next.txt
-awk -F'\t' '{ n[$1]++ } END { split("rota-app-router pages-api server-action edge-function", t, " ")
-  for (i = 1; i <= 4; i++) printf "%s\t%d\n", t[i], n[t[i]] }' /tmp/handlers-next.txt
+: > /tmp/handlers-next.txt
+python3 -I "${CLAUDE_PLUGIN_ROOT}/skills/auditoria-seguranca/scripts/denominador.py" --root . --handlers --lista /tmp/handlers-next.txt
 ```
 
 O denominador é a soma, **separada por tipo**: as linhas de `/tmp/handlers.txt`
-(Express, Fastify, Nest, Python, Rails, Go) mais as quatro acima, as funções SQL e as
+(Express, Fastify, Nest, Python, Rails, Go) mais as cinco acima, as funções SQL e as
 ações de gateway. "Lidos + triados = total", e um total misturado esconde qual tipo
-ficou sem leitura. Zero numa linha só vale se o projeto não usa aquele tipo; handler em
-outra convenção (Hono, tRPC, `app/` em subpasta que você não rodou) entra na
-`cobertura[]` como não medido.
+ficou sem leitura. A cobertura da A3 leva `lidos`, `triados` e `total`: o `total` não fica
+abaixo da soma do inventário, e item dele que não é handler (`'use server'` em comentário,
+fixture) conta como triado. Zero numa linha só vale se o projeto não usa aquele tipo; zero em
+`n8n-webhook` com n8n na stack não é zero. Handler em outra convenção (Hono, tRPC, `app/` em
+subpasta que você não rodou) entra na `cobertura[]` como `nao_medido`.
 
 Para cada handler que recebe um id (path, query **ou body**), a pergunta é uma
 só: **o objeto é carregado cruzando o id com o dono/tenant do chamador?**
