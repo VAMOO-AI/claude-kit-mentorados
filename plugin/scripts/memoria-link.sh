@@ -11,6 +11,9 @@
 #   memoria-link.sh --repo <path>    # só um projeto
 #   memoria-link.sh --adotar         # cria .context/memoria/ onde ainda não tem
 #   memoria-link.sh --dry-run        # mostra o que faria, não toca em nada
+#   memoria-link.sh --checar [--repo <path>]   # antes do commit: credencial (sai 1) e
+#                                              # repo público (sai 3) em .context/memoria
+#   --repo-publico-ok                # adota, liga ou publica mesmo em repo público
 #
 # `--adotar` e `--repo` também escrevem o `README.md` do formato onde ele falta.
 # Projeto sem transcript (o Claude Code poda os .jsonl antigos) é achado pelo slug;
@@ -28,13 +31,17 @@ JA=0
 AVISOS=0
 SEM_README=0
 README_NOVO=0
+CHECAR=0
+PUBLICO_OK=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo)    ALVO="$2"; shift 2 ;;
     --adotar)  ADOTAR=1; shift ;;
     --dry-run) DRY=1; shift ;;
-    -h|--help) sed -n '2,19p' "$0"; exit 0 ;;
+    --checar)  CHECAR=1; shift ;;
+    --repo-publico-ok) PUBLICO_OK=1; shift ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "flag desconhecida: $1" >&2; exit 2 ;;
   esac
 done
@@ -206,10 +213,74 @@ dica_publicar() { # <repo>
 # apague no commit seguinte. Por isso o gate roda ANTES de criar a pasta.
 # O padrão de connection string exige senha que não comece com '<', '$' ou '*':
 # `<SENHA>`, `$DB_PASS` e `******` são o conserto, não o problema.
+#
+# Até 0.119 o gate só conhecia formatos com prefixo (JWT, sk-, gho_, xoxb-, AKIA) e rodava só
+# no --adotar: token genérico (40 hex depois de "API token:") entrou em fato versionado. Agora
+# pega também ghp_, github_pat_, sk_live_/sk_test_, sbp_, sb_secret_ e palavra de credencial
+# seguida, em até 30 caracteres sem crase nem '=' no meio, de um valor de 32+ caracteres (sem
+# isso, "`TOKEN` e `PROJECT_ID=prj_…`" contava o id do projeto como segredo). O valor genérico só conta se
+# tiver dígito e não for só maiúscula com '_': `PIPEDRIVE_API_TOKEN` é nome de variável, e
+# caminho (com '/') nunca forma um valor contíguo.
+RE_PREFIXO="eyJ[A-Za-z0-9_-]{30,}|sk-[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk_(live|test)_[A-Za-z0-9]{16,}|sbp_[a-f0-9]{20,}|sb_secret_[A-Za-z0-9_-]{16,}|xoxb-[A-Za-z0-9-]{20,}|postgres(ql)?://[^ :@]+:[^ @<\$*]{6,}@|AKIA[0-9A-Z]{16}"
+RE_PALAVRA="(token|api[_ -]?key|secret|senha|password|bearer)[^\`=]{0,30}[\`\"' :=][A-Za-z0-9_-]{32,}"
+# Dois processos para a pasta inteira (cada grep custa ~0,1 s de parede em máquina com
+# antivírus, e a memória de um projeto antigo passa de 180 arquivos); o filtro do valor
+# genérico é regex do bash.
 tem_segredo() {
-  local dir="$1"
-  find "$dir" -name '*.md' -type f -print0 2>/dev/null \
-    | xargs -0 grep -lniE "eyJ[A-Za-z0-9_-]{30,}|sk-[A-Za-z0-9]{30,}|gho_[A-Za-z0-9]{20,}|xoxb-[A-Za-z0-9-]{20,}|postgres(ql)?://[^ :@]+:[^ @<\$*]{6,}@|AKIA[0-9A-Z]{16}" 2>/dev/null
+  local dir="$1" linha f v
+  local -a arqs=()
+  while IFS= read -r -d '' f; do arqs+=("$f"); done < <(find "$dir" -name '*.md' -type f -print0 2>/dev/null)
+  [ "${#arqs[@]}" -gt 0 ] || return 0
+  {
+    grep -liE "$RE_PREFIXO" "${arqs[@]}" 2>/dev/null || true
+    grep -HoiE "$RE_PALAVRA" "${arqs[@]}" 2>/dev/null | while IFS= read -r linha; do
+      f="${linha%%:*}"; v="${linha#*:}"
+      [[ $v =~ ([A-Za-z0-9_-]{32,})$ ]] || continue
+      v="${BASH_REMATCH[1]}"
+      [[ $v =~ [0-9] ]] || continue
+      [[ $v =~ ^[A-Z0-9_]+$ ]] && continue
+      printf '%s\n' "$f"
+    done
+  } | sort -u
+}
+
+# Versionar a memória num repositório PÚBLICO é publicá-la: cliente, decisão interna e caminho
+# da máquina passam a ser de qualquer um. Responde PUBLIC, PRIVATE/INTERNAL ou vazio quando não
+# deu para saber (sem gh, sem rede, remote que não é do GitHub). Vazio nunca é lido como privado:
+# quem chama avisa e segue.
+visibilidade() { # <repo>
+  local repo="$1" url
+  url="$(git -C "$repo" remote get-url origin 2>/dev/null || true)"
+  case "$url" in *github.com[:/]*) ;; *) return 0 ;; esac
+  command -v gh >/dev/null 2>&1 || return 0
+  # macOS não tem `timeout`; o perl tem alarm em todo lugar onde o kit roda.
+  if command -v timeout >/dev/null 2>&1; then
+    (cd "$repo" && timeout 8 gh repo view --json visibility -q .visibility 2>/dev/null) || true
+  elif command -v perl >/dev/null 2>&1; then
+    (cd "$repo" && perl -e 'alarm 8; exec @ARGV' gh repo view --json visibility -q .visibility 2>/dev/null) || true
+  else
+    (cd "$repo" && gh repo view --json visibility -q .visibility 2>/dev/null) || true
+  fi
+}
+
+# 0 = pode seguir; 1 = repo público sem --repo-publico-ok (já avisou). <repo> <verbo>
+barra_publico() {
+  local repo="$1" verbo="$2" vis
+  [ "$PUBLICO_OK" -eq 1 ] && return 0
+  vis="$(visibilidade "$repo" | tr -d '[:space:]')"
+  case "$vis" in
+    PUBLIC)
+      diz "✗  $repo NÃO $verbo — o repositório é público: versionar a memória é publicá-la."
+      diz "   Se é isso mesmo que você quer, rode de novo com --repo-publico-ok."
+      AVISOS=$((AVISOS + 1))
+      return 1 ;;
+    PRIVATE|INTERNAL) return 0 ;;
+    *)
+      case "$(git -C "$repo" remote get-url origin 2>/dev/null || true)" in
+        *github.com[:/]*) diz "!  $repo: não consegui conferir a visibilidade no GitHub (sem gh ou sem rede) — confira se o repo é privado antes de publicar." ;;
+      esac
+      return 0 ;;
+  esac
 }
 
 # Cria a pasta versionada e leva a memória local para dentro do repositório.
@@ -255,6 +326,8 @@ adotar() {
     AVISOS=$((AVISOS + 1))
     return 0
   fi
+
+  barra_publico "$repo" adotado || return 0
 
   if [ "$DRY" -eq 1 ]; then
     diz "→  adotaria $repo ($(conta_fatos "$dir") fato(s))"
@@ -318,6 +391,11 @@ ligar() {
     return 0
   fi
 
+  # Ligar um diretório de memória que já tem fato copia esses fatos para dentro do repo.
+  if [ -d "$dir" ] && [ "$(conta_fatos "$dir")" -gt 0 ]; then
+    barra_publico "$repo" ligado || return 0
+  fi
+
   mkdir -p "$(dirname "$dir")"
 
   if [ -d "$dir" ]; then
@@ -375,6 +453,25 @@ limpar_quebrados() {
     fi
   done
 }
+
+# --checar: o portão antes do commit (skill memoria-projeto e publicar-memoria.sh do time).
+# Não liga nem adota; só varre a pasta versionada. 0 limpo, 1 credencial, 3 repo público.
+if [ "$CHECAR" -eq 1 ]; then
+  ALVO="$(cd "${ALVO:-.}" && git rev-parse --show-toplevel)" || { diz "--checar: não é repositório git"; exit 2; }
+  MEM="$ALVO/.context/memoria"
+  [ -d "$MEM" ] || { diz "•  $ALVO: sem .context/memoria — nada a checar."; exit 0; }
+  achados="$(tem_segredo "$MEM" || true)"
+  if [ -n "$achados" ]; then
+    diz "✗  credencial escrita na memória de $ALVO — não commite:"
+    printf '%s\n' "$achados" | while IFS= read -r f; do diz "     ${f#"$ALVO"/}"; done
+    diz "   Troque o valor pelo LUGAR onde ele vive (\`NOME_DA_VAR\` no .env.local, item do cofre)."
+    diz "   Se a credencial é válida e já circulou em arquivo, troque ela antes."
+    exit 1
+  fi
+  barra_publico "$ALVO" publicado || exit 3
+  diz "✓  memória de $ALVO sem credencial conhecida."
+  exit 0
+fi
 
 if [ -n "$ALVO" ]; then
   ALVO="$(cd "$ALVO" && git rev-parse --show-toplevel)"
