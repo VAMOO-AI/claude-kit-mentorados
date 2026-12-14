@@ -125,6 +125,14 @@ for M in auto_sem_perguntas bypassPermissions_sem_perguntas default_sem_pergunta
   check pass "[$M] env-tem-chave.sh pelo cache do plugin"  'bash "/Users/x/.claude/plugins/cache/vamoo-ai/kit-vamoo/0.119.0/scripts/env-tem-chave.sh" .env.local STRIPE_KEY' "$REPO_GIT" "$M"
   check pass "[$M] /usr/bin/grep -c não imprime valor"     '/usr/bin/grep -c "^X=" .env.local'      "$REPO_GIT" "$M"
   check pass "[$M] source .env continua passando"          'source .env.local && npm run dev'       "$REPO_GIT" "$M"
+  # 14/12/2026 (0.120.1): `.env` entre aspas que não é caminho (filtro do jq, padrão do grep)
+  # não é leitura de arquivo; o deny do 0.120.0 barrava a conferência do próprio settings.json.
+  check pass "[$M] jq com a chave env no filtro"           "jq -r '.env.CLAUDE_CODE_SUBAGENT_EFFORT' ~/.claude/settings.json" "$REPO_GIT" "$M"
+  check pass "[$M] gh --jq com a chave env"                "gh api x --jq '.env.FOO'"               "$REPO_GIT" "$M"
+  check pass "[$M] grep com .env no padrão entre aspas"    "grep -n 'source .env continua' tests/x.sh" "$REPO_GIT" "$M"
+  check deny "[$M] jq lendo o arquivo .env"                "jq . .env.local"                        "$REPO_GIT" "$M"
+  check deny "[$M] grep com padrão entre aspas lendo .env" "grep 'SUPA BASE' .env.local"            "$REPO_GIT" "$M"
+  check pass "[$M] cat .env.example é público"             "cat .env.example"                       "$REPO_GIT" "$M"
   check pass "[$M] gh pr merge"                            'cd /private/tmp && gh pr merge 39 --repo org/site --squash 2>&1 | tail -3' "$REPO_GIT" "$M"
   check pass "[$M] CAREFUL_OFF=1 cala até o gravíssimo"    'CAREFUL_OFF=1 rm -rf ~/PROJETOS/cliente' "$REPO_GIT" "$M"
 done
