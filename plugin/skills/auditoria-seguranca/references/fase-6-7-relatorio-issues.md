@@ -24,6 +24,43 @@ existe. Ele **falha alto** —
 corrija o JSON, não o contorne. Rodou sem `--raiz`? A saída diz que o código não
 foi conferido, e isso não é "pronto".
 
+**Que código e que régua.** O topo do JSON leva `commit_auditado`, a saída de
+`git rev-parse HEAD` no repo auditado antes de commitar qualquer arquivo da
+auditoria, e `versao_kit`, o campo `version` de
+`${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json` (abra o arquivo e copie). O
+`--verificar` reprova sem os dois e, com `--raiz`, reprova commit que não existe
+no repo (você leu outro clone) ou que é nome de branch, e **avisa** quantos
+arquivos fora de `docs/security-audit/` mudaram entre ele e a árvore de trabalho:
+commit posterior, alteração sem commit e arquivo novo contam, porque é o arquivo
+do disco que ele confere. Aviso desses pede reler o que mudou. Em clone raso sem
+o commit, o aviso é "clone raso" e o commit fica sem conferência. Os dois valores
+saem na capa do PDF.
+
+**Existe auditoria anterior?** Então os dois comandos levam `--anterior` com o
+JSON antigo que a Fase 0 extraiu, no mesmo caminho (troque `<nome-do-projeto>` à
+mão):
+
+```bash
+python3 docs/security-audit/gerar-relatorio.py docs/security-audit/findings.json --verificar --raiz . \
+  --anterior "${TMPDIR:-/tmp}/auditoria-anterior-<nome-do-projeto>.json"
+python3 docs/security-audit/gerar-relatorio.py docs/security-audit/findings.json \
+  --anterior "${TMPDIR:-/tmp}/auditoria-anterior-<nome-do-projeto>.json" \
+  --out docs/security-audit/relatorio-auditoria-seguranca.pdf
+```
+
+No `--verificar`, reprova achado antigo sem par no JSON atual (em qualquer
+status), id antigo reutilizado em outro achado, achado que segue aberto ou a
+validar sem `desde` ou com `desde` mais novo que o do antigo, e todo achado antigo
+que está em `risco_aceito`, `aceito_por_design` ou `falso_positivo` sem
+`revisto_em` igual à `data` desta auditoria, mantido ou decidido agora. Também
+reprova `auditoria_anterior` ausente ou com `data` diferente da do arquivo antigo,
+e data incoerente (auditoria antiga depois da atual, `desde` no futuro). Declarar
+`auditoria_anterior` e rodar sem `--anterior` reprova; com `--raiz`, rodar sem
+`--anterior` quando o commit auditado já tinha o `findings.json` também, declare
+você o campo ou não. Na geração, o PDF ganha o quadro "Desde a auditoria
+anterior" (novos, persistem, corrigidos, reclassificados), o aviso de quantos
+continuam abertos ou a validar e a idade em dias de cada um.
+
 **Achado de segredo (A4) não copia a linha.** O `trecho` copiado com `sed -n` traz o valor
 para a conversa, que é o vazamento que o achado denuncia. O achado leva `arquivo`, `linhas`
 e o tipo (no título e no `por_que`), e o `trecho` é a linha cortada no valor, com a máscara
@@ -33,7 +70,7 @@ anotação `//` no fim é tolerada:
 ```bash
 # trecho de achado de segredo: troque <linha> e <arquivo>. Linha sem segredo reconhecido
 # não imprime nada e sai 1; aí o achado fica só com arquivo:linha e o tipo.
-sed -n '<linha>p' <arquivo> | python3 -c '
+sed -n '<linha>p' <arquivo> | python3 -I -c '
 import re, sys
 l = open(0, encoding="utf-8", errors="replace").read().rstrip("\n")
 pads = [r"(sk-(?:proj|ant|svcacct|admin)-[A-Za-z0-9_-]{16,}|[rs]k-[A-Za-z0-9_-]{16,}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|eyJ[A-Za-z0-9._-]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|SG\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{40,}|whsec_[A-Za-z0-9+/=]{16,})",
@@ -86,6 +123,14 @@ pdftoppm -png -r 68 -f 2 -l 2 docs/security-audit/relatorio-auditoria-seguranca.
 
 Olhe a página do resumo: rótulo de barra cortado, rosca sem legenda e tabela
 transbordando são defeitos de entrega, não detalhe.
+
+**Usou `--anterior`? Apague o arquivo antigo extraído**, depois do PDF gerado. Ele
+é a lista de vulnerabilidades de um cliente: não fica sobrando na máquina nem é
+reaproveitado na auditoria de outro projeto.
+
+```bash
+rm -f "${TMPDIR:-/tmp}/auditoria-anterior-<nome-do-projeto>.json"
+```
 
 ## Fase 7 — Issues
 

@@ -4,14 +4,34 @@ Lido antes de auditar as categorias A5 e A6.
 
 ## A5 — Inputs sem tratamento (XSS)
 
-Frontend, por framework:
+Frontend, por framework. Os greps partem da raiz do app (a que a Fase 0 descobriu), não de
+`src/`: Next sem `src/` tem `app/`, `components/` e `lib/` na raiz, e o monorepo tem o app
+numa subpasta. O erro não fica engolido, e o último comando conta os arquivos varridos:
 
 ```bash
-grep -rnE "dangerouslySetInnerHTML|v-html|\[innerHTML\]|innerHTML *=|\{@html|\|safe|html_safe|raw\(" \
-  --include='*.tsx' --include='*.jsx' --include='*.vue' --include='*.svelte' --include='*.html' \
-  --include='*.erb' --include='*.py' src/ app/ templates/ 2>/dev/null
-grep -rnE "href=\{[^}]*(url|link|href)|src=\{[^}]*(url|src)|eval\(|new Function\(" --include='*.tsx' --include='*.jsx' src/ 2>/dev/null
+# sonda: xss
+# `command grep`: no shell do agente `grep` é uma função (ugrep) que pula o que o .gitignore cobre,
+# e o `find` da contagem não pula. dist, build, coverage, out, .turbo, .open-next e .claude só são
+# podados na raiz do app: página chamada `dist` dentro de app/ existe e é varrida.
+{
+  command grep -rnE "dangerouslySetInnerHTML|v-html|\[innerHTML\]|innerHTML *=|\{@html|\|safe|html_safe|raw\(" \
+    --include='*.tsx' --include='*.jsx' --include='*.vue' --include='*.svelte' --include='*.html' \
+    --include='*.erb' --include='*.py' --exclude-dir=node_modules --exclude-dir=.next \
+    --exclude-dir=.git --exclude-dir=.vercel --exclude-dir=venv --exclude-dir=.venv --exclude-dir=__pycache__ .
+  command grep -rnE "href=\{[^}]*(url|link|href)|src=\{[^}]*(url|src)|eval\(|new Function\(" --include='*.tsx' --include='*.jsx' \
+    --exclude-dir=node_modules --exclude-dir=.next --exclude-dir=.git --exclude-dir=.vercel .
+} | sed 's#^\./##' | command grep -vE '^(dist|build|coverage|out|\.turbo|\.open-next|\.claude)/'
+# arquivos varridos pelos dois greps acima
+printf 'arquivos varridos: %s\n' "$(find . \( -name node_modules -o -name .next -o -name .git -o -name .vercel \
+  -o -name venv -o -name .venv -o -name __pycache__ -o -path ./dist -o -path ./build -o -path ./coverage \
+  -o -path ./out -o -path ./.turbo -o -path ./.open-next -o -path ./.claude \) -prune \
+  -o -type f \( -name '*.tsx' -o -name '*.jsx' -o -name '*.vue' -o -name '*.svelte' -o -name '*.html' \
+  -o -name '*.erb' -o -name '*.py' \) -print | wc -l | tr -d ' ')"
 ```
+
+**Zero hit só vale com `arquivos varridos` acima de zero.** Com zero arquivo daquelas
+extensões, o grep não mediu nada: rode da raiz certa do app ou registre a A5 como não
+medida na `cobertura[]`, nunca como categoria limpa.
 
 Depois: **existe lib de sanitização no projeto** (`dompurify`, `sanitize-html`,
 `bleach`, `sanitize`)? Se existe, cada sink encontrado ou passa por ela ou é
@@ -103,7 +123,7 @@ Para cada tool que **escreve, envia, agenda ou lê dado de outra pessoa**:
 # n8n: campo de destino preenchido pelo modelo ou pelo lead, nos workflows exportados.
 # Lê o JSON (um workflow por arquivo ou a lista do export --all) e imprime nó, campo,
 # marca e se o host é fixo: nunca o valor, que pode trazer chave na query string
-find . -name '*.json' -not -path '*/node_modules/*' 2>/dev/null | python3 -c '
+find . -name '*.json' -not -path '*/node_modules/*' 2>/dev/null | python3 -I -c '
 import json, re, sys
 # url/webhook/endpoint/host por trecho do nome; destinatário por composição do nome
 # inteiro (to, ccEmail, bccList, toRecipients, sendTo, replyTo, chatId, remoteJid…)

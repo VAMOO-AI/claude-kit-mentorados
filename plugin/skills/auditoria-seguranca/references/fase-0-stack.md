@@ -60,16 +60,50 @@ histórico:
 
 ```bash
 git log -1 --format='%h %ad' --date=short -- docs/security-audit/findings.json
-python3 -c "import json;[print(a['id'],a.get('status','aberto'),a['arquivo'],a.get('linhas','')) for a in json.load(open('docs/security-audit/findings.json'))['achados']]"
+# extraia o antigo ANTES de a rodada sobrescrever o arquivo; <ref> é o commit da linha acima.
+# Troque <nome-do-projeto> pelo nome da pasta do repo, à mão, e use o mesmo caminho na Fase 6.
+git show <ref>:docs/security-audit/findings.json > "${TMPDIR:-/tmp}/auditoria-anterior-<nome-do-projeto>.json"
+cp "${CLAUDE_PLUGIN_ROOT}/skills/auditoria-seguranca/scripts/gerar-relatorio.py" docs/security-audit/
+python3 docs/security-audit/gerar-relatorio.py "${TMPDIR:-/tmp}/auditoria-anterior-<nome-do-projeto>.json" --listar
 ```
 
+Arquivo antigo que nunca foi commitado: copie-o para o mesmo caminho antes da
+rodada, no lugar do `git show`. O arquivo fica fora do repo e leva o nome do
+projeto porque é a lista de vulnerabilidades de um cliente: não pode sobrar na
+máquina nem ser reaproveitada como antiga na auditoria de outro (a Fase 6 apaga
+no fim). O `--listar` imprime um achado por linha (id, status, severidade, desde,
+local, título), com segredo mascarado e sem caractere de controle; `?` no lugar
+de status, severidade ou data é valor que o JSON antigo trouxe fora do formato.
+
+O JSON antigo e a pasta `docs/security-audit/` vêm do repo auditado. O Python
+importa primeiro do diretório do script (em `python3 arquivo.py`) ou do
+diretório atual (em `python3 -c`), então um `json.py` plantado pelo alvo num dos
+dois executaria no lugar do módulo de verdade. O `gerar-relatorio.py` se protege
+sozinho: tira o próprio diretório do caminho de importação antes do primeiro
+import. A forma suportada é `python3 <caminho do gerador>`: `python3 -m` e
+`import` do script não passam por essa defesa. `python3 -c` na raiz do repo
+auditado também não tem e continua proibido sem `-I`.
+
 Cada achado antigo recebe um destino **relendo o código atual**, não o texto
-antigo: `corrigido` (o fix está lá, cite a linha), `aberto` (carregue com
+antigo: `corrigido` (cite no `motivo` a linha do fix, ou o commit ou o PR quando
+o fix apagou o arquivo: `git log --diff-filter=D -1 -- <arquivo>`), `aberto` (carregue com
 `desde`), `falso_positivo` (mantenha com o `motivo` de quem refutou). Um
 `falso_positivo` antigo suprime só aquela alegação exata — se o código mudou,
-vira trabalho de novo. Preencha `auditoria_anterior` com a contagem, e a
-cobertura declara "N da auditoria anterior reverificados". Sem arquivo anterior,
-a capa diz que é a primeira: uma rodada não esgota o alvo.
+vira trabalho de novo. `risco_aceito` e `aceito_por_design` antigos também
+recebem destino: o aceite valia para o código daquela data, então releia o de
+hoje. Todo achado antigo que fica em `risco_aceito`, `aceito_por_design` ou
+`falso_positivo` leva `revisto_em` com a data desta auditoria, tanto o que já
+tinha o status quanto o que virou agora: aceitar ou descartar é decisão desta
+rodada. `a_validar` antigo que segue `a_validar` leva `desde`, como o aberto.
+Nenhum achado antigo sai do JSON, em status nenhum, e id antigo não é
+reaproveitado para outro achado: achado novo ganha id novo. Preencha
+`auditoria_anterior` com a `data` do arquivo antigo e a contagem, e a cobertura
+declara "N da auditoria anterior reverificados". Quem confere tudo isso é o
+`--verificar --anterior <arquivo antigo>` da Fase 6: ele reprova achado antigo
+que sumiu, id reutilizado, aberto ou a validar sem `desde` e aceite ou descarte
+sem `revisto_em`. Com `--raiz`, ele também reprova a rodada sem `--anterior`
+quando o commit auditado já tinha um `findings.json`.
+Sem arquivo anterior, a capa diz que é a primeira: uma rodada não esgota o alvo.
 
 **As coisas óbvias, antes de qualquer categoria** (cinco minutos, e é onde o
 achado barato mora porque todo mundo supõe que outro conferiu):

@@ -53,6 +53,120 @@ case "$det" in *cron-antigo*) falha "verifyCronSecret deixou de contar como guar
 cob="$(jq -r '.coverage[]? | select(.pilar=="04" and .check=="edge_auth") | .reason' "$J" 2>/dev/null)"
 case "$cob" in "3 funções"*) ok "_shared fica fora da contagem (3 funções)" ;; *) falha "cobertura inesperada: ${cob:-<vazia>}" ;; esac
 
+echo "== pilar 04: headers.get só conta se o header tem cara de credencial =="
+# Antes de 14/12/2026 qualquer `headers.get(` valia como guard: função que lia só 'origin' ou
+# 'content-type' e rodava com service_role passava como protegida. Segredo em header próprio
+# (x-cron-secret, x-webhook-signature, x-automation-key) segue valendo.
+H="$TMP/hdr"; HF="$H/supabase/functions"
+mkdir -p "$HF/le-origin" "$HF/le-tipo" "$HF/cron-header" "$HF/webhook-assina" "$HF/automacao" "$HF/usa-auth" "$HF/cookie-crase"
+mkdir -p "$HF/_shared" "$HF/p-duas-linhas" "$HF/p-ponto-quebrado" "$HF/p-constante" "$HF/p-hmac" "$HF/p-hottok" "$HF/p-password" "$HF/p-hono" "$HF/p-claims" "$HF/p-apikey" "$HF/a-idempotency" "$HF/a-x-author" "$HF/a-websocket" "$HF/a-hono-cors" "$HF/a-hono-cookie" "$HF/p-latin1"
+printf 'export const x = 1;\n' > "$HF/_shared/index.ts"
+printf '{"name":"fixture"}\n' > "$H/package.json"
+cat > "$HF/le-origin/index.ts" <<'TS'
+import { createClient } from "npm:@supabase/supabase-js@2";
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+Deno.serve(async (req) => { const o = req.headers.get('origin'); const { data } = await admin.from("t").select("*"); return new Response(JSON.stringify({ o, data })); });
+TS
+cat > "$HF/le-tipo/index.ts" <<'TS'
+import { createClient } from "npm:@supabase/supabase-js@2";
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+Deno.serve(async (req) => { const t = req.headers.get(`Content-Type`); const { data } = await admin.from("t").select("*"); return new Response(JSON.stringify({ t, data })); });
+TS
+cat > "$HF/cron-header/index.ts" <<'TS'
+Deno.serve((req) => req.headers.get("x-cron-secret") === Deno.env.get("CRON_SECRET") ? new Response("ok") : new Response("no", { status: 401 }));
+TS
+cat > "$HF/webhook-assina/index.ts" <<'TS'
+Deno.serve((req) => req.headers.get('X-Webhook-Signature') === Deno.env.get("WEBHOOK_SIG") ? new Response("ok") : new Response("no", { status: 401 }));
+TS
+cat > "$HF/automacao/index.ts" <<'TS'
+Deno.serve((req) => req.headers.get("x-automation-key") === Deno.env.get("AUTOMATION_KEY") ? new Response("ok") : new Response("no", { status: 401 }));
+TS
+cat > "$HF/usa-auth/index.ts" <<'TS'
+import { createClient } from "npm:@supabase/supabase-js@2";
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+Deno.serve(async (req) => { const { data } = await admin.auth.getUser((req.headers.get("Authorization") ?? "").replace("Bearer ", "")); return new Response(JSON.stringify(data)); });
+TS
+cat > "$HF/cookie-crase/index.ts" <<'TS'
+Deno.serve((req) => req.headers.get(`cookie`) ? new Response("ok") : new Response("no", { status: 401 }));
+TS
+# Guards que a regex anterior acusava por engano (p-*) e aberturas que ela deixava passar (a-*).
+cat > "$HF/p-duas-linhas/index.ts" <<'TS'
+Deno.serve((req) => req.headers.get(
+  "x-cron-secret") === Deno.env.get("CRON_SECRET") ? new Response("ok") : new Response("no", { status: 401 }));
+TS
+cat > "$HF/p-ponto-quebrado/index.ts" <<'TS'
+Deno.serve((req) => req.headers
+  .get("authorization") ? new Response("ok") : new Response("no", { status: 401 }));
+TS
+cat > "$HF/p-constante/index.ts" <<'TS'
+const HDR = "x-cron-secret";
+Deno.serve((req) => req.headers.get(HDR) === Deno.env.get("CRON_SECRET") ? new Response("ok") : new Response("no", { status: 401 }));
+TS
+cat > "$HF/p-hmac/index.ts" <<'TS'
+Deno.serve((req) => req.headers.get("x-shopify-hmac-sha256") ? new Response("ok") : new Response("no", { status: 401 }));
+TS
+cat > "$HF/p-hottok/index.ts" <<'TS'
+Deno.serve((req) => req.headers.get("x-hotmart-hottok") === Deno.env.get("HOTTOK") ? new Response("ok") : new Response("no", { status: 401 }));
+TS
+cat > "$HF/p-password/index.ts" <<'TS'
+Deno.serve((req) => req.headers.get("x-admin-password") === Deno.env.get("ADMIN_PW") ? new Response("ok") : new Response("no", { status: 401 }));
+TS
+cat > "$HF/p-hono/index.ts" <<'TS'
+import { Hono } from "npm:hono";
+const app = new Hono();
+app.post("/", (c) => c.req.header('authorization') ? c.text("ok") : c.text("no", 401));
+Deno.serve(app.fetch);
+TS
+cat > "$HF/p-claims/index.ts" <<'TS'
+Deno.serve(async (req) => { const { data } = await supabase.auth.getClaims(req.headers.get("x-jwt") ?? ""); return new Response(JSON.stringify(data)); });
+TS
+cat > "$HF/p-apikey/index.ts" <<'TS'
+Deno.serve((req) => req.headers.get("x-api-key") === Deno.env.get("K") ? new Response("ok") : new Response("no", { status: 401 }));
+TS
+cat > "$HF/a-idempotency/index.ts" <<'TS'
+Deno.serve((req) => { const k = req.headers.get("x-idempotency-key"); return new Response(String(k)); });
+TS
+cat > "$HF/a-x-author/index.ts" <<'TS'
+Deno.serve((req) => { const k = req.headers.get("x-author"); return new Response(String(k)); });
+TS
+cat > "$HF/a-websocket/index.ts" <<'TS'
+Deno.serve((req) => { const k = req.headers.get("sec-websocket-key"); return new Response(String(k)); });
+TS
+# Hono: só a LEITURA (c.req.header) é guard; c.header(...) escreve header de resposta.
+cat > "$HF/a-hono-cors/index.ts" <<'TS'
+import { Hono } from "npm:hono";
+const app = new Hono();
+app.get("/", (c) => { c.header('Access-Control-Allow-Headers', 'authorization, x-client-info, apikey, content-type'); return c.text("aberta"); });
+Deno.serve(app.fetch);
+TS
+cat > "$HF/a-hono-cookie/index.ts" <<'TS'
+import { Hono } from "npm:hono";
+const app = new Hono();
+app.get("/", (c) => { c.header('Set-Cookie', 'visto=1'); return c.text("aberta"); });
+Deno.serve(app.fetch);
+TS
+# Byte Latin-1 (não UTF-8): com LANG UTF-8 o tr do macOS sai com Illegal byte sequence.
+printf 'Deno.serve((req) => req.headers.get("x-cron-secret") === Deno.env.get("S") ? new Response("ok") : new Response("n\343o", { status: 401 }));\n' > "$HF/p-latin1/index.ts"
+( cd "$H" && git init -q -b main . && git config user.email t@t && git config user.name t && git config commit.gpgsign false && git add -A && git commit -qm base ) >/dev/null 2>&1
+LANG=en_US.UTF-8 bash "$SCRIPT" --root "$H" --out "$TMP/out-hdr" --pilar 04 >/dev/null 2>&1
+JH="$TMP/out-hdr/findings.json"
+dh="$(jq -r '.findings[] | select(.pilar=="04" and (.title | test("sem verificação de identidade"))) | .detail' "$JH" 2>/dev/null)"
+rh="$(jq -r '.findings[] | select(.pilar=="04" and (.title | test("sem verificação de identidade"))) | .recheck' "$JH" 2>/dev/null)"
+case "$dh" in *le-origin*) ok "função que só lê 'origin' é acusada" ;; *) falha "le-origin passou como protegida: ${dh:-<sem finding>}" ;; esac
+case "$dh" in *le-tipo*) ok "função que só lê Content-Type (crase, maiúscula) é acusada" ;; *) falha "le-tipo passou como protegida: ${dh:-<sem finding>}" ;; esac
+for fn in cron-header webhook-assina automacao usa-auth cookie-crase p-duas-linhas p-ponto-quebrado p-constante p-hmac p-hottok p-password p-hono p-claims p-apikey p-latin1; do
+  case "$dh" in *"$fn"*) falha "$fn tem guard e foi acusada: $dh" ;; *) ok "$fn (header de credencial) conta como guard" ;; esac
+done
+for fn in a-idempotency a-x-author a-websocket a-hono-cors a-hono-cookie; do
+  case "$dh" in *"$fn"*) ok "$fn (header sem cara de credencial) é acusada" ;; *) falha "$fn passou como protegida: ${dh:-<sem finding>}" ;; esac
+done
+case "$dh" in *getClaims*) ok "o detalhe cita getClaims como validação do chamador" ;; *) falha "o detalhe não cita getClaims: $dh" ;; esac
+case "$dh" in *"a plataforma cobre"*|*"Se verify_jwt estiver ativo"*) falha "o detalhe ainda absolve por verify_jwt: $dh" ;; *) ok "o detalhe não absolve por verify_jwt" ;; esac
+case "$dh" in *anon*) ok "o detalhe diz que a chave anon passa no verify_jwt" ;; *) falha "o detalhe não menciona a anon: $dh" ;; esac
+# o comando de reprodução tem de usar a mesma regra do guard: rodar o grep -L nas fixtures dá a mesma lista
+lista_rec="$(cd "$H" && LANG=en_US.UTF-8 eval "${rh}" 2>/dev/null | sed 's#supabase/functions/##; s#/index.ts##' | sort | tr '\n' ' ')"
+[ "$lista_rec" = "a-hono-cookie a-hono-cors a-idempotency a-websocket a-x-author le-origin le-tipo " ] && ok "o comando de reprodução lista as mesmas funções do finding" || falha "reprodução divergente do guard: '${lista_rec}' (recheck: $rh)"
+
 echo "== pilar 04: aal2 por edge sensível e rate limit por RPC anônima (F10) =="
 # Pentest de 26/11: o projeto exigia aal2 nas policies, mas a edge com service_role que agia em
 # nome do usuário não conferia o aal; e o rate limit "existia" porque havia um 429 em algum lugar.

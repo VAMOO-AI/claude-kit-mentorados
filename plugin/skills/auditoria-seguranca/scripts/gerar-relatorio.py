@@ -12,15 +12,39 @@ maquina de quem gerou -- vazamento gratuito num PDF que vai pro cliente.
   python3 gerar-relatorio.py findings.json --out docs/security-audit/relatorio.pdf
   python3 gerar-relatorio.py findings.json --out ... --html-only   # so o HTML
   python3 gerar-relatorio.py findings.json --verificar --raiz .    # confere contra o repo
+  python3 gerar-relatorio.py findings.json --verificar --raiz . --anterior antigo.json
+  python3 gerar-relatorio.py antigo.json --listar                  # um achado por linha
 
 O --verificar cobra o que o schema promete em prosa e ninguem confere sozinho:
 arquivo existe, linhas cabem nele, trecho foi copiado (nao reescrito de memoria),
-corroborado tem fonte, falso positivo tem motivo, lead a validar tem bloqueio e
-plano, alta/critica acionavel lida tem contraevidencia, issue cita achado que existe. Sem --raiz ele confere so' o JSON e avisa
-que o codigo NAO foi conferido.
+corroborado tem fonte e fonte_tipo, falso positivo tem motivo, corrigido cita onde esta'
+o fix, lead a validar tem bloqueio e plano, alta/critica acionavel lida tem
+contraevidencia, issue cita achado que existe. Sem --raiz ele confere so' o JSON e avisa
+que o codigo NAO foi conferido. O que merece olho sem reprovar (caractere invisivel,
+requisicao de escrita sem host local, codigo alterado depois do commit auditado) sai
+como "AVISO:".
+
+Ele tambem cobra a memoria entre auditorias: commit_auditado e versao_kit preenchidos e,
+com --anterior, destino para cada achado do findings.json antigo (nada some calado, id
+antigo nao e' reaproveitado), 'desde' no que continua aberto ou a validar e 'revisto_em'
+em todo aceite ou descarte, mantido ou decidido nesta rodada. Com --raiz, findings.json
+que ja' existia no commit auditado pede --anterior, declare o JSON a auditoria anterior
+ou nao.
 """
 
+import sys   # builtin: nao sai do disco, entao nao da' para plantar um por cima
+
+# Este arquivo e' copiado para docs/security-audit/ do repo auditado e roda de la'. Em
+# "python3 arquivo.py" o diretorio do script e' o primeiro do sys.path: um json.py ou
+# argparse.py commitado pelo alvo naquela pasta executaria no lugar do modulo de verdade,
+# ja' na Fase 0. Sai do caminho antes de qualquer outro import. Com -I (ou -P) o Python ja'
+# nao o colocou la', e sys.path[0] e' da stdlib.
+if (__name__ == "__main__" and sys.path and not sys.flags.isolated
+        and not getattr(sys.flags, "safe_path", False)):
+    del sys.path[0]
+
 import argparse
+import datetime
 import functools
 import html
 import json
@@ -28,9 +52,9 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
+import unicodedata
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 
@@ -72,8 +96,50 @@ STATUS_ROTULO = {
     "a_validar": "A validar",
 }
 # Tirar um achado do veredito e' decisao, e decisao sem justificativa escrita e'
-# a mesma discussao voltando na auditoria seguinte.
-STATUS_COM_MOTIVO = {"falso_positivo", "risco_aceito", "aceito_por_design"}
+# a mesma discussao voltando na auditoria seguinte. 'corrigido' entrou em 12/2026:
+# trocar o status tirava o achado do veredito sem ninguem dizer onde estava o fix.
+STATUS_COM_MOTIVO = {"corrigido", "falso_positivo", "risco_aceito", "aceito_por_design"}
+
+# De onde veio a segunda fonte do 'corroborado'. Texto livre em 'fonte' aceitava
+# "confirmei"; com o tipo declarado, cada um tem o que o --verificar conferir.
+FONTE_TIPO = ("requisicao", "matriz_local", "personificacao", "ferramenta", "log")
+# Verbo e rota com ao menos um caractere depois da barra: "GET / POST nao rodei" nao e' rota.
+_REQ_HTTP = re.compile(r"(?i)\b(GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE)\s+(https?://\S+|/[^\s/:;,]\S*)")
+# Requisicao que rodou tem resultado: status HTTP de 3 digitos (fora de IP, porta e caminho) ou
+# a contagem em linhas ou bytes.
+_REQ_RESULTADO = re.compile(r"(?i)(?<![\w./:-])[1-5][0-9]{2}(?![\w/-]|\.\w)|\b(?:linhas?|bytes?)\b")
+# Ler pode, escrever nunca em producao. Em prosa o verbo so' conta em maiuscula ("o delete
+# nao foi testado"); seguido de rota conta nas duas caixas. POST so' entra nas rotas do
+# Supabase que escrevem: fora delas pode ser RPC de leitura.
+_REQ_ESCRITA = re.compile(r"\b(DELETE|PUT|PATCH)\b|(?i:\b(DELETE|PUT|PATCH)\s+(?:https?://|/)\S)"
+                          r"|(?i:\b(POST)\s+\S*?(?:/auth/v1/admin|/storage/v1|/rest/v1/(?!rpc/)\w))")
+_HOST_LOCAL = re.compile(r"(?i)\blocalhost\b|127\.0\.0\.1|\[::1\]|0\.0\.0\.0|\blocal\b")
+# "no local indicado pelo dono, em producao" tem a palavra local e nao e' host local.
+_PRODUCAO = re.compile(r"(?i)\bprod(?:u[cç][aã]o)?\b")
+# O minimo que cada tipo sem verbo HTTP nomeia: sem ele, "confirmei" passava por esses tres.
+_FONTE_MINIMO = {
+    "matriz_local": (re.compile(r"(?i)\bmatriz"), "não nomeia a matriz"),
+    "personificacao": (re.compile(r"(?i)\b(?:anon|authenticated|service_role|papel|role)\b|\bcomo\s+\S"),
+                       "não nomeia o papel personificado (anon, authenticated, service_role, "
+                       "\"papel <nome>\" ou \"como <papel>\")"),
+    "log": (re.compile(r"(?i)\blogs?\b|[\w.-]+/[\w.-]+"),
+            "não diz de onde o log veio (a palavra \"log\" ou o caminho do arquivo)"),
+}
+# Entrada de ferramentas[] que e' a leitura do proprio auditor: nao e' segunda fonte. O termo
+# vale em qualquer palavra do nome ("git grep", "code review"), nunca dentro de outra ("semgrep").
+_LEITURA_PROPRIA = re.compile(
+    r"\b(?:leitura|releitura|grep|rg|ripgrep|revisao|review|inspecao|manual|analise)\b")
+
+# Onde esta' o fix, no 'motivo' de um corrigido: PR, commit ou arquivo:linha. O sha solto
+# pede letra e digito: so' digito e' data ("03092026"), so' letra e' palavra ("cabeada").
+_REF_PR = re.compile(r"(?<![\w&])#[0-9]+\b|/pull/[0-9]+\b|/merge_requests/[0-9]+\b|(?i:\bPR\s+[0-9]+\b|\bMR\s*![0-9]+\b)")
+_REF_SHA = re.compile(r"(?i:\bcommit)\s+[0-9a-f]{7,40}\b"
+                      r"|\b(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b")
+# "arquivo:14", "arquivo#L14" e "arquivo linha 14".
+_REF_LINHA = re.compile(r"([^\s:`'\",;#]+)(?::|#L|\s+linhas?\s+)([0-9]+)\b")
+# Nome sem extensao nem barra so' vale como arquivo se existe na raiz; sem --raiz, estes.
+_SEM_EXTENSAO = ("Dockerfile", "Makefile", "Procfile")
+_URL = re.compile(r"\b\w+://\S+")
 
 # 'a_validar' e' hipotese bloqueada por fato que o codigo nao mostra (header do
 # proxy, config do provedor, policy do deploy). Nao recebe severidade no calculo:
@@ -173,6 +239,47 @@ FERRAMENTA_ESTADO = {
 # Ferramenta que nao rodou deixa superficie sem medida: ausencia de achado ali nao
 # e' evidencia de nada, e o PDF precisa dizer isso em vez de deixar o leitor supor.
 ESTADO_SEM_MEDIDA = {"nao_instalado", "falhou"}
+
+# --------------------------------------------------------------------------- invisiveis
+# Zero-width e bidi (U+200B-200F, U+202A-202E, U+2060-2069, U+FEFF, U+061C) em campo copiado
+# do alvo escondem ou reordenam texto no PDF e na issue (Trojan Source), e no meio de
+# "password" tiram o valor da mascara de segredo. Saem de tudo o que vai para o
+# entregavel, na entrada do montar_html; o --verificar le o dado cru e avisa.
+# Mesma classe: hifen suave (U+00AD), juntor de grafema (U+034F), separador mongol (U+180E),
+# preenchedores hangul (U+115F, U+1160, U+3164, U+FFA0) e o bloco de tags (U+E0000-E007F),
+# que carrega uma instrucao inteira escondida para agente. Os seletores de variacao
+# (U+FE00-FE0F) ficam: tira-los desfaz a apresentacao de emoji.
+_INVISIVEL = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e"
+                        "\u2060-\u2069\u3164\ufeff\uffa0\U000e0000-\U000e007f]")
+
+
+def _sem_invisiveis(obj):
+    if isinstance(obj, str):
+        return _INVISIVEL.sub("", obj)
+    if isinstance(obj, list):
+        return [_sem_invisiveis(x) for x in obj]
+    if isinstance(obj, dict):
+        return {_sem_invisiveis(k): _sem_invisiveis(v) for k, v in obj.items()}
+    return obj
+
+
+def _codigos_invisiveis(texto):
+    return ", ".join(sorted({f"U+{ord(c):04X}" for c in _INVISIVEL.findall(texto)}))
+
+
+def _invisiveis_em(obj, campo=""):
+    """Pares (campo, codigos) de cada texto com caractere invisivel, descendo em listas e objetos."""
+    if isinstance(obj, str):
+        if _INVISIVEL.search(obj):
+            yield campo, _codigos_invisiveis(obj)
+    elif isinstance(obj, list):
+        for i, x in enumerate(obj):
+            yield from _invisiveis_em(x, f"{campo}[{i}]")
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            k = _sem_invisiveis(str(k))
+            yield from _invisiveis_em(v, f"{campo}.{k}" if campo else k)
+
 
 # --------------------------------------------------------------------------- redacao
 # O relatorio copia trecho literal do codigo e a categoria A4 e' sobre segredo
@@ -376,7 +483,8 @@ def redigir_segredos(texto):
 # tem a escotilha propria) e o markdown da issue (mascarado em montar_corpo_issue).
 _CAMPOS_ESTRUTURAIS = frozenset({
     "id", "arquivo", "linhas", "linha", "categoria", "severidade", "evidencia", "status", "tipo",
-    "confianca", "compliance", "cwe", "desde", "redacao", "achados", "trecho", "markdown"})
+    "confianca", "compliance", "cwe", "desde", "redacao", "achados", "trecho", "markdown",
+    "fonte_tipo", "revisto_em"})
 
 
 def _redigir_campos(obj, redacoes):
@@ -636,6 +744,320 @@ def trecho_redigido(a):
     return redigir_segredos(trecho)
 
 
+# --------------------------------------------------------------------------- memoria
+# A auditoria anterior e' insumo, e cada achado dela tem de reaparecer com destino. Em
+# pentests de 2026, achado que a propria skill tinha registrado seguia aberto dois meses
+# depois e um aceite antigo foi explorado: a Fase 0 pedia o destino em prosa e nada
+# falhava sem ele.
+STATUS_REVISAVEL = {"falso_positivo", "risco_aceito", "aceito_por_design"}
+# Sem solucao ainda: o aberto e a hipotese a validar. Os dois envelhecem entre rodadas, e
+# lead pendente que ninguem data fica invisivel no quadro.
+STATUS_PENDENTE = {"aberto", "a_validar"}
+PASTA_AUDITORIA = "docs/security-audit/"
+_SHA = re.compile(r"[0-9a-fA-F]{7,40}")
+
+
+def _data(txt):
+    """dd/mm/aaaa -> date, ou None quando nao e' data."""
+    try:
+        return datetime.datetime.strptime(str(txt).strip(), "%d/%m/%Y").date()
+    except ValueError:
+        return None
+
+
+def _br(data):
+    return data.strftime("%d/%m/%Y")
+
+
+def _categoria(a):
+    return str(a.get("categoria") or "").strip().upper()
+
+
+def _arquivo(a):
+    return str(a.get("arquivo") or "").strip()
+
+
+def _titulo(a):
+    """Titulo sem caixa, acento nem espaco sobrando."""
+    titulo = unicodedata.normalize("NFKD", _INVISIVEL.sub("", str(a.get("titulo") or "")))
+    return " ".join("".join(c for c in titulo if not unicodedata.combining(c)).lower().split())
+
+
+def impressao(a):
+    """Identidade do achado quando o id mudou entre rodadas: categoria + arquivo + titulo
+    sem caixa, acento nem espaco sobrando. Faltou um eixo, devolve None: achado sem
+    arquivo ou sem titulo nao casa com outro por acaso."""
+    cat, arq, titulo = _categoria(a), _arquivo(a), _titulo(a)
+    return (cat, arq, titulo) if cat and arq and titulo else None
+
+
+def _mesmo_achado(ant, a):
+    """O id so' fecha o par se o conteudo acompanha: mesma categoria e mesmo arquivo ou
+    mesmo titulo. JSON novo numerado do zero repete F1..Fn em achados que sao outros."""
+    return _categoria(ant) == _categoria(a) and bool(
+        (_arquivo(ant) and _arquivo(ant) == _arquivo(a))
+        or (_titulo(ant) and _titulo(ant) == _titulo(a)))
+
+
+def parear(antigos, atuais):
+    """Par de cada achado antigo no JSON atual: lista de (antigo, indice do atual ou None,
+    indice do atual que reutilizou o id dele ou None).
+
+    Primeiro por id, se o conteudo acompanha; o que sobrar, pela impressao, entre os atuais
+    ainda sem par. Id reutilizado em outro achado nao cai para a impressao: quem chama
+    acusa. Cada atual fecha par com um antigo so'. Arquivo renomeado quebra o par e o antigo
+    sai como sumido: falha para o lado que pede decisao."""
+    por_id = {}
+    for i, a in enumerate(atuais):
+        if a.get("id") is not None:
+            por_id.setdefault(str(a.get("id")), i)
+    pares, usados = [], set()
+    for ant in antigos:
+        i = por_id.get(str(ant.get("id"))) if ant.get("id") is not None else None
+        reuso = None
+        if i is not None and not _mesmo_achado(ant, atuais[i]):
+            i, reuso = None, i
+        elif i in usados:
+            i = None
+        if i is not None:
+            usados.add(i)
+        pares.append([ant, i, reuso])
+    por_impressao = {}
+    for i, a in enumerate(atuais):
+        if i not in usados and impressao(a):
+            por_impressao.setdefault(impressao(a), i)
+    for par in pares:
+        i = por_impressao.get(impressao(par[0])) if par[1] is None and par[2] is None else None
+        if i is not None and i not in usados:
+            usados.add(i)
+            par[1] = i
+    return [tuple(par) for par in pares]
+
+
+def _desde_antigo(ant, data_antiga):
+    """Desde quando o achado antigo existe: o 'desde' dele ou, sem ele, a data da auditoria
+    em que apareceu."""
+    return _data(ant.get("desde")) or data_antiga
+
+
+# O arquivo antigo commitado e' historico: quem corrige campo invalido dele corrige a copia.
+_SAIDA_ANTIGO = ("corrija o campo na cópia extraída (a que foi passada em --anterior), não no "
+                 "histórico do repositório")
+
+
+def carregar_anterior(caminho, dados):
+    """findings.json da auditoria anterior, extraido ANTES de a rodada atual sobrescrever.
+
+    Arquivo errado ou truncado e' recusado aqui: aceito, viraria "0 achados com destino
+    conferido", ou um traceback mais adiante."""
+    try:
+        ant = json.loads(Path(caminho).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"--anterior: não consegui ler {caminho}: {exc}")
+    if not isinstance(ant, dict) or not isinstance(ant.get("achados"), list):
+        raise SystemExit(f"--anterior: {caminho} não é um findings.json (objeto com a lista "
+                         f"'achados')")
+    for n, a in enumerate(ant["achados"]):
+        onde = f"--anterior: achados[{n}]"
+        if not isinstance(a, dict):
+            raise SystemExit(f"{onde} não é objeto: {caminho} está truncado ou não é o "
+                             f"findings.json da auditoria anterior")
+        if a.get("id") is not None and not isinstance(a["id"], (str, int)):
+            raise SystemExit(f"{onde}: 'id' tem de ser texto ou número")
+        st = a.get("status")
+        if st is not None and str(st).strip().lower() not in STATUS_ROTULO:
+            raise SystemExit(f"{onde}: status inválido {st!r} (use: {', '.join(STATUS_ROTULO)}) "
+                             f"— {_SAIDA_ANTIGO}")
+    # O arquivo atual passado como antigo casa tudo consigo mesmo e a conferencia vira teatro.
+    if ant == dados:
+        raise SystemExit("--anterior é o próprio findings.json desta auditoria: extraia o antigo "
+                         "antes de sobrescrever (git show <ref>:docs/security-audit/findings.json)")
+    return ant
+
+
+def erros_anterior(dados, anterior):
+    """Destino de cada achado antigo: nada some, id antigo nao vira outro achado, o que segue
+    aberto ou a validar carrega a data de quando apareceu, e todo aceite ou descarte foi
+    relido nesta rodada."""
+    data_antiga = _data(anterior.get("data"))
+    if data_antiga is None:
+        return [f"--anterior: o findings.json antigo não tem 'data' em dd/mm/aaaa — "
+                f"{_SAIDA_ANTIGO}"]
+    hoje = _data(dados.get("data"))
+    if hoje is None:  # verificar() ja' cobrou a 'data' do topo
+        return []
+    if data_antiga > hoje:
+        return [f"--anterior: a auditoria anterior ({_br(data_antiga)}) é posterior a esta "
+                f"({_br(hoje)}) — os arquivos estão trocados, ou a 'data' de um deles está errada"]
+    erros = []
+    # A capa e a cobertura saem deste campo: sem ele o PDF chamava de primeira uma auditoria
+    # que tinha quadro "Desde a auditoria anterior".
+    declarada = dados.get("auditoria_anterior")
+    if not isinstance(declarada, dict) or not declarada:
+        erros.append("findings.json sem 'auditoria_anterior' (data, arquivo, nota): com "
+                     "--anterior, declare a auditoria anterior que foi reverificada")
+    elif _data(declarada.get("data")) != data_antiga:
+        erros.append(f"auditoria_anterior.data {str(declarada.get('data', ''))!r} difere da "
+                     f"'data' do findings.json antigo ({_br(data_antiga)})")
+    atuais = dados.get("achados", [])
+    for a in atuais:
+        desde = _data(a.get("desde"))
+        if desde and desde > hoje:
+            erros.append(f"achado {a.get('id', '?')}: 'desde' {_br(desde)} é posterior à data "
+                         f"desta auditoria ({_br(hoje)})")
+    for ant, i, reuso in parear(anterior["achados"], atuais):
+        st_ant, ant_id = status_achado(ant), ant.get("id", "?")
+        de_onde = f"{_categoria(ant) or '?'} {_arquivo(ant) or '?'}"
+        ref = data_antiga
+        if ant.get("desde") not in (None, ""):
+            ref = _data(ant.get("desde"))
+            if ref is None:
+                erros.append(f"achado antigo {ant_id}: 'desde' {str(ant.get('desde'))!r} não é "
+                             f"dd/mm/aaaa — a idade dele não pode ser conferida; "
+                             f"{_SAIDA_ANTIGO}")
+                continue
+            if ref > hoje:
+                erros.append(f"achado antigo {ant_id}: 'desde' {_br(ref)} é posterior à data "
+                             f"desta auditoria ({_br(hoje)})")
+                continue
+        if reuso is not None:
+            erros.append(f"id {ant_id} reutilizado para outro achado (antes: {de_onde}): dê id "
+                         f"novo a este e destino ao antigo; se é o mesmo achado, mantenha o "
+                         f"'arquivo' ou o 'titulo' de antes")
+            continue
+        if i is None:
+            quando = (f"{st_ant} desde {_br(ref)}" if st_ant in STATUS_PENDENTE
+                      else f"{st_ant} em {_br(data_antiga)}")
+            erros.append(f"achado antigo {ant_id} ({ant.get('severidade', '?')}, "
+                         f"{quando}) sumiu sem destino: carregue-o como corrigido, aberto, "
+                         f"falso_positivo, risco_aceito ou aceito_por_design")
+            continue
+        a = atuais[i]
+        ident, st = a.get("id", "?"), status_achado(a)
+        if st_ant in STATUS_PENDENTE and st in STATUS_PENDENTE:
+            # Formato do 'desde' e' erro do verificar(), com ou sem --anterior.
+            desde = _data(a.get("desde"))
+            if a.get("desde") in (None, ""):
+                erros.append(f"achado {ident}: segue {st} desde a auditoria anterior e está "
+                             f"sem 'desde' — se é o mesmo achado do antigo {ant_id} ({de_onde}), "
+                             f"use {_br(ref)}")
+            elif desde and desde > ref:
+                erros.append(f"achado {ident}: 'desde' {_br(desde)} é posterior ao da auditoria "
+                             f"anterior ({_br(ref)}) — a idade do achado não recomeça a cada rodada")
+        # Aceitar ou descartar um achado antigo e' decisao desta rodada, viesse ele aberto ou
+        # ja' aceito: a regra so' para status mantido deixava a troca de status de saida.
+        if st in STATUS_REVISAVEL and _data(a.get("revisto_em")) != hoje:
+            if st == st_ant:
+                erros.append(f"achado {ident}: {st} carregado da auditoria anterior sem "
+                             f"'revisto_em' igual à data desta auditoria ({_br(hoje)}) — "
+                             f"releia o código de hoje antes de manter o status")
+            else:
+                erros.append(f"achado {ident}: virou {st} nesta auditoria sem 'revisto_em' "
+                             f"igual à data desta auditoria ({_br(hoje)}) — o antigo "
+                             f"{ant_id} era {st_ant}; releia o código de hoje e grave a data")
+    return erros
+
+
+def resumo_memoria(atuais, data_atual, anterior):
+    """O que mudou desde a auditoria anterior, para o quadro do PDF. 'persistem' leva, por
+    indice do achado atual, (desde, idade em dias na data desta auditoria)."""
+    data_antiga, hoje = _data(anterior.get("data")), _data(data_atual)
+    pares = parear(anterior["achados"], atuais)
+    m = {"novos": len(atuais) - len({i for _, i, _ in pares if i is not None}),
+         "persistem": {}, "a_validar": 0, "corrigidos": 0, "reclassificados": 0,
+         "sumidos": [str(ant.get("id", "?")) for ant, i, _ in pares if i is None]}
+    for ant, i, _ in pares:
+        if i is None:
+            continue
+        st, st_ant = status_achado(atuais[i]), status_achado(ant)
+        if st_ant in STATUS_PENDENTE and st in STATUS_PENDENTE:
+            # A mais antiga das duas: um 'desde' encurtado no JSON atual nao rejuvenesce o achado.
+            datas = [x for x in (_data(atuais[i].get("desde")), _desde_antigo(ant, data_antiga)) if x]
+            desde = min(datas) if datas else None
+            m["persistem"][i] = (desde, (hoje - desde).days if hoje and desde else None)
+            m["a_validar"] += st == "a_validar"
+        elif st == "corrigido" and st_ant != "corrigido":
+            m["corrigidos"] += 1
+        elif st_ant in STATUS_PENDENTE and st in STATUS_REVISAVEL:
+            m["reclassificados"] += 1
+    return m
+
+
+def _idade(dias):
+    return "" if dias is None else f" ({dias} dia{'' if dias == 1 else 's'})"
+
+
+def bloco_memoria(m):
+    """Quadro 'Desde a auditoria anterior' e os avisos do que segue aberto ou ficou sem destino."""
+    itens = "".join(f"<li>{rotulo} <b>{n}</b></li>" for rotulo, n in (
+        ("Novos", m["novos"]), ("Persistem", len(m["persistem"])),
+        ("Corrigidos", m["corrigidos"]), ("Reclassificados", m["reclassificados"])))
+    p = ['<div class="nota evitar-quebra"><b>Desde a auditoria anterior</b>'
+         f'<ul class="legenda">{itens}</ul>'
+         '<div style="color:#64748B;font-size:9pt">Persistem: abertos ou a validar antes e '
+         'agora. Reclassificados: eram abertos ou a validar e viraram falso positivo, risco '
+         'aceito ou aceito por design.</div></div>']
+    validar = m["a_validar"]
+    abertos = len(m["persistem"]) - validar
+    if abertos or validar:
+        partes = []
+        if abertos:
+            partes.append("1 achado da auditoria anterior continua aberto" if abertos == 1
+                          else f"{abertos} achados da auditoria anterior continuam abertos")
+        if validar and abertos:
+            partes.append(f"{validar} segue a validar" if validar == 1
+                          else f"{validar} seguem a validar")
+        elif validar:
+            partes.append("1 achado da auditoria anterior segue a validar" if validar == 1
+                          else f"{validar} achados da auditoria anterior seguem a validar")
+        texto = " e ".join(partes)
+        datados = [x for x in m["persistem"].values() if x[0]]
+        if datados:
+            velho = min(datados, key=lambda x: x[0])
+            texto += f"; o mais antigo desde {_br(velho[0])}{_idade(velho[1])}"
+        p.append(f'<div class="aviso"><b>{e(texto)}.</b></div>')
+    if m["sumidos"]:
+        n = len(m["sumidos"])
+        texto = ("1 achado da auditoria anterior sem destino" if n == 1
+                 else f"{n} achados da auditoria anterior sem destino")
+        p.append(f'<div class="aviso"><b>{e(texto)} neste relatório ({e(", ".join(m["sumidos"]))}).'
+                 '</b> Rode o --verificar --anterior e dê destino a cada um antes de entregar.</div>')
+    return "".join(p)
+
+
+# C0, DEL, C1 e substituto solto: ESC e companhia reescrevem a tela e o titulo do terminal.
+_CONTROLE = re.compile("[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
+
+
+def _campo_lista(valor):
+    """Um campo de texto livre do --listar. Vem do repo auditado e vai para o terminal e para
+    a conversa: sai sem invisivel nem caractere de controle, com segredo mascarado (a regra
+    de ferro vale para todo campo, nao so' para o titulo) e sem o '|' que forjaria coluna."""
+    txt = _CONTROLE.sub("", _INVISIVEL.sub("", " ".join(str(valor).split())))
+    return redigir_segredos(txt)[0].replace("|", "/").strip() or "?"
+
+
+def listar(dados):
+    """Um achado por linha. E' como a Fase 0 rele a auditoria anterior. O JSON antigo vem do
+    repo auditado e e' entrada nao confiavel: status, severidade e data so' saem se forem do
+    formato (senao '?'), e o texto livre passa por _campo_lista."""
+    achados = dados.get("achados")
+    achados = [a for a in achados if isinstance(a, dict)] if isinstance(achados, list) else []
+    data = _data(dados.get("data"))
+    print(f"auditoria de {_br(data) if data else '?'} · {len(achados)} achado(s)")
+    for a in achados:
+        st = str(a.get("status", "aberto")).strip().lower()
+        sev = a.get("severidade")
+        desde = _data(a.get("desde")) if a.get("desde") not in (None, "") else data
+        local = _campo_lista(a.get("arquivo", "?"))
+        if a.get("linhas"):
+            local += ":" + _campo_lista(a["linhas"])
+        print(" | ".join((_campo_lista(a.get("id", "?")), st if st in STATUS_ROTULO else "?",
+                          sev if isinstance(sev, str) and sev in SEV else "?",
+                          f"desde {_br(desde) if desde else '?'}", local,
+                          _campo_lista(a.get("titulo", "")))))
+
+
 # --------------------------------------------------------------------------- SVG
 
 def donut(contagem, raio=78, espessura=30):
@@ -844,9 +1266,14 @@ def bloco_a_validar(a):
     return "".join(p)
 
 
-def montar_html(d, redacoes=None):
+def montar_html(d, redacoes=None, anterior=None):
     # lista de um elemento para servir de contador compartilhado com as issues
     redacoes = redacoes if redacoes is not None else [0]
+    # Antes da mascara de segredo: invisivel no meio da chave tirava o valor dela.
+    d = _sem_invisiveis(d)
+    # O par antigo -> novo sai do dado cru: a mascara mexe no titulo, que entra na impressao.
+    memoria = (resumo_memoria(d.get("achados", []), d.get("data", ""), _sem_invisiveis(anterior))
+               if anterior else None)
     # A issue recebe o dado cru: montar_corpo_issue redige o que imprime e conta la'.
     # Redigir aqui tambem contaria o mesmo segredo duas vezes no mesmo destino.
     achados_crus = d.get("achados", [])
@@ -855,6 +1282,7 @@ def montar_html(d, redacoes=None):
     projeto = d.get("projeto", "projeto")
     titulo = f"Relatório de Auditoria de Segurança — {projeto}"
     todos = d.get("achados", [])
+    indice = {id(a): i for i, a in enumerate(todos)}
     # Lead a validar nao e' achado: sai da rosca, das barras e da tabela, e ganha
     # secao propria. Mistura-lo com os confirmados e' contar hipotese como falha.
     a_validar = [a for a in todos if status_achado(a) == "a_validar"]
@@ -973,9 +1401,20 @@ td.arq {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size
         p.append(f"<dt>Stack detectada</dt><dd>{linhas}</dd>")
     if d.get("nota_metodologica"):
         p.append(f"<dt>Nota metodológica</dt><dd>{e(d['nota_metodologica'])}</dd>")
-    anterior = d.get("auditoria_anterior")
-    if anterior:
-        partes = [x for x in (anterior.get("data"), anterior.get("arquivo"), anterior.get("nota")) if x]
+    # Que codigo e que regua: sem os dois, o PDF nao diz a que commit se refere nem se o
+    # kit que rodou ja' tinha o check que pegaria a falha seguinte.
+    if d.get("commit_auditado"):
+        p.append(f"<dt>Commit auditado</dt><dd><code>{e(d['commit_auditado'])}</code></dd>")
+    if d.get("versao_kit"):
+        p.append(f"<dt>Versão do kit</dt><dd>{e(d['versao_kit'])}</dd>")
+    declarada = d.get("auditoria_anterior")
+    declarada = declarada if isinstance(declarada, dict) else {}
+    # Com --anterior a data e' a do arquivo antigo: a declarada e' texto de quem escreveu o
+    # JSON, e a capa nao pode dizer "primeira auditoria" ao lado do quadro do que mudou.
+    data_antiga = _data(anterior.get("data")) if anterior else None
+    if declarada or anterior:
+        partes = [str(x) for x in (_br(data_antiga) if data_antiga else declarada.get("data"),
+                                   declarada.get("arquivo"), declarada.get("nota")) if x]
         p.append(f"<dt>Auditoria anterior</dt><dd>{e(' · '.join(partes))}</dd>")
     else:
         p.append("<dt>Auditoria anterior</dt><dd>Nenhuma: esta é a primeira auditoria registrada "
@@ -985,6 +1424,8 @@ td.arq {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size
     # ---- resumo executivo
     p.append("<h2>Resumo executivo</h2>")
     p.append(bloco_veredito(gate, motivo_gate, suprimidos))
+    if memoria:
+        p.append(bloco_memoria(memoria))
     if d.get("resumo"):
         p.append(f"<p>{e(d['resumo'])}</p>")
     p.append('<div class="painel"><div>' + donut(contagem) + "</div><div>" +
@@ -1102,6 +1543,10 @@ td.arq {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size
                 p.append('<div class="achado">')
                 desde = (f'<span class="id">desde {e(a["desde"])}</span>'
                          if a.get("desde") else "")
+                persiste = memoria["persistem"].get(indice[id(a)]) if memoria else None
+                if persiste and persiste[0]:
+                    desde = (f'<span class="id">desde {_br(persiste[0])}'
+                             f'{_idade(persiste[1])}</span>')
                 p.append(f'<div class="cab">{chip(a.get("severidade"))}'
                          f'{chip_evidencia(a)}'
                          f'<span class="id">{e(a.get("id",""))}</span>'
@@ -1201,8 +1646,15 @@ td.arq {{ font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size
     return "\n".join(p)
 
 
-# Marcador de bloco do markdown no comeco de um paragrafo: heading, citacao, item de lista.
-_BLOCO_MD = re.compile(r"^(#{1,6}|>|[-*+](?=\s)|[0-9]+[.)](?=\s))")
+# Marcador de bloco do markdown no comeco de um paragrafo: heading, citacao, item de lista,
+# bloco HTML ("<!--", "<details>") e cerca de codigo. O campo achatado sai na coluna zero, e
+# uma abertura dessas engolia o resto do corpo (a correcao escrita com "~~~ts" pelo modelo,
+# achatada, abre a cerca e nao fecha).
+_BLOCO_MD = re.compile(r"^(#{1,6}|>|<|~~~|```|[-*+](?=\s)|[0-9]+[.)](?=\s))")
+
+
+def _achatar(txt):
+    return re.sub(r"\s*[\r\n\u2028\u2029]+\s*", " ", str(txt if txt is not None else "")).strip()
 
 
 def _uma_linha(txt):
@@ -1211,9 +1663,32 @@ def _uma_linha(txt):
     Uma quebra no meio da contraevidencia (ou do problema, do criterio) abria um
     '## Criterios de aceite' falso ou um '- [x]' marcado que o GitHub mostra como parte
     do corpo. Achatada, a quebra vira espaco; e o comeco do paragrafo leva escape quando
-    seria marcador de bloco ("## x", "- x", "1. x")."""
-    t = re.sub(r"\s*[\r\n\u2028\u2029]+\s*", " ", str(txt if txt is not None else "")).strip()
-    return _BLOCO_MD.sub(r"\\\1", t)
+    seria marcador de bloco ("## x", "- x", "1. x"). Entidade numerica ("&#x202E;") o
+    GitHub decodifica fora de bloco de codigo: o "&" dela sai escapado."""
+    return _BLOCO_MD.sub(r"\\\1", _achatar(txt).replace("&#", "&amp;#"))
+
+
+def _span(txt):
+    """Codigo inline com uma crase a mais que a maior sequencia do valor, como o _cercar.
+
+    Com a crase fixa, uma crase no 'arquivo' ou na severidade fechava o span e o resto do
+    valor virava markdown vivo (imagem, link)."""
+    t = _achatar(txt)
+    maior = max((len(s) for s in re.findall(r"`+", t)), default=0)
+    if not maior:
+        return f"`{t}`"
+    cerca = "`" * (maior + 1)
+    return f"{cerca} {t} {cerca}"
+
+
+def _cercar(codigo):
+    """Bloco de codigo cuja cerca tem uma crase a mais que a maior sequencia do conteudo.
+
+    O trecho vem do codigo auditado. Com a cerca fixa de tres crases, uma linha de tres
+    crases dentro dele fechava o bloco e o resto virava markdown vivo na issue."""
+    maior = max((len(s) for s in re.findall(r"`+", codigo)), default=0)
+    cerca = "`" * max(3, maior + 1)
+    return [cerca, codigo, cerca]
 
 
 def montar_corpo_issue(iss, achados, redacoes=None):
@@ -1249,7 +1724,7 @@ def montar_corpo_issue(iss, achados, redacoes=None):
             if c not in ctrls:
                 ctrls.append(c)
     linhas = [f"**Título:** [Segurança] {linha(iss.get('titulo', ''))}",
-              f"**Labels:** `security`, `{_uma_linha(sev)}`"]
+              f"**Labels:** `security`, {_span(sev)}"]
     if ctrls:
         linhas.append(f"**Compliance:** {', '.join('`' + c + '`' for c in ctrls)}")
     cwes = []
@@ -1263,12 +1738,12 @@ def montar_corpo_issue(iss, achados, redacoes=None):
         if a.get("linhas"):
             local += f":{a['linhas']}"
         nivel = EVIDENCIA[nivel_evidencia(a)][0].lower()
-        linhas.append(f"- `{_uma_linha(local)}` — {linha(a.get('titulo', ''))} "
+        linhas.append(f"- {_span(local)} — {linha(a.get('titulo', ''))} "
                       f"({nivel}, confiança {num(confianca(a))})")
         # sem escotilha: o "redacao": false vale para o trecho do PDF, nao para o GitHub.
         # O trecho fica com as quebras: dentro da cerca de codigo elas nao viram markdown.
         if a.get("trecho"):
-            linhas += ["", "```", red(a["trecho"]).strip(), "```", ""]
+            linhas += [""] + _cercar(red(a["trecho"]).strip()) + [""]
     contra = [(a.get("id", "?"), a["contraevidencia"]) for a in refs
               if isinstance(a.get("contraevidencia"), str) and a["contraevidencia"].strip()]
     if contra:
@@ -1288,7 +1763,9 @@ def montar_corpo_issue(iss, achados, redacoes=None):
 # --------------------------------------------------------------------------- verificacao
 
 def _normalizar(s):
-    return re.sub(r"\s+", " ", s).strip()
+    # Sem os invisiveis dos dois lados: a copia fiel de um arquivo que os tem e a copia
+    # que o editor do auditor limpou batem as duas.
+    return re.sub(r"\s+", " ", _INVISIVEL.sub("", s)).strip()
 
 
 _ANOTACAO = re.compile(r"\s+(//|#)[^\"']*$")   # anotacao do auditor no fim da linha
@@ -1301,19 +1778,55 @@ def _intervalo(linhas):
     return int(m.group(1)), int(m.group(2) or m.group(1))
 
 
-def verificar_local(raiz, rotulo, arquivo, linhas, trecho):
-    """Arquivo existe, linhas cabem nele e cada linha do trecho esta' la'.
+def _dentro_da_raiz(raiz, arquivo):
+    """Caminho resolvido de 'arquivo' sob a raiz, ou None quando ele sai dela.
+
+    Absoluto ("/etc/hosts"), com ".." ou por symlink: Path(raiz, arquivo) aceitava os
+    tres, e o --verificar dava por conferido um arquivo que nao e' do repositorio."""
+    if os.path.isabs(str(arquivo)):
+        return None
+    # No Python 3.9 o resolve() levanta RuntimeError em laco de symlink e ValueError em byte
+    # nulo, e o laco e' plantavel no repositorio auditado: vira recusa, nao traceback.
+    try:
+        base = Path(raiz).resolve()
+        alvo = (base / str(arquivo)).resolve()
+        alvo.relative_to(base)
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return alvo
+
+
+def _e_arquivo(caminho):
+    try:
+        return caminho.is_file()
+    except (OSError, ValueError):
+        return False
+
+
+def verificar_local(raiz, rotulo, arquivo, linhas, trecho, avisos=None, so_raiz=False):
+    """Arquivo existe dentro da raiz, linhas cabem nele e cada linha do trecho esta' la'.
 
     A comparacao ignora espacos e aceita anotacao do auditor no fim da linha
     ("// sem organizationId"); o que ela nao aceita e' codigo reescrito de
     memoria, que e' o que a issue devolvida como "nao reproduz" costuma ter.
+
+    so_raiz: so' a recusa de caminho fora da raiz. E' o caso do 'corrigido', que carrega
+    arquivo, linhas e trecho de quando foi achado -- o fix mudou ou apagou aquilo.
     """
     if not arquivo:
-        return [f"{rotulo}: sem 'arquivo'"]
-    caminho = Path(raiz, arquivo)
-    if not caminho.is_file():
+        return [] if so_raiz else [f"{rotulo}: sem 'arquivo'"]
+    if os.path.isabs(str(arquivo)):
+        return [f"{rotulo}: 'arquivo' é caminho absoluto — use o caminho relativo à raiz "
+                f"auditada ({raiz}): {arquivo}"]
+    caminho = _dentro_da_raiz(raiz, arquivo)
+    if caminho is None:
+        return [f"{rotulo}: arquivo fora da raiz auditada ({raiz}): {arquivo}"]
+    if so_raiz:
+        return []
+    if not _e_arquivo(caminho):
         return [f"{rotulo}: arquivo não existe em {raiz}: {arquivo}"]
-    conteudo = caminho.read_text(encoding="utf-8", errors="replace").splitlines()
+    # utf-8-sig: o BOM no comeco do arquivo e' do editor, nao e' invisivel plantado.
+    conteudo = caminho.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     ini = fim = None
     if linhas is not None and str(linhas).strip():
         faixa = _intervalo(linhas)
@@ -1322,8 +1835,20 @@ def verificar_local(raiz, rotulo, arquivo, linhas, trecho):
         ini, fim = faixa
         if ini < 1 or ini > fim or fim > len(conteudo):
             return [f"{rotulo}: linhas {linhas} fora de {arquivo} ({len(conteudo)} linhas)"]
+        citado = "\n".join(conteudo[ini - 1:fim])
+        if avisos is not None and _INVISIVEL.search(citado):
+            avisos.append(f"{rotulo}: {arquivo}:{linhas} tem caractere invisível "
+                          f"({_codigos_invisiveis(citado)}) no código auditado — candidato a "
+                          f"achado (Trojan Source), não ruído")
     if not trecho:
         return []
+    # Sem 'linhas' o trecho e' comparado com o arquivo inteiro, e os invisiveis saem dos
+    # dois lados na comparacao: sem este aviso o do arquivo passava calado.
+    inteiro = "\n".join(conteudo)
+    if ini is None and avisos is not None and _INVISIVEL.search(inteiro):
+        avisos.append(f"{rotulo}: {arquivo} tem caractere invisível "
+                      f"({_codigos_invisiveis(inteiro)}) no código auditado — "
+                      f"candidato a achado (Trojan Source), não ruído")
     alvo = " ".join(_normalizar(l) for l in (conteudo[ini - 1:fim] if ini else conteudo))
     for linha in str(trecho).splitlines():
         candidatos = {_normalizar(linha), _normalizar(_ANOTACAO.sub("", linha))}
@@ -1334,25 +1859,251 @@ def verificar_local(raiz, rotulo, arquivo, linhas, trecho):
     return []
 
 
-def verificar(dados, raiz=None):
+def _sem_acento(s):
+    return "".join(c for c in unicodedata.normalize("NFKD", str(s)) if not unicodedata.combining(c))
+
+
+def erros_fonte(a, executadas, avisos):
+    """'corroborado' nomeia a segunda fonte e diz de que tipo ela e'."""
+    ident = a.get("id", "?")
+    fonte = str(a.get("fonte", "")).strip()
+    if not fonte:
+        return [f"achado {ident}: corroborado sem 'fonte' nomeada — segunda fonte que "
+                f"não se nomeia é autodeclaração"]
+    tipo = a.get("fonte_tipo")
+    if tipo is None:
+        return [f"achado {ident}: corroborado sem 'fonte_tipo' (use: {', '.join(FONTE_TIPO)})"]
+    if tipo not in FONTE_TIPO:
+        return [f"achado {ident}: 'fonte_tipo' inválido {tipo!r} (use: {', '.join(FONTE_TIPO)})"]
+    # Vale para qualquer tipo: a mesma frase com fonte_tipo 'log' ficava sem aviso.
+    escrita = _REQ_ESCRITA.search(fonte)
+    em_producao = _PRODUCAO.search(fonte)
+    if escrita and (em_producao or not _HOST_LOCAL.search(fonte)):
+        verbo = next(g for g in escrita.groups() if g).upper()
+        onde = "e produção" if em_producao else "sem dizer que o host é local"
+        avisos.append(f"achado {ident}: 'fonte' cita {verbo} {onde} — ler pode, escrever nunca "
+                      f"em produção")
+    if tipo == "requisicao":
+        if not _REQ_HTTP.search(fonte):
+            return [f"achado {ident}: fonte_tipo requisicao, mas 'fonte' não nomeia verbo HTTP "
+                    f"seguido de rota (ex.: \"GET /api/pedidos/{{id}} como usuário A: ...\")"]
+        if not _REQ_RESULTADO.search(fonte):
+            return [f"achado {ident}: fonte_tipo requisicao, mas 'fonte' não traz o resultado da "
+                    f"requisição (o status HTTP, ou a contagem em linhas ou bytes)"]
+    if tipo in _FONTE_MINIMO and not _FONTE_MINIMO[tipo][0].search(fonte):
+        return [f"achado {ident}: fonte_tipo {tipo}, mas 'fonte' {_FONTE_MINIMO[tipo][1]}"]
+    if tipo == "ferramenta" and not any(
+            re.search(r"(?<!\w)" + re.escape(n) + r"(?!\w)", fonte.lower()) for n in executadas):
+        return [f"achado {ident}: fonte_tipo ferramenta, mas 'fonte' não nomeia ferramenta de "
+                f"ferramentas[] com estado executado (a leitura do próprio auditor não conta)"]
+    return []
+
+
+def _git(raiz, *args):
+    """Saida do git na raiz, ou None quando ele falha ou nao esta' instalado. Lista de argv,
+    sem shell: o que entra aqui vem do findings.json."""
+    try:
+        r = subprocess.run(["git", "-C", str(raiz), *args], capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout.decode("utf-8", errors="replace") if r.returncode == 0 else None
+
+
+def _sem_borda(arq):
+    """Tira da borda o colchete, o asterisco e o parentese de quem citou o caminho em prosa
+    ("[api/a.ts:1]", "**api/a.ts:1**"), sem mexer em rota que fecha o que abre
+    ("[id]/page.tsx", "(auth)/page.tsx")."""
+    while arq and (arq[0] == "*" or (arq[0] == "(" and arq.count("(") > arq.count(")"))
+                   or (arq[0] == "[" and arq.count("[") > arq.count("]"))):
+        arq = arq[1:]
+    return arq
+
+
+def erros_corrigido(a, raiz, avisos):
+    """O 'motivo' de um corrigido cita onde esta' o fix: arquivo:linha, commit ou PR."""
+    ident = a.get("id", "?")
+    motivo = str(a.get("motivo", ""))
+    # PR e sha saem do motivo inteiro: a URL do PR ou do commit e' a forma mais comum de
+    # citar o fix. So' o arquivo:linha sai do texto sem URL, que "host:porta" confundiria.
+    refs = []
+    for arq, linha in _REF_LINHA.findall(_URL.sub(" ", motivo)):
+        arq = _sem_borda(arq)
+        na_raiz = raiz and _dentro_da_raiz(raiz, arq)
+        if ("/" in arq or re.search(r"\.[A-Za-z]\w*$", arq) or arq in _SEM_EXTENSAO
+                or (na_raiz and _e_arquivo(na_raiz))):
+            refs.append((arq, int(linha)))
+    shas = [re.search(r"[0-9a-fA-F]{7,40}$", s).group(0) for s in _REF_SHA.findall(motivo)]
+    validos = 1 if _REF_PR.search(motivo) else 0
+    if not (refs or shas or validos):
+        return [f"achado {ident}: corrigido sem dizer onde está o fix — cite no 'motivo' o "
+                f"arquivo:linha, o commit (sha de 7+ hex) ou o PR (#123)"]
+    if not raiz:
+        return []
+    cita = f"achado {ident}: 'motivo' de corrigido cita "
+    erros, nao_confere = [], []
+    for arq, linha in refs:
+        caminho = _dentro_da_raiz(raiz, arq)
+        if caminho is None:
+            erros.append(f"{cita}arquivo fora da raiz auditada: {arq}")
+        elif not _e_arquivo(caminho):
+            nao_confere.append(f"{cita}arquivo que não existe em {raiz}: {arq}")
+        else:
+            total = len(caminho.read_text(encoding="utf-8", errors="replace").splitlines())
+            if not 1 <= linha <= total:
+                erros.append(f"{cita}{arq}:{linha}, e o arquivo tem {total} linhas")
+            else:
+                validos += 1
+    if shas and (_git(raiz, "rev-parse", "--is-inside-work-tree") or "").strip() != "true":
+        avisos.append(f"{cita}commit que não foi conferido: {raiz} não é repositório git, ou o "
+                      f"git não rodou")
+        validos += 1
+    elif shas:
+        for sha in shas:
+            if _git(raiz, "cat-file", "-e", sha + "^{commit}") is None:
+                nao_confere.append(f"{cita}commit {sha}, que não existe no repositório em {raiz}")
+            else:
+                validos += 1
+    # A regex do lastro e' frouxa de proposito ("db.host.com:5432" parece arquivo, 8 hex de um
+    # uuid parecem sha): citacao que nao confere so' reprova quando e' o unico lastro. Ao lado
+    # de um que confere, vira aviso.
+    (avisos if validos else erros).extend(nao_confere)
+    return erros
+
+
+def _findings_no_commit(raiz, caminho):
+    """Como o git chama o findings.json: o caminho dele a partir do topo do repositorio,
+    quando o arquivo esta' la' dentro; senao, o lugar padrao a partir da raiz ("./")."""
+    topo = (_git(raiz, "rev-parse", "--show-toplevel") or "").strip()
+    if topo and caminho:
+        try:
+            return Path(caminho).resolve().relative_to(Path(topo).resolve()).as_posix()
+        except (ValueError, OSError, RuntimeError):
+            pass
+    return "./" + PASTA_AUDITORIA + "findings.json"
+
+
+def conferir_commit(dados, raiz, avisos, caminho=None, tem_anterior=False):
+    """commit_auditado e versao_kit preenchidos e, com raiz num repositorio git, o commit
+    existe, o codigo nao mudou depois dele e ele nao trazia um findings.json que esta rodada
+    ignorou. Um relatorio de 2026 citou codigo de um clone desatualizado, e outro rodou com
+    kit anterior ao check que pegaria a falha.
+
+    O gerador e' copiado para o repo do cliente: sem git, fora de repositorio ou com o git
+    falhando, vira aviso, nunca crash."""
+    erros = []
+    bruto = dados.get("commit_auditado")
+    commit = bruto.strip() if isinstance(bruto, str) else ""
+    if not bruto or (isinstance(bruto, str) and not commit):
+        erros.append("findings.json sem 'commit_auditado' — o sha do HEAD do repositório "
+                     "auditado no momento da leitura (git rev-parse HEAD)")
+    elif not _SHA.fullmatch(commit):
+        erros.append(f"'commit_auditado' {bruto!r} não é sha de commit (texto de 7 a 40 hex)")
+        commit = ""
+    if not str(dados.get("versao_kit") or "").strip():
+        erros.append("findings.json sem 'versao_kit' — a versão do plugin que rodou a auditoria "
+                     "(campo version de .claude-plugin/plugin.json)")
+    if not (raiz and commit):
+        return erros
+
+    if (_git(raiz, "rev-parse", "--is-inside-work-tree") or "").strip() != "true":
+        avisos.append(f"commit não conferido: {raiz} não é repositório git, ou o git não rodou "
+                      f"— o commit_auditado {commit[:12]} ficou sem conferência")
+        return erros
+    sha = (_git(raiz, "rev-parse", "--verify", "--quiet", commit + "^{commit}") or "").strip()
+    if not sha:
+        # Em clone raso o commit pode existir no remoto e so' nao ter vindo: afirmar "outro
+        # clone" seria falso.
+        if (_git(raiz, "rev-parse", "--is-shallow-repository") or "").strip() == "true":
+            avisos.append(f"clone raso: o commit_auditado {commit[:12]} não foi conferido — o "
+                          f"histórico deste clone não chega nele (git fetch --unshallow e rode "
+                          f"de novo)")
+        else:
+            erros.append(f"commit_auditado {commit[:12]} não existe no repositório em {raiz} — a "
+                         f"auditoria leu outro clone, ou o sha foi digitado")
+        return erros
+    # O git resolve nome de ref antes de sha abreviado: branch ou tag chamada "deadbeef"
+    # passaria por commit e apontaria para um alvo que anda.
+    if not sha.startswith(commit.lower()):
+        erros.append(f"commit_auditado {commit} é nome de branch ou tag neste repositório, não "
+                     f"sha — grave a saída de git rev-parse HEAD")
+        return erros
+    # A memoria nao pode depender de o JSON declarar a auditoria anterior: findings.json que
+    # ja' estava no commit auditado e' ela, e sem --anterior ninguem conferiu o destino.
+    if not tem_anterior:
+        rel = _findings_no_commit(raiz, caminho)
+        if _git(raiz, "cat-file", "-e", f"{sha}:{rel}") is not None:
+            nome = rel[2:] if rel.startswith("./") else rel
+            erros.append(f"já existe auditoria no commit auditado ({nome} em {sha[:12]}): "
+                         f"passe --anterior com esse arquivo extraído (Fase 0), "
+                         f"senão o destino dos achados antigos não foi conferido")
+    # A auditoria e' commitada no proprio repo: HEAD diferente sozinho e' normal. O que
+    # importa e' codigo alterado fora da pasta dela depois da leitura. Contra a arvore de
+    # trabalho, nao contra o HEAD: o verificar_local le o arquivo do disco, entao alteracao
+    # sem commit e arquivo nao rastreado tambem sao "nao e' o que a auditoria leu".
+    mudou = _git(raiz, "diff", "--name-only", "-z", "--relative", sha)
+    novos = _git(raiz, "ls-files", "--others", "--exclude-standard", "-z")
+    if mudou is None or novos is None:
+        avisos.append(f"commit não conferido: o git não listou o que mudou desde {commit[:12]}")
+        return erros
+    fora = {n for n in (mudou + "\0" + novos).split("\0")
+            if n and not n.startswith(PASTA_AUDITORIA)}
+    if fora:
+        avisos.append(f"{len(fora)} arquivo(s) fora de {PASTA_AUDITORIA} mudaram entre o commit "
+                      f"auditado ({commit[:12]}) e a árvore de trabalho (commit posterior, "
+                      f"alteração sem commit ou arquivo novo) — o código conferido agora não é "
+                      f"o que a auditoria leu; releia o que mudou")
+    return erros
+
+
+def verificar(dados, raiz=None, avisos=None, anterior=None, caminho=None):
     """Confere o que o schema promete em prosa. Devolve a lista de problemas.
 
-    Com raiz, confere tambem arquivo/linhas/trecho contra o codigo. Sem raiz,
-    devolve o aviso como primeiro item de 'avisos' -- o codigo NAO foi conferido
-    e o relatorio precisa saber disso.
+    Com raiz, confere tambem arquivo/linhas/trecho contra o codigo. Com anterior (o
+    findings.json da rodada passada), confere o destino de cada achado antigo. 'caminho' e' o
+    do findings.json atual: com raiz, serve para ver se ele ja' existia no commit auditado.
+    O que merece olho sem reprovar (caractere invisivel, requisicao de escrita sem host
+    local, codigo alterado depois do commit auditado) entra em 'avisos', quando quem chama
+    passa a lista.
     """
-    erros, ids = [], {}
+    avisos = avisos if avisos is not None else []
+    erros, ids = conferir_commit(dados, raiz, avisos, caminho, anterior is not None), {}
+    # A 'data' do topo vira historico no commit: fora do formato, trava a auditoria seguinte.
+    if _data(dados.get("data")) is None:
+        erros.append(f"'data' {str(dados.get('data', '')).strip()!r} não é dd/mm/aaaa "
+                     f"(ex.: 01/09/2026)")
+    # Lastro de fonte_tipo 'ferramenta': o primeiro token do nome ("gitleaks 8.18.4" casa a
+    # fonte "gitleaks apontou..."), fora a leitura do proprio auditor, que nao e' segunda fonte.
+    executadas = []
+    for f in dados.get("ferramentas") or []:
+        nome = str(f.get("nome", "")).strip().lower() if isinstance(f, dict) else ""
+        if (nome and str(f.get("estado", "")).strip().lower() == "executado"
+                and not _LEITURA_PROPRIA.search(_sem_acento(nome))):
+            executadas.append(nome.split()[0])
+    invisivel = "tem caractere invisível ({}) — no código auditado é candidato a achado " \
+                "(Trojan Source), não ruído"
+    for secao, valor in dados.items():
+        if secao != "achados":
+            avisos += [f"{campo}: {invisivel.format(cods)}"
+                       for campo, cods in _invisiveis_em(valor, str(secao))]
     for a in dados.get("achados", []):
         ident = a.get("id", "?")
         if ident in ids:
             erros.append(f"achado {ident}: id repetido")
         ids[ident] = a
         st = status_achado(a)
-        if nivel_evidencia(a) == "corroborado" and not str(a.get("fonte", "")).strip():
-            erros.append(f"achado {ident}: corroborado sem 'fonte' nomeada — segunda fonte que "
-                         f"não se nomeia é autodeclaração")
+        avisos += [f"achado {ident}: '{campo}' {invisivel.format(cods)}"
+                   for campo, cods in _invisiveis_em(a)]
+        if nivel_evidencia(a) == "corroborado":
+            erros.extend(erros_fonte(a, executadas, avisos))
+        # Data fora do formato caia na comparacao de texto ou passava sem ninguem ler.
+        for campo in ("desde", "revisto_em"):
+            valor = a.get(campo)
+            if valor not in (None, "") and _data(valor) is None:
+                erros.append(f"achado {ident}: '{campo}' {str(valor)!r} não é dd/mm/aaaa")
         if st in STATUS_COM_MOTIVO and not str(a.get("motivo", "")).strip():
             erros.append(f"achado {ident}: status {st} sem 'motivo'")
+        elif st == "corrigido":
+            erros.extend(erros_corrigido(a, raiz, avisos))
         if st == "a_validar":
             plano = a.get("plano_validacao") or {}
             if not str(a.get("bloqueio", "")).strip():
@@ -1372,11 +2123,14 @@ def verificar(dados, raiz=None):
             if any(t != "propagacao" for t in tipos[1:-1]):
                 erros.append(f"achado {ident}: passo intermediário do caminho não é 'propagacao'")
         if raiz:
+            # O corrigido descreve o codigo de antes do fix: o lastro dele e' o motivo.
+            antigo = st == "corrigido"
             erros += verificar_local(raiz, f"achado {ident}", a.get("arquivo"), a.get("linhas"),
-                                     a.get("trecho"))
+                                     a.get("trecho"), avisos, antigo)
             for i, passo in enumerate(caminho):
                 erros += verificar_local(raiz, f"achado {ident} caminho[{i}]",
-                                         passo.get("arquivo"), passo.get("linha"), None)
+                                         passo.get("arquivo"), passo.get("linha"), None, avisos,
+                                         antigo)
     for iss in dados.get("issues", []):
         for ref in iss.get("achados", []):
             if ref not in ids:
@@ -1385,6 +2139,11 @@ def verificar(dados, raiz=None):
         for ref in r.get("achados", []):
             if ref not in ids:
                 erros.append(f"recomendação {r.get('prioridade', '?')}: cita achado inexistente {ref}")
+    if anterior is not None:
+        erros.extend(erros_anterior(dados, anterior))
+    elif dados.get("auditoria_anterior"):
+        erros.append("auditoria_anterior declarada: passe --anterior com o findings.json antigo, "
+                     "senão o destino dos achados antigos não foi conferido")
     return erros
 
 
@@ -1428,19 +2187,40 @@ def main():
                     help="confere referencias cruzadas e, com --raiz, arquivo/linhas/trecho "
                          "contra o codigo; falha alto")
     ap.add_argument("--raiz", help="raiz do repositorio auditado, para o --verificar")
+    ap.add_argument("--anterior", metavar="FINDINGS_ANTIGO",
+                    help="findings.json da auditoria anterior: o --verificar cobra o destino de "
+                         "cada achado antigo, e o relatorio ganha o quadro do que mudou")
+    ap.add_argument("--listar", action="store_true",
+                    help="imprime um achado por linha (id, status, severidade, desde, local, "
+                         "titulo) e sai")
     args = ap.parse_args()
-    if not args.out and not args.verificar:
-        ap.error("--out e' obrigatorio (ou rode so' com --verificar)")
+    if not args.out and not args.verificar and not args.listar:
+        ap.error("--out e' obrigatorio (ou rode so' com --verificar ou --listar)")
 
-    dados = json.loads(Path(args.findings).read_text(encoding="utf-8"))
+    # No --listar o arquivo e' o JSON antigo, que vem do repo auditado: erro limpo, sem traceback.
+    try:
+        dados = json.loads(Path(args.findings).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"não consegui ler {args.findings}: {exc}")
+    if not isinstance(dados, dict):
+        raise SystemExit(f"{args.findings} não é um findings.json (objeto JSON)")
+    if args.listar:
+        listar(dados)
+        return
     for campo in ("projeto", "data", "categorias"):
         if campo not in dados:
             raise SystemExit(f"findings.json sem o campo obrigatorio: {campo}")
+    achados = dados.get("achados", [])
+    if not isinstance(achados, list) or not all(isinstance(a, dict) for a in achados):
+        raise SystemExit("findings.json: 'achados' tem de ser uma lista de objetos")
 
     # Valor invalido em evidencia/status seria rebaixado em silencio para o default
     # e mudaria o veredito sem ninguem notar. Falha alto.
-    for a in dados.get("achados", []):
+    for a in achados:
         ident = a.get("id", "?")
+        # Id vira chave de dicionario no --verificar e no par com a auditoria anterior.
+        if ident is not None and not isinstance(ident, (str, int)):
+            raise SystemExit(f"achado com 'id' {ident!r}: tem de ser texto ou número")
         ev = a.get("evidencia")
         if ev is not None and str(ev).strip().lower() not in EVIDENCIA:
             raise SystemExit(f"achado {ident}: evidencia invalida {ev!r} "
@@ -1467,11 +2247,15 @@ def main():
         if comp_erros:
             raise SystemExit("\n".join(comp_erros))
 
+    anterior = carregar_anterior(args.anterior, dados) if args.anterior else None
     if args.verificar:
         raiz = Path(args.raiz).resolve() if args.raiz else None
         if raiz and not raiz.is_dir():
             raise SystemExit(f"--raiz nao e' um diretorio: {raiz}")
-        problemas = verificar(dados, raiz)
+        avisos = []
+        problemas = verificar(dados, raiz, avisos, anterior, args.findings)
+        for x in avisos:
+            print(f"AVISO: {x}", file=sys.stderr)
         for x in problemas:
             print(f"VERIFICAR: {x}", file=sys.stderr)
         if problemas:
@@ -1480,13 +2264,18 @@ def main():
             print(f"Verificacao: ok - arquivo, linhas e trecho conferidos contra {raiz}.")
         else:
             print("Verificacao: referencias ok. Codigo NAO conferido (passe --raiz <repo>).")
+        if anterior is not None and not anterior["achados"]:
+            print("Auditoria anterior: o findings.json antigo não tinha achados, nada a carregar.")
+        elif anterior is not None:
+            print(f"Auditoria anterior: {len(anterior['achados'])} achado(s) antigo(s) com "
+                  f"destino conferido.")
         if not args.out:
             return
 
     out = Path(args.out).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     redacoes = [0]
-    html_txt = montar_html(dados, redacoes)
+    html_txt = montar_html(dados, redacoes, anterior)
     html_path = out.with_suffix(".html")
     html_path.write_text(html_txt, encoding="utf-8")
 

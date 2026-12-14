@@ -24,8 +24,19 @@
 # contagem do Content-Range. Modo `--escrita`: também INSERT/UPDATE/DELETE, e SÓ se o host for
 # localhost, 127.0.0.1 ou [::1] (Supabase local). Não há flag que libere host remoto.
 #
-# Resultado por célula: número de linhas, `negado` (401/403), `aceito` (INSERT 2xx) ou
-# `nao_medido` (rede, status inesperado, sem Content-Range). Erro de rede nunca vira 0.
+# Antes de medir, um controle da apikey: um GET em /auth/v1/settings. Apikey recusada
+# (`apikey_invalida`), borda na frente (`borda`, 401/403 sem JSON) ou erro de rede (`rede`) trava
+# a matriz: toda célula sai `nao_medido`, sem requisição. 404 é host sem GoTrue (PostgREST puro):
+# o controle sai `indisponivel` e as células são medidas. Outro status (3xx, 429, 5xx) sai
+# `controle_status_<code>`: as células são medidas sem a apikey conferida, e ali o 401 do anon
+# sai `nao_medido motivo=controle_inconclusivo`, não `negado`. O JWT de cada papel não é
+# conferido no GoTrue (JWT de auth de terceiro vale no PostgREST e não lá): quem o julga é a
+# resposta da própria célula.
+#
+# Resultado por célula: número de linhas, `negado` (a API negou em JSON: 403 a papel com JWT,
+# 401 ao anon), `aceito` (INSERT 2xx) ou `nao_medido` (rede, status inesperado, sem
+# Content-Range, controle reprovado, 401/403 da borda, 401 a papel com JWT: `jwt_recusado`).
+# Erro de rede nunca vira 0, e token vencido nunca vira `negado`.
 # Saída: exit 0 tudo medido; 3 sobrou célula não medida; 2 uso inválido ou escrita recusada.
 set -uo pipefail
 
@@ -144,14 +155,16 @@ NAO_MEDIDAS=0
 # Três partes separadas por ponto: cara de JWT. A publishable key nova não é JWT.
 eh_jwt() { case "$1" in *.*.*.*) return 1 ;; *?.?*.?*) return 0 ;; *) return 1 ;; esac; }
 
-# requisita <token> <metodo> <url> [arquivo-de-corpo] -> imprime "<http_code> <total-do-Content-Range>"
+# requisita <token> <metodo> <url> [arquivo-de-corpo]
+#   -> imprime "<http_code> <total-do-Content-Range> <json|outro, pelo Content-Type>"
 # Os headers com token vão pelo stdin (curl -K -): não aparecem no argv nem no `ps`. Só os
 # headers: a URL vai no argv (não é segredo), para nenhum valor montado virar opção do config.
 # -q primeiro ignora ~/.curlrc; sem proxy, sem redirect e só http(s): o que se mede é o host
-# checado, nada desviado.
+# checado, nada desviado. -g: { } e [ ] do filtro (cs.{a,b}) são literais; sem ele o curl
+# expande e uma chamada vira várias requisições com filtros que ninguém configurou.
 requisita() {
-  local tok="$1" met="$2" url="$3" corpo="${4:-}" code total
-  local args=(-q -sS --noproxy '*' --proto '=http,https' --max-redirs 0 --connect-timeout 5 --max-time 20
+  local tok="$1" met="$2" url="$3" corpo="${4:-}" code total tipo
+  local args=(-q -g -sS --noproxy '*' --proto '=http,https' --max-redirs 0 --connect-timeout 5 --max-time 20
               -o /dev/null -D "$TMPD/h" -w '%{http_code}' -K - --url "$url")
   : > "$TMPD/h"
   if [ "$met" = "HEAD" ]; then args+=(--head); else args+=(-X "$met"); fi
@@ -162,15 +175,26 @@ requisita() {
   total="$(tr -d '\r' < "$TMPD/h" | awk 'tolower($1)=="content-range:"{print $2}' | tail -1)"
   total="${total##*/}"
   case "$total" in ''|*[!0-9]*) total='-' ;; esac
-  printf '%s %s\n' "$code" "$total"
+  tipo="$(tr -d '\r' < "$TMPD/h" | awk 'tolower($1)=="content-type:"{v=tolower($0)} END{print (v ~ /json/) ? "json" : "outro"}')"
+  printf '%s %s %s\n' "$code" "$total" "$tipo"
 }
 
-# celula <op> <papel> <tabela> <url> <code> <total> [motivo-forcado]
+# celula <op> <papel> <tabela> <url> <code> <total> <json|outro> [motivo-forcado]
 celula() {
-  local op="$1" papel="$2" tab="$3" url="$4" code="$5" total="$6" motivo="${7:-}" res
+  local op="$1" papel="$2" tab="$3" url="$4" code="$5" total="$6" tipo="$7" motivo="${8:-}" res
   if [ -n "$motivo" ]; then res=nao_medido
   elif [ "$code" = 000 ]; then res=nao_medido; motivo=rede
-  elif [ "$code" = 401 ] || [ "$code" = 403 ]; then res=negado
+  elif [ "$code" = 401 ] || [ "$code" = 403 ]; then
+    # PostgREST e o gateway negam em JSON. 401/403 em HTML ou texto (ou sem content-type) é
+    # WAF, proxy ou página de bloqueio: a requisição não chegou à policy, então não mediu nada.
+    # Falta de privilégio sai 403 para quem está autenticado e 401 só para o anon; JWT inválido,
+    # expirado ou com claim reprovada sai 401 (docs.postgrest.org, referência de erros: 42501,
+    # PGRST301 e PGRST303). Em papel que manda JWT, 401 é o token recusado, nunca a policy.
+    if [ "$tipo" != json ]; then res=nao_medido; motivo=borda
+    elif [ "$code" = 401 ] && [ "$papel" != anon ]; then res=nao_medido; motivo=jwt_recusado
+    # Controle sem resposta sobre a apikey: o 401 do anon pode ser a key recusada, não a policy.
+    elif [ "$code" = 401 ] && [ "$CONTROLE_INCONCLUSIVO" -eq 1 ]; then res=nao_medido; motivo=controle_inconclusivo
+    else res=negado; fi
   else
     case "$code" in
       2??) if [ "$op" = INSERT ]; then res=aceito
@@ -194,14 +218,40 @@ if [ "$ESCRITA" -eq 1 ]; then
 fi
 FILTRO="${MATRIZ_FILTRO:-}"
 
+# Controle da apikey, antes de qualquer célula: um GET, com as mesmas travas das células. Com a
+# apikey recusada o gateway devolve 401 em toda tabela, para todo papel, e a matriz sairia
+# inteira `negado`. TRAVA preenchida deixa toda célula não medida, sem requisição.
+TRAVA=""
+CONTROLE_INCONCLUSIVO=0
+u="$BASE/auth/v1/settings"
+read -r c _ ct <<EOF
+$(requisita "$KEY" GET "$u")
+EOF
+case "$c:$ct" in
+  200:*) r=ok ;;
+  000:*) r=rede; TRAVA=rede ;;
+  401:json|403:json) r=apikey_invalida; TRAVA=apikey_invalida ;;
+  401:*|403:*) r=borda; TRAVA=borda ;;
+  # Sem GoTrue neste host (PostgREST puro): não há apikey a conferir, e as células são medidas.
+  404:*) r=indisponivel ;;
+  # 3xx, 429, 5xx: o controle não disse nada sobre a apikey; registra e mede, e o 401 do anon
+  # deixa de valer como negado.
+  *) r="controle_status_$c"; CONTROLE_INCONCLUSIVO=1 ;;
+esac
+printf 'matriz-supabase controle=apikey papel=anon resultado=%s http=%s url=%s\n' "$r" "$c" "$u"
+
 for tab in "${TABELAS[@]}"; do
   url="$BASE/rest/v1/$tab"
   i=0
   while [ "$i" -lt "${#PAPEIS[@]}" ]; do
-    read -r c t <<EOF
+    if [ -n "$TRAVA" ]; then
+      celula SELECT "${PAPEIS[$i]}" "$tab" "$url" - - - "$TRAVA"
+    else
+      read -r c t ct <<EOF
 $(requisita "${TOKS[$i]}" HEAD "$url")
 EOF
-    celula SELECT "${PAPEIS[$i]}" "$tab" "$url" "$c" "$t"
+      celula SELECT "${PAPEIS[$i]}" "$tab" "$url" "$c" "$t" "$ct"
+    fi
     i=$((i+1))
   done
   [ "$ESCRITA" -eq 1 ] || continue
@@ -216,13 +266,14 @@ EOF
         DELETE) met=DELETE; [ -n "$FILTRO" ] || falta=sem_MATRIZ_FILTRO; u="$url?$FILTRO" ;;
       esac
       # Sem filtro, UPDATE/DELETE pegaria a tabela inteira: não sai requisição.
+      [ -z "$TRAVA" ] || falta="$TRAVA"
       if [ -n "$falta" ]; then
-        celula "$op" "$p" "$tab" "$u" - - "$falta"
+        celula "$op" "$p" "$tab" "$u" - - - "$falta"
       else
-        read -r c t <<EOF
+        read -r c t ct <<EOF
 $(requisita "${TOKS[$i]}" "$met" "$u" "$corpo")
 EOF
-        celula "$op" "$p" "$tab" "$u" "$c" "$t"
+        celula "$op" "$p" "$tab" "$u" "$c" "$t" "$ct"
       fi
       i=$((i+1))
     done

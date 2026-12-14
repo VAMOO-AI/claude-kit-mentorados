@@ -10,6 +10,8 @@ quando ausente (seção vazia sai com aviso explícito, nunca em silêncio).
 {
   "projeto": "acme-crm",
   "data": "01/09/2026",
+  "commit_auditado": "9b1d4e7a2c5f8036b1d4e7a2c5f80369b1d4e7a2",
+  "versao_kit": "0.119.0",
   "escopo": ["src/", "api/routes/", "docker-compose.yml"],
   "stack": { "Linguagem": "TypeScript (Node 20)", "ORM": "Prisma 5", "Auth": "JWT próprio" },
   "nota_metodologica": "Como cada categoria foi mapeada para esta stack.",
@@ -81,6 +83,21 @@ quando ausente (seção vazia sai com aviso explícito, nunca em silêncio).
       "muda_severidade_se": ["Cai para alta se o endpoint exigir papel de admin da plataforma."],
       "cwe": "CWE-863" },
 
+    { "id": "F2", "categoria": "A3", "severidade": "critica",
+      "evidencia": "corroborado", "confianca": 0.95,
+      "fonte_tipo": "requisicao",
+      "fonte": "GET /contacts/{id} como usuário B (tenant 2): próprio 200 412 bytes; vítima (tenant 1) 200 398 bytes, mesma forma do próprio, cita o id dela, sha diferente; id inexistente 404, outra forma",
+      "titulo": "Contato de outra organização alcançável pelo id",
+      "arquivo": "api/routes/contacts.ts", "linhas": "142-149",
+      "por_que": "...", "impacto": "...", "correcao": "...",
+      "contraevidencia": "Os IDs são UUID v4, difíceis de adivinhar. Não derruba: a listagem compartilhada expõe UUID de outra organização." },
+
+    { "id": "F5", "categoria": "A4", "severidade": "alta",
+      "status": "corrigido", "evidencia": "lido",
+      "motivo": "Default removido e boot validado em api/config.ts:14 (PR #41, commit 3f9c2ab).",
+      "titulo": "JWT_SECRET com default público",
+      "arquivo": "docker-compose.yml", "linhas": "31" },
+
     { "id": "F7", "categoria": "A2", "severidade": "critica",
       "status": "a_validar", "evidencia": "lido",
       "titulo": "CORS reflete qualquer Origin com credentials — se o proxy não sobrescrever",
@@ -147,16 +164,59 @@ quando ausente (seção vazia sai com aviso explícito, nunca em silêncio).
 - **`corroborado` não é autodeclaração.** Só marque com uma segunda fonte que
   exista fora da sua leitura, e nomeie-a em `fonte`. Um modelo dizendo "confirmei"
   continua sendo fonte única.
-- **`fonte`**: uma frase dizendo de onde veio a evidência. Obrigatória na prática
-  para `corroborado`, útil sempre.
+- **`fonte`**: uma frase dizendo de onde veio a evidência. Obrigatória em
+  `corroborado`, útil sempre.
+- **`fonte_tipo`**: obrigatório em `corroborado`, com exatamente um destes
+  valores. Texto livre em `fonte` aceitava "confirmei"; com o tipo declarado, o
+  `--verificar` tem o que conferir em cada um:
+
+  | valor | segunda fonte | o que o `--verificar` cobra da `fonte` |
+  |---|---|---|
+  | `requisicao` | requisição real de leitura | verbo HTTP seguido de rota (`GET /api/pedidos/{id} ...`, maiúscula ou minúscula, com algo depois da barra) **e** o resultado: um status HTTP de 3 dígitos ou a contagem em `linhas` ou `bytes` |
+  | `matriz_local` | matriz contra as migrations, em ambiente local | a palavra `matriz` |
+  | `personificacao` | papel personificado em transação read only | o papel: `anon`, `authenticated`, `service_role`, `papel <nome>`, `role <nome>` ou `como <papel>` |
+  | `ferramenta` | outra ferramenta apontou o mesmo ponto | o nome de uma ferramenta de `ferramentas[]` com `estado: executado` |
+  | `log` | log do sistema mostra o caminho acontecendo | de onde veio: a palavra `log` ou o caminho do arquivo |
+
+  Em `ferramenta`, a comparação usa a primeira palavra do `nome` (registrar
+  `gitleaks 8.18.4` não esconde o `gitleaks` da fonte) e **não conta** a entrada
+  que é a leitura do próprio auditor: nome com a palavra `leitura`,
+  `releitura`, `grep`, `rg`, `ripgrep`, `revisão`, `review`, `inspeção`,
+  `manual` ou `análise` em qualquer posição (`git grep`, `code review`; `semgrep`
+  é outra palavra e conta). Ela continua em
+  `ferramentas[]` como registro do que rodou; só não é segunda fonte.
+
+  `fonte` de **qualquer tipo** que cita `DELETE`, `PUT` ou `PATCH` sem dizer que
+  o host é local (`localhost`, `127.0.0.1`, `[::1]`, `0.0.0.0` ou a palavra
+  "local") sai como **aviso**: ler pode, escrever nunca em produção. A palavra
+  "local" não cala o aviso quando a mesma frase cita `produção` ou `prod`.
+  `POST` entra no aviso só nas rotas que escrevem (`/auth/v1/admin`,
+  `/storage/v1` e `/rest/v1/<tabela>` fora de `/rpc/`); fora delas pode ser RPC
+  de leitura.
 - **`status`**: `aberto` (default) · `corrigido` · `falso_positivo` ·
   `risco_aceito` · `aceito_por_design` · `a_validar`. Todos menos `aberto` saem
   do cálculo do veredito e aparecem com selo. Valor desconhecido em `evidencia`
   ou `status` **aborta** o gerador em vez de virar default em silêncio.
-- **`motivo`**: obrigatório em `falso_positivo`, `risco_aceito` e
+- **`motivo`**: obrigatório em `corrigido`, `falso_positivo`, `risco_aceito` e
   `aceito_por_design` (o gerador aborta sem ele). Quem tirou do veredito, por quê
   e quando — inclusive o falso positivo, que **fica no JSON** para a auditoria
-  seguinte não repetir a discussão.
+  seguinte não repetir a discussão. Em `corrigido`, o motivo cita **onde está o
+  fix**: um `arquivo:linha` (também `arquivo#L14` e `arquivo linha 14`), um
+  commit (sha de 7 ou mais hex, com letra e dígito, ou precedido de "commit") ou
+  um PR (`#123`, `PR 41`, `MR !12`, ou a URL do PR, do MR ou do commit). Fix
+  que apagou o arquivo não tem linha para citar: cite o commit ou o PR
+  (`git log --diff-filter=D -1 -- <arquivo>` mostra o commit). Nome sem
+  extensão nem barra só vale como arquivo se existe na raiz (sem `--raiz`:
+  `Dockerfile`, `Makefile`, `Procfile`). O `--verificar` reprova o motivo sem
+  nenhum dos três e, com `--raiz`, confere que o `arquivo:linha` citado existe
+  dentro do repositório e, se a raiz é um repositório git, que o sha existe nele.
+  Arquivo ou sha citado que não existe só reprova quando é o único lastro do
+  motivo; ao lado de um que confere, vira aviso. Arquivo fora da raiz e linha
+  além do fim do arquivo reprovam sempre.
+  O achado `corrigido` carrega `arquivo`, `linhas` e `trecho` **de quando foi
+  achado**: o fix mudou ou apagou aquele código, então o `--verificar --raiz`
+  não os confere contra o código de hoje (só recusa caminho fora da raiz). O
+  lastro do corrigido é o `motivo`.
 - **`a_validar`**: hipótese com caminho real no código cuja confirmação depende
   de um fato que o repositório **não mostra** — header do proxy, config do
   provedor, policy do deploy, comportamento do browser. Não é achado com
@@ -215,8 +275,32 @@ quando ausente (seção vazia sai com aviso explícito, nunca em silêncio).
   (`"cwe-79"`, `"CWE-XSS"`, lista vazia) **aborta**, com ou sem `--verificar`,
   como no `compliance`. Como o compliance, é etiqueta: não muda severidade nem
   veredito.
-- **`desde`**: data da auditoria em que o achado apareceu pela primeira vez,
-  quando ele foi carregado de um `findings.json` anterior.
+- **`commit_auditado`** e **`versao_kit`** (topo do JSON): o sha do HEAD do repo
+  auditado no momento da leitura (`git rev-parse HEAD`, 7 a 40 hex) e a versão do
+  plugin que rodou a auditoria (`version` de
+  `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`). Dizem que código e que
+  régua o relatório descreve: sem eles não dá para saber se a auditoria leu um
+  clone desatualizado nem se o kit já tinha o check que pegaria a falha seguinte.
+  **Obrigatórios para o `--verificar`**; a geração sem ele continua aceitando
+  JSON antigo sem os dois. Saem na capa do PDF.
+- **`data`** (`dd/mm/aaaa`) (topo do JSON): a data da auditoria, sempre neste
+  formato. O `--verificar` reprova qualquer outro (`2026-09-01`, `1 de setembro
+  de 2026`), com ou sem `--anterior`: a auditoria seguinte confere contra ela a
+  idade dos achados e o `revisto_em`, e o arquivo commitado é histórico. Campo
+  inválido (`data`, `desde`, `status`) num arquivo antigo se corrige na cópia
+  extraída, a que foi passada em `--anterior`, não no histórico do repositório.
+- **`desde`** (`dd/mm/aaaa`): data da auditoria em que o achado apareceu pela
+  primeira vez, quando ele foi carregado de um `findings.json` anterior. Achado
+  que era `aberto` ou `a_validar` na auditoria anterior e segue `aberto` ou
+  `a_validar` **tem de** trazer `desde`, e nunca mais novo que o do antigo (se o
+  antigo não tinha `desde`, vale a `data` daquela auditoria): a idade do achado
+  não recomeça a cada rodada. Nunca posterior à `data` da auditoria atual.
+- **`revisto_em`** (`dd/mm/aaaa`): em **todo achado vindo da auditoria anterior**
+  que está em `risco_aceito`, `aceito_por_design` ou `falso_positivo`, a `data`
+  da auditoria atual, tanto no que já tinha o status quanto no que era aberto e
+  virou aceite ou descarte agora. É o registro de que a decisão foi tomada
+  relendo o código de hoje, e não só copiada: o aceite valia para o código
+  daquela data. Presente, tem de ser data válida, em qualquer achado.
 - **`hardening[]`**: melhoria de defesa em profundidade **sem violação de
   fronteira alcançável hoje** (cookie sem `SameSite` numa API que usa header,
   rate limit ausente onde não há oráculo). Seção própria, fora do veredito, fora
@@ -224,8 +308,26 @@ quando ausente (seção vazia sai com aviso explícito, nunca em silêncio).
   `achados[]` com `baixa` para não perder a nota.
 - **`auditoria_anterior`**: quando existe `findings.json` de uma rodada passada,
   `data`, `arquivo` (com o ref do commit) e `nota` dizendo quantos achados foram
-  reverificados e o destino de cada um. Sem o campo, a capa diz que é a primeira
-  auditoria registrada.
+  reverificados e o destino de cada um. Sem o campo e sem `--anterior`, a capa
+  diz que é a primeira auditoria registrada. Declarou o campo, o `--verificar`
+  exige `--anterior <findings.json antigo>` (extraído antes de a rodada
+  sobrescrever o arquivo) e confere o destino de cada achado antigo. Passou
+  `--anterior`, o campo é obrigatório e a `data` dele tem de ser a `data` do
+  arquivo antigo; na capa sai a do arquivo. E não depende de você declarar: com
+  `--raiz`, se o `commit_auditado` já tinha o `findings.json` (no mesmo caminho
+  do atual dentro do repo ou, fora dele, em `docs/security-audit/findings.json`),
+  rodar sem `--anterior` é erro.
+- **Pareamento antigo → novo** (`--anterior`): cada achado do JSON antigo casa
+  com um do atual **primeiro pelo `id`**, e o `id` só fecha o par se a
+  `categoria` é a mesma e o `arquivo` ou o `titulo` normalizado também. `id`
+  antigo em achado de outro conteúdo é erro próprio ("id reutilizado"): JSON
+  novo numerado do zero não herda o destino de ninguém. Não casando pelo `id`,
+  vale a **impressão**: `categoria` + `arquivo` + `titulo` normalizado
+  (minúsculas, sem acento, espaços colapsados), entre os atuais que ainda não
+  têm par. Cada atual fecha par com um antigo só. Renumerar os achados não
+  quebra o par; renomear o arquivo quebra, e o antigo sai como "sumiu sem
+  destino". É de propósito: falha para o lado que pede decisão. Carregue o
+  achado com o `id` antigo, ou mantenha `arquivo` e `titulo`, para o par fechar.
 - **Redação de segredo**: o gerador mascara **todo campo de texto** do relatório,
   não só o `trecho`. Em `achados[]` e `issues[]`: título, `por_que`, impacto,
   correção, `bloqueio`, `motivo`, `fonte`, `condicoes`, `plano_validacao`,
@@ -277,9 +379,24 @@ bloqueada por fato externo — o bloqueio é para resolver.
   consciente (trivial ou já agrupado), não esquecimento.
 - **Quebra de linha na issue montada:** título, `problema`, `impacto`,
   `correcao`, `criterios_aceite`, `contraevidencia` e `muda_severidade_se` saem
-  numa linha só, com marcador de bloco no começo escapado. Uma quebra no meio do
-  texto abria um `## Critérios de aceite` falso ou um `- [x]` marcado no corpo
-  que o GitHub mostra. O `trecho` mantém as quebras dentro da cerca de código.
+  numa linha só, com marcador de bloco no começo escapado (heading, citação,
+  item de lista, `<` de bloco HTML e cerca de `~~~` ou de três crases). Uma
+  quebra no meio do texto abria um `## Critérios de aceite` falso ou um `- [x]`
+  marcado no corpo que o GitHub mostra, e um `<!--` ou `~~~ts` no começo do
+  campo engolia o resto da issue. Entidade numérica (`&#x202E;`) sai com o `&`
+  escapado. O `trecho` mantém as quebras dentro da cerca de código, e a cerca
+  sai com uma crase a mais que a maior sequência de crases do trecho: uma linha
+  de três crases no código auditado não fecha o bloco. O `arquivo:linhas` e a
+  severidade saem em código inline com a mesma conta.
+- **Caractere invisível:** zero-width e bidi (U+200B a U+200F, U+202A a U+202E,
+  U+2060 a U+2069, U+FEFF, U+061C), hífen suave (U+00AD), juntor de grafema
+  (U+034F), separador mongol (U+180E), preenchedores hangul (U+115F, U+1160,
+  U+3164, U+FFA0) e o bloco de tags (U+E0000 a U+E007F) saem de todo texto antes
+  de ir para o HTML, o PDF e a issue. Os seletores de variação (U+FE00 a U+FE0F)
+  ficam: são a apresentação de emoji. No `--verificar` viram aviso com o achado
+  e o campo, e o trecho continua batendo com o arquivo que os tem. Invisível no
+  código auditado é candidato a achado (Trojan Source), não ruído: olhe a linha
+  antes de seguir (sem `linhas` no achado, o aviso vale para o arquivo inteiro).
 - **`issues[].markdown`** (opcional) sobrescreve a montagem automática quando a
   issue precisa de um texto que o schema não expressa. Também passa pela máscara
   de segredo, e sem escotilha: aqui não há como marcar `redacao: false`.
@@ -295,15 +412,69 @@ bloqueada por fato externo — o bloqueio é para resolver.
 python3 gerar-relatorio.py findings.json --verificar --raiz .    # antes de gerar: falha alto
 python3 gerar-relatorio.py findings.json --out docs/security-audit/relatorio-auditoria-seguranca.pdf
 python3 gerar-relatorio.py findings.json --out ... --html-only   # itera layout sem abrir o Chrome
+# com auditoria anterior: o antigo entra nos dois, e --listar mostra o que ele tinha
+python3 gerar-relatorio.py antigo.json --listar
+python3 gerar-relatorio.py findings.json --verificar --raiz . --anterior antigo.json
+python3 gerar-relatorio.py findings.json --anterior antigo.json --out docs/security-audit/relatorio-auditoria-seguranca.pdf
 ```
 
-O `--verificar` cobra o que este arquivo promete em prosa: `arquivo` existe,
-`linhas` cabem nele, cada linha do `trecho` está lá (anotação `// ...` no fim da
-linha é tolerada; código reescrito de memória não é), `corroborado` tem `fonte`,
-`caminho` vai de `entrada` a `sink`, alta ou crítica acionável lida ou
-corroborada tem `contraevidencia`, e toda issue ou recomendação cita achado que
-existe. Sem `--raiz` ele confere só as referências e imprime que o código **não**
-foi conferido — não deixe essa linha passar.
+O `--verificar` cobra o que este arquivo promete em prosa: `arquivo` existe
+**dentro da raiz** (caminho absoluto, com `..` ou por symlink que sai dela é
+recusado, no achado e em cada passo do `caminho`; use sempre o caminho relativo
+à raiz), `linhas` cabem nele, cada
+linha do `trecho` está lá (anotação `// ...` no fim da linha é tolerada; código
+reescrito de memória não é), `corroborado` tem `fonte` e `fonte_tipo` que se
+sustenta, `corrigido` cita onde está o fix, `caminho` vai de `entrada` a `sink`,
+alta ou crítica acionável lida ou corroborada tem `contraevidencia`, e toda issue
+ou recomendação cita achado que existe. Sem `--raiz` ele confere só as
+referências e imprime que o código **não** foi conferido — não deixe essa linha
+passar.
+
+Memória entre auditorias, também no `--verificar`:
+
+- sem `commit_auditado` (ou com valor que não é texto de 7 a 40 hex) ou sem
+  `versao_kit`: erro; `data` do topo fora de `dd/mm/aaaa`: erro; `revisto_em`
+  que não é data: erro;
+- com `--raiz` num repositório git, `commit_auditado` que não existe nele, ou
+  que é nome de branch ou tag em vez de sha: erro;
+- com `--raiz` num repositório git, `findings.json` que já existia no
+  `commit_auditado` e `--anterior` não passado: erro;
+- `auditoria_anterior` declarada e `--anterior` não passado: erro;
+- com `--anterior`: `auditoria_anterior` ausente ou com `data` diferente da do
+  arquivo antigo; auditoria antiga sem `data` em `dd/mm/aaaa` ou datada
+  depois da atual, `desde` posterior à `data` atual ou inválido no antigo;
+  achado antigo sem par no JSON atual, em qualquer status ("sumiu sem
+  destino"); `id` antigo reutilizado em outro achado; achado aberto ou a
+  validar antes e agora sem `desde`, ou com `desde` posterior ao do antigo;
+  achado antigo hoje em `risco_aceito`, `aceito_por_design` ou
+  `falso_positivo`, qualquer que fosse o status de antes, sem `revisto_em`
+  igual à `data` atual. Cada um é erro. O próprio `findings.json` atual passado
+  como antigo também é recusado, assim como arquivo antigo sem a lista
+  `achados`, com achado que não é objeto, com `id` que não é texto nem número
+  ou com `status` fora do enum.
+
+Com `--anterior` na geração, o PDF traz o quadro "Desde a auditoria anterior"
+(novos, persistem, corrigidos, reclassificados), o aviso de quantos achados
+antigos continuam abertos ou a validar com a idade do mais velho, a idade em
+dias ao lado do `desde` de cada um e, se sobrar antigo sem par, o aviso com os
+ids. *Persistem* é aberto ou a validar antes e agora; *reclassificados* é aberto
+ou a validar antes que virou `falso_positivo`, `risco_aceito` ou
+`aceito_por_design`. A idade conta até a `data` da auditoria, não até o dia em
+que o PDF foi gerado.
+
+O `--listar` é para ler o JSON antigo na Fase 0: um achado por linha, todo
+campo com segredo mascarado, sem caractere de controle e sem `|` dentro do
+campo; status, severidade ou data fora do formato saem como `?`.
+
+Linha `AVISO:` não reprova, e pede leitura: caractere invisível em campo ou no
+código citado, requisição de escrita sem host local numa `fonte`, arquivo ou
+commit citado no `motivo` de um corrigido que não confere ao lado de outro que
+confere, arquivo fora de
+`docs/security-audit/` diferente do `commit_auditado` na árvore de trabalho (com
+a contagem; entram commit posterior, alteração sem commit e arquivo não
+rastreado; a auditoria é commitada no próprio repo, então HEAD diferente sozinho
+é normal), "clone raso", quando o commit não está no clone raso, e "commit não
+conferido", quando a `--raiz` não é repositório git ou o git não rodou.
 
 Requisitos: Python 3.9+ (só stdlib) e um Chromium instalado (Chrome, Chromium,
 Brave ou Edge — a busca cobre macOS e Linux). `pdfinfo`/`pdftoppm` (poppler) são

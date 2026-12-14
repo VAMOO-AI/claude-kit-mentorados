@@ -471,6 +471,19 @@ fi
 if want 04; then
   if [ -d supabase/functions ]; then
     sem_auth="" ; total_fn=0
+    # Um header só vale como guard quando tem cara de credencial: auth (sem pegar "author"),
+    # cookie, secret, token, sign/signature, hmac, hottok, passw, api-key e nomes terminados em
+    # -key (x-automation-key). Até 14/12/2026 qualquer headers.get( valia, e função que só lia
+    # 'origin' ou 'content-type' e rodava com service_role passava como protegida. O texto vai
+    # em minúsculas, numa linha só (headers.get( com o nome na linha de baixo, headers\n.get( e
+    # c.req.header( do Hono), e idempotency-key / websocket-key saem antes: terminam em -key
+    # mas não provam quem chama. headers.get( com argumento que não é literal (constante,
+    # variável) conta como guard: o nome não dá para ler. Sem aspa simples na regex: o recheck
+    # a embrulha em aspas simples.
+    cred='auth(entic|oriz|[^o])|cookie|secret|token|sign|hmac|hottok|passw|api-?key|[-_]key[^a-z0-9_-]'
+    guard_hdr="(headers[[:space:]]*\.[[:space:]]*get|req[[:space:]]*\.[[:space:]]*header)[[:space:]]*\([^)]*($cred)|headers[[:space:]]*\.[[:space:]]*get[[:space:]]*\([[:space:]]*[a-z_]"
+    guard_re="$guard_hdr|verifysecret|secretmatches|timingsafeequal|auth\.getuser|auth\.getclaims|verifycronsecret|iscronauthorized|requireauth|assertauth|requireuser"
+    guard_ok() { LC_ALL=C tr '\n' ' ' < "$1" | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C sed -E 's/(idempotency|websocket)[-_]?key//g' | grep -qE "$guard_re"; }
     for d in supabase/functions/*/; do
       n="$(basename "$d")"; [ "$n" = "_shared" ] && continue
       [ -f "$d/index.ts" ] || continue
@@ -479,14 +492,13 @@ if want 04; then
       # requireAuth/assertAuth vêm de _shared e são o padrão mais comum de guard —
       # sem eles na lista, função corretamente protegida vira finding HIGH.
       # isCronAuthorized (guard de cron-secret em _shared, fail-closed + tempo constante) é o mesmo caso.
-      grep -qE 'headers\.get\(|verifySecret|secretMatches|timingSafeEqual|auth\.getUser|verifyCronSecret|isCronAuthorized|requireAuth|assertAuth|requireUser' "$d/index.ts" 2>/dev/null \
-        || sem_auth="$sem_auth $n"
+      guard_ok "$d/index.ts" 2>/dev/null || sem_auth="$sem_auth $n"
     done
     if [ -n "$sem_auth" ]; then
       add_finding 04 HIGH heuristic "Edge function sem verificação de identidade aparente" \
         "supabase/functions" \
-        "Nenhuma checagem de header, segredo ou getUser encontrada em:$sem_auth. Se verify_jwt estiver ativo a plataforma cobre; se estiver na allowlist de públicas, é porta aberta." \
-        "grep -L 'headers.get\\|auth.getUser' supabase/functions/*/index.ts" "pilar 04"
+        "Nenhuma leitura de credencial em header, segredo ou getUser encontrada em:$sem_auth. verify_jwt ligado não resolve: ele só confere que chegou um JWT do projeto, e a chave anon legada (no bundle do front) é um JWT do projeto; função que roda com service_role e não valida o chamador com auth.getUser() ou auth.getClaims() fica aberta a quem tem a anon. Se for pública de propósito, confira que valida o chamador por outro meio. Para as chaves sb_publishable_, confira na doc do Supabase." \
+        "for f in supabase/functions/*/index.ts; do case \"\$f\" in */_shared/*) continue;; esac; LC_ALL=C tr '\\n' ' ' < \"\$f\" | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C sed -E 's/(idempotency|websocket)[-_]?key//g' | grep -qE '$guard_re' || echo \"\$f\"; done" "pilar 04"
     fi
     add_coverage 04 edge_auth medido grep "$total_fn funções inspecionadas"
 

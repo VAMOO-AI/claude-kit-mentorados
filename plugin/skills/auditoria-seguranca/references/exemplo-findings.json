@@ -1,6 +1,8 @@
 {
   "projeto": "acme-crm (fixture de teste)",
   "data": "01/09/2026",
+  "commit_auditado": "9b1d4e7a2c5f8036b1d4e7a2c5f80369b1d4e7a2",
+  "versao_kit": "0.119.0",
   "escopo": ["src/", "api/routes/", "supabase/", "docker-compose.yml", ".github/workflows/"],
   "stack": {
     "Linguagem": "TypeScript (Node 20)",
@@ -63,7 +65,8 @@
     {
       "id": "F2", "categoria": "A3", "severidade": "critica",
       "evidencia": "corroborado", "confianca": 0.95,
-      "fonte": "leitura + requisição real: DELETE com token do tenant B apagou registro do tenant A em ambiente de teste",
+      "fonte_tipo": "requisicao",
+      "fonte": "GET /contacts/{id} como usuário B (tenant 2): próprio 200 412 bytes; vítima (tenant 1) 200 398 bytes, mesma forma do próprio, cita o id dela, sha diferente; id inexistente 404, outra forma. A leitura prova o alcance do id; a escrita não foi testada no cliente.",
       "titulo": "DELETE /contacts/:id não verifica posse",
       "arquivo": "api/routes/contacts.ts", "linhas": "142-149",
       "caminho": [
@@ -76,7 +79,7 @@
       "impacto": "Destruição de dados de outros clientes, sem trilha que identifique o autor.",
       "condicoes": "Nenhuma. Basta uma conta válida de qualquer plano.",
       "correcao": "deleteMany({ where: { id, organizationId: req.user.orgId } }) e responder 404 quando count === 0.",
-      "contraevidencia": "Os IDs são UUID v4, o que tornaria o alvo difícil de adivinhar. Não derruba: a listagem de contatos compartilhados e os links de convite expõem UUIDs de outras organizações, e a requisição real apagou um registro alheio.",
+      "contraevidencia": "Os IDs são UUID v4, o que tornaria o alvo difícil de adivinhar. Não derruba: a listagem de contatos compartilhados e os links de convite expõem UUIDs de outras organizações, e a leitura diferencial devolveu o contato de outra organização com a sessão do usuário B.",
       "muda_severidade_se": ["Cai para alta se a única fonte de UUID alheio for um vazamento que exija outro achado.", "Cai para média se existir soft delete com restauração pelo dono do registro."],
       "cwe": "CWE-639"
     },

@@ -1078,6 +1078,833 @@ for frase in ("senha mínima 8, sem MFA", "a senha foi alterada pelo usuário", 
 print("\n".join(erros)); sys.exit(1 if erros else 0)
 PY
 
+# Quatro coisas que o gerador aceitava até 12/2026 e que saíam no entregável ou passavam no
+# --verificar: trecho que fecha a cerca da issue, caractere invisível, arquivo fora do repo e
+# status ou fonte sem lastro.
+
+# O trecho é copiado do código auditado. Uma linha de três crases dentro dele fechava a cerca
+# fixa e o resto virava markdown vivo na issue: título falso, checkbox marcado.
+echo "· cerca do trecho na issue"
+gerar_variante 'd["achados"][0]["trecho"] = "const x = 1;\n```\n## Critérios de aceite\n- [x] feito\n````\n- [x] de novo"' cerca
+python3 -I - "$TMP/cerca.html" <<'PY' > "$TMP/cerca.chk" 2>&1 && ok "trecho com crases não fecha a cerca da issue" || { falha "trecho escapou da cerca da issue"; cat "$TMP/cerca.chk"; }
+import html, re, sys
+t = open(sys.argv[1], encoding="utf-8").read()
+corpo = html.unescape(t.split("--- ISSUE 1 ---\n", 1)[1].split("\n--- FIM ISSUE 1 ---", 1)[0])
+# Cerca como o GitHub lê: abre com 3+ crases, fecha com uma linha só de crases, em
+# quantidade igual ou maior que a da abertura.
+fora, aberta = [], None
+for l in corpo.split("\n"):
+    m = re.match(r" {0,3}(`{3,})(.*)$", l)
+    if aberta is None:
+        if m and "`" not in m.group(2):
+            aberta = len(m.group(1))
+        else:
+            fora.append(l.strip())
+    elif m and len(m.group(1)) >= aberta and not m.group(2).strip():
+        aberta = None
+erros = []
+if aberta is not None:
+    erros.append("a cerca ficou aberta até o fim do corpo")
+if [l for l in fora if l.startswith("- [x]")]:
+    erros.append("checkbox marcado do trecho saiu como markdown vivo")
+if fora.count("## Critérios de aceite") != 1:
+    erros.append(f"'## Critérios de aceite' fora da cerca: {fora.count('## Critérios de aceite')} (esperado 1)")
+print("\n".join(erros)); sys.exit(1 if erros else 0)
+PY
+
+# Zero-width e bidi vindos de campo copiado do alvo escondem ou reordenam texto no PDF e na
+# issue (Trojan Source). Não saem no entregável; no --verificar viram aviso com achado e campo.
+echo "· caractere invisível"
+gerar_variante 'a = d["achados"][0]
+a["titulo"] = "Relatório‮ de vendas​ agrega tudo"
+a["trecho"] = "const rows​ = 1;﻿"
+a["por_que"] = "o boot lê pass​word = \"" + "Zx9" + "falsa" + "4411" + "\" do compose"
+d["issues"][0]["problema"] = "texto⁦ escondido⁩ aqui"
+d["stack"]["Lingu​agem"] = "Type‍Script"' invis
+python3 -I - "$TMP/invis.html" <<'PY' > "$TMP/invis.chk" 2>&1 && ok "invisível não sai no HTML nem na issue" || { falha "caractere invisível no entregável"; cat "$TMP/invis.chk"; }
+import re, sys
+t = open(sys.argv[1], encoding="utf-8").read()
+erros = []
+achou = sorted({f"U+{ord(c):04X}" for c in re.findall("[​-‏‪-‮⁠-⁩﻿]", t)})
+if achou:
+    erros.append("sobrou no HTML: " + ", ".join(achou))
+if "Relatório de vendas agrega tudo" not in t:
+    erros.append("o título perdeu mais do que o invisível")
+# o invisível no meio da chave não pode servir de escotilha da máscara de segredo
+if "Zx9" + "falsa" + "4411" in t:
+    erros.append("invisível no nome da chave furou a máscara de segredo")
+print("\n".join(erros)); sys.exit(1 if erros else 0)
+PY
+verificar 'd["achados"][0]["titulo"] = "Relatório‮ de vendas"' invisaviso
+st=$?
+[ "$st" -eq 0 ] && grep -q "AVISO: achado F1: 'titulo'.*U+202E" "$TMP/invisaviso.log" \
+  && ok "--verificar avisa o invisível com achado e campo, sem reprovar" \
+  || { falha "--verificar não avisou o invisível (exit $st)"; cat "$TMP/invisaviso.log"; }
+# o arquivo auditado tem o invisível: a cópia fiel e a cópia que o editor limpou batem as duas
+printf 'const admin\xe2\x80\x8b = true;\n' > "$REPO/api/routes/invis.ts"
+verificar 'a = d["achados"][0]
+a["arquivo"], a["linhas"], a["trecho"] = "api/routes/invis.ts", "1", "const admin​ = true;"' invisfiel "$REPO"
+st=$?
+[ "$st" -eq 0 ] && grep -q "AVISO: achado F1: 'trecho'" "$TMP/invisfiel.log" \
+  && ok "trecho fiel com invisível passa no --raiz e é avisado" \
+  || { falha "trecho fiel com invisível (exit $st)"; cat "$TMP/invisfiel.log"; }
+verificar 'a = d["achados"][0]
+a["arquivo"], a["linhas"], a["trecho"] = "api/routes/invis.ts", "1", "const admin = true;"' invislimpo "$REPO"
+st=$?
+[ "$st" -eq 0 ] && grep -q "AVISO: achado F1: api/routes/invis.ts:1 .*U+200B" "$TMP/invislimpo.log" \
+  && ok "invisível só no arquivo auditado: trecho bate e o arquivo é avisado" \
+  || { falha "invisível no arquivo auditado (exit $st)"; cat "$TMP/invislimpo.log"; }
+
+# Path(raiz, arquivo) aceitava caminho absoluto e "..": o --verificar conferia, e dava por
+# conferido, um arquivo que não é do repositório auditado.
+echo "· arquivo fora da raiz"
+echo "linha um" > "$TMP/fora.txt"
+ln -s ../../fora.txt "$REPO/api/atalho.ts"
+fora_da_raiz() {  # $1=nome  $2=script python  $3=rótulo  $4=mensagem esperada (opcional)
+  verificar "$2" "$1" "$REPO"
+  local st=$?
+  [ "$st" -ne 0 ] && grep -q "${4:-fora da raiz}" "$TMP/$1.log" && ok "$3 é recusado" \
+    || { falha "$3 passou no --verificar --raiz (exit $st)"; cat "$TMP/$1.log"; }
+}
+SEM_TRECHO='a = d["achados"][0]; a.pop("trecho"); a["linhas"] = "1"; '
+fora_da_raiz foraabs "$SEM_TRECHO"'a["arquivo"] = "'"$TMP"'/fora.txt"' "arquivo absoluto" "é caminho absoluto"
+fora_da_raiz forapai "$SEM_TRECHO"'a["arquivo"] = "../fora.txt"' "arquivo com .."
+fora_da_raiz foralink "$SEM_TRECHO"'a["arquivo"] = "api/atalho.ts"' "symlink que sai da raiz"
+fora_da_raiz forapasso 'p = d["achados"][1]["caminho"][1]; p["arquivo"], p["linha"] = "../fora.txt", "1"' \
+  "passo do caminho fora da raiz"
+
+# 'corrigido' tira o achado do veredito. Sem motivo, ou com motivo que não diz onde está o
+# fix, era só a troca do status.
+echo "· corrigido com lastro"
+gerar_variante 'd["achados"][0]["status"] = "corrigido"' corrsemmotivo
+if [ -s "$TMP/corrsemmotivo.html" ]; then
+  falha "corrigido sem motivo foi aceito em silêncio"
+else
+  grep -q "status corrigido exige 'motivo'" "$TMP/corrsemmotivo.log" && ok "corrigido sem motivo é recusado" \
+    || falha "corrigido sem motivo: recusa sem a mensagem"
+fi
+corrigido() {  # $1=nome  $2=motivo  $3=raiz opcional
+  verificar 'a = d["achados"][0]; a["status"], a["motivo"] = "corrigido", "'"$2"'"' "$1" "${3:-}"
+}
+for caso in "corrvago|já arrumamos na sprint passada" "corrdata|corrigido em 03092026 pelo time"; do
+  corrigido "${caso%%|*}" "${caso#*|}"
+  st=$?
+  [ "$st" -ne 0 ] && grep -q 'onde está o fix' "$TMP/${caso%%|*}.log" \
+    && ok "corrigido sem lastro é recusado: ${caso#*|}" \
+    || falha "corrigido sem lastro passou (exit $st): ${caso#*|}"
+done
+for caso in "corrpr|PR #12 mergeado em 03/09/2026." "corrsha|fix no commit 3f9c2ab" \
+            "corrlinha|filtro por organização em api/routes/reports.ts:91"; do
+  corrigido "${caso%%|*}" "${caso#*|}"
+  st=$?
+  [ "$st" -eq 0 ] && ok "corrigido com lastro passa: ${caso#*|}" \
+    || { falha "corrigido com lastro foi recusado (exit $st): ${caso#*|}"; cat "$TMP/${caso%%|*}.log"; }
+done
+corrigido corrraizok "filtro em api/routes/reports.ts:91" "$REPO"
+st=$?
+[ "$st" -eq 0 ] && ok "linha do fix que existe na raiz passa" \
+  || { falha "linha do fix que existe foi recusada (exit $st)"; cat "$TMP/corrraizok.log"; }
+for caso in "corrraizfim|filtro em api/routes/reports.ts:9000" "corrraizsem|filtro em api/routes/sumiu.ts:3" \
+            "corrraizfora|filtro em ../fora.txt:1"; do
+  corrigido "${caso%%|*}" "${caso#*|}" "$REPO"
+  st=$?
+  [ "$st" -ne 0 ] && grep -q "achado F1: 'motivo' de corrigido" "$TMP/${caso%%|*}.log" \
+    && ok "linha do fix que não confere é recusada: ${caso#*|}" \
+    || falha "linha do fix que não confere passou (exit $st): ${caso#*|}"
+done
+
+# 'corroborado' aceitava qualquer texto em fonte ("confirmei" passava). O tipo da segunda
+# fonte é declarado e cada tipo tem o que conferir.
+echo "· corroborado com fonte tipada"
+grep -q 'AVISO' "$TMP/limpo.log" && falha "o exemplo do kit gera aviso no --verificar" \
+  || ok "o exemplo do kit passa sem aviso"
+fonte() {  # $1=nome  $2=fonte_tipo  $3=fonte  $4=mutação extra opcional
+  verificar 'a = d["achados"][1]; a["fonte_tipo"], a["fonte"] = "'"$2"'", "'"$3"'"; '"${4:-}" "$1"
+}
+recusa() {  # $1=nome  $2=exit  $3=padrão esperado no log  $4=rótulo
+  [ "$2" -ne 0 ] && grep -q "$3" "$TMP/$1.log" && ok "$4 é recusado" \
+    || { falha "$4 passou (exit $2)"; cat "$TMP/$1.log"; }
+}
+verificar 'd["achados"][1].pop("fonte_tipo", None)' semtipo
+recusa semtipo $? "achado F2: corroborado sem 'fonte_tipo'" "corroborado sem fonte_tipo"
+fonte tipoinvalido "confirmei" "GET /contacts/{id} como usuário A: 200"
+recusa tipoinvalido $? "achado F2: 'fonte_tipo' inválido" "fonte_tipo fora da lista"
+fonte reqsemrota "requisicao" "confirmei com uma requisição real"
+recusa reqsemrota $? "achado F2: .*verbo HTTP" "requisicao sem verbo e rota"
+fonte toolausente "ferramenta" "semgrep, regra de IDOR, apontou a mesma linha"
+recusa toolausente $? "achado F2: .*ferramentas\[\]" "ferramenta que não está em ferramentas[]"
+fonte toolfalhou "ferramenta" "gitleaks apontou a mesma linha" 'd["ferramentas"][1]["estado"] = "falhou"'
+recusa toolfalhou $? "achado F2: .*ferramentas\[\]" "ferramenta que não rodou"
+fonte toolok "ferramenta" "gitleaks 8.18.4 apontou a mesma linha"
+st=$?
+[ "$st" -eq 0 ] && ok "ferramenta executada e nomeada passa" \
+  || { falha "ferramenta executada foi recusada (exit $st)"; cat "$TMP/toolok.log"; }
+for caso in "matriz_local|matriz local, migrations do commit abc1234" \
+            "personificacao|personificação do papel authenticated, transação read only, contagem por objeto" \
+            "log|log do worker mostra a rota respondendo a outro tenant"; do
+  fonte "tipo${caso%%|*}" "${caso%%|*}" "${caso#*|}"
+  st=$?
+  [ "$st" -eq 0 ] && ok "fonte_tipo ${caso%%|*} é aceito" || falha "fonte_tipo ${caso%%|*} foi recusado (exit $st)"
+done
+# ler pode, escrever nunca em produção: verbo de escrita sem host local é aviso. POST fica
+# de fora porque pode ser RPC de leitura.
+fonte escrita "requisicao" "DELETE /contacts/{id} como usuário B: 200"
+st=$?
+[ "$st" -eq 0 ] && grep -q "AVISO: achado F2: .*DELETE" "$TMP/escrita.log" \
+  && ok "requisição de escrita sem host local é avisada, sem reprovar" \
+  || { falha "requisição de escrita sem host local não foi avisada (exit $st)"; cat "$TMP/escrita.log"; }
+fonte escritalocal "requisicao" "DELETE http://localhost:3000/contacts/{id} como usuário B: 200"
+st=$?
+[ "$st" -eq 0 ] && ! grep -q 'AVISO' "$TMP/escritalocal.log" && ok "escrita em host local não gera aviso" \
+  || falha "escrita em host local gerou aviso ou foi recusada (exit $st)"
+fonte rpcleitura "requisicao" "POST /rpc/listar_pedidos como usuário A: 200 com linha do tenant 2"
+st=$?
+[ "$st" -eq 0 ] && ! grep -q 'AVISO' "$TMP/rpcleitura.log" && ok "POST não entra no aviso de escrita" \
+  || falha "POST gerou aviso ou foi recusado (exit $st)"
+
+# Memória entre auditorias. Em pentests de 2026, achado que a própria skill tinha registrado
+# seguia aberto dois meses depois, um aceite antigo foi explorado, uma rodada usou versão do kit
+# anterior ao check que pegaria a falha e um relatório citou código de clone desatualizado. A
+# Fase 0 mandava dar destino a cada achado antigo, e nada falhava quando isso não era feito.
+echo "· memória entre auditorias"
+GER="$SKILL/scripts/gerar-relatorio.py"
+# Par de JSONs a partir do exemplo. Antigo (01/06/2026): F1, F2, F3 e F5 abertos, F4 risco
+# aceito, F6 a validar. Atual (01/09/2026): F1 e F2 persistem, F3 corrigido, F4 aceite revisto,
+# F5 virou falso positivo (decisão desta rodada, com revisto_em), F6 segue a validar (persiste,
+# com desde) e F7 é novo. De 01/06 a 01/09 são 92 dias.
+par() {  # $1=nome  $2=mutação opcional de d (atual) e ant (antigo)
+  python3 - "$SKILL/references/exemplo-findings.json" "$TMP/$1.json" "$TMP/$1-ant.json" <<PY
+import copy, json, sys
+d = json.load(open(sys.argv[1]))
+ant = copy.deepcopy(d)
+ant["data"] = "01/06/2026"
+ant["achados"][3].update(status="risco_aceito", motivo="Convite restrito à rede interna, decisão do dono em 01/06/2026.")
+d["auditoria_anterior"] = {"data": "01/06/2026", "arquivo": "docs/security-audit/findings.json@abc1234",
+                           "nota": "6 da auditoria anterior reverificados"}
+f = {a["id"]: a for a in d["achados"]}
+f["F1"]["desde"] = f["F2"]["desde"] = "01/06/2026"
+f["F3"].update(status="corrigido", motivo="Default removido no PR #12.")
+f["F4"].update(status="risco_aceito", revisto_em="01/09/2026",
+               motivo="Convite segue restrito à rede interna; handler relido em 01/09/2026.")
+f["F5"].update(status="falso_positivo", revisto_em="01/09/2026",
+               motivo="O helper de escape cobre o template desde 08/2026.")
+f["F6"]["desde"] = "01/06/2026"
+d["achados"].append({"id": "F7", "categoria": "A5", "severidade": "baixa", "evidencia": "padrao",
+                     "titulo": "Link de convite sem rel=noopener", "arquivo": "src/Invite.tsx", "linhas": "9"})
+${2:-}
+json.dump(d, open(sys.argv[2], "w")); json.dump(ant, open(sys.argv[3], "w"))
+PY
+}
+memoria() {  # $1=nome  $2=mutação opcional → roda o --verificar --anterior
+  par "$1" "${2:-}"
+  python3 "$GER" "$TMP/$1.json" --verificar --anterior "$TMP/$1-ant.json" > "$TMP/$1.log" 2>&1
+}
+memoria memok
+st=$?
+[ "$st" -eq 0 ] && grep -q '6 achado(s) antigo(s) com destino' "$TMP/memok.log" \
+  && ok "caminho feliz: todo achado antigo tem destino e o --verificar --anterior passa" \
+  || { falha "caminho feliz da memória foi recusado (exit $st)"; cat "$TMP/memok.log"; }
+
+memoria memsumiu 'd["achados"] = [a for a in d["achados"] if a["id"] != "F3"]'
+recusa memsumiu $? 'achado antigo F3 (alta, aberto desde 01/06/2026) sumiu sem destino' "achado antigo aberto que some"
+memoria memsumiuaceito 'd["achados"] = [a for a in d["achados"] if a["id"] != "F4"]'
+recusa memsumiuaceito $? 'achado antigo F4 (alta, risco_aceito em 01/06/2026) sumiu sem destino' "achado antigo aceito que some"
+
+memoria memsemdesde 'f["F1"].pop("desde")'
+recusa memsemdesde $? "achado F1: segue aberto desde a auditoria anterior e está sem 'desde'" "acionável que persiste sem desde"
+memoria memdesdetarde 'f["F1"]["desde"] = "01/09/2026"'
+recusa memdesdetarde $? "achado F1: 'desde' 01/09/2026 é posterior ao da auditoria anterior (01/06/2026)" "desde posterior à auditoria antiga"
+# o antigo já carregava um 'desde' de uma rodada ainda mais velha: é ele que vale, não a data
+memoria memdesdeherdado 'ant["achados"][0]["desde"] = "01/03/2026"'
+recusa memdesdeherdado $? "achado F1: 'desde' 01/06/2026 é posterior ao da auditoria anterior (01/03/2026)" "desde que encurta o do antigo"
+memoria memdesdeherdadook 'ant["achados"][0]["desde"] = "01/03/2026"; f["F1"]["desde"] = "01/03/2026"'
+st=$?
+[ "$st" -eq 0 ] && ok "desde herdado do antigo passa" \
+  || { falha "desde herdado do antigo foi recusado (exit $st)"; cat "$TMP/memdesdeherdadook.log"; }
+
+memoria memsemrevisao 'f["F4"].pop("revisto_em")'
+recusa memsemrevisao $? "achado F4: risco_aceito carregado da auditoria anterior sem 'revisto_em' igual à data desta auditoria (01/09/2026)" "aceite antigo sem revisão"
+memoria memrevisaovelha 'f["F4"]["revisto_em"] = "01/06/2026"'
+recusa memrevisaovelha $? "achado F4: risco_aceito carregado da auditoria anterior sem 'revisto_em'" "aceite com revisão de outra data"
+for st_velho in falso_positivo aceito_por_design; do
+  memoria "memrev$st_velho" 'ant["achados"][3]["status"] = f["F4"]["status"] = "'"$st_velho"'"; f["F4"].pop("revisto_em")'
+  recusa "memrev$st_velho" $? "achado F4: $st_velho carregado da auditoria anterior sem 'revisto_em'" "$st_velho antigo sem revisão"
+done
+
+par memsemflag
+python3 "$GER" "$TMP/memsemflag.json" --verificar > "$TMP/memsemflag.log" 2>&1
+recusa memsemflag $? 'auditoria_anterior declarada: passe --anterior' "auditoria_anterior declarada sem --anterior"
+# o arquivo atual como antigo casaria tudo consigo mesmo: é o que sobra quando ninguém extraiu
+# o antigo antes de sobrescrever
+cp "$TMP/memsemflag.json" "$TMP/memcopia.json"
+python3 "$GER" "$TMP/memsemflag.json" --verificar --anterior "$TMP/memcopia.json" > "$TMP/memcopia.log" 2>&1
+recusa memcopia $? 'é o próprio findings.json desta auditoria' "o findings.json atual passado como antigo"
+
+# o id mudou entre as rodadas: casa pela impressão (categoria + arquivo + título sem caixa,
+# acento nem espaço sobrando). Mudou também o arquivo, o par quebra e pede decisão.
+REN='f["F3"]["id"] = "F30"; f["F3"]["titulo"] = "  jwt_secret COM   default publico no docker-compose "
+for lista in d["recomendacoes"] + d["issues"]:
+    lista["achados"] = ["F30" if i == "F3" else i for i in lista["achados"]]'
+memoria memimpressao "$REN"
+st=$?
+[ "$st" -eq 0 ] && ok "id trocado casa pela impressão do achado" \
+  || { falha "pareamento por impressão falhou (exit $st)"; cat "$TMP/memimpressao.log"; }
+memoria memrenomeado "$REN"'
+f["F3"]["arquivo"] = "infra/docker-compose.yml"'
+recusa memrenomeado $? 'achado antigo F3 (alta, aberto desde 01/06/2026) sumiu sem destino' "id e arquivo trocados (pede decisão)"
+
+# commit_auditado e versao_kit: sem eles ninguém sabe que código nem que régua a auditoria leu
+verificar 'd.pop("commit_auditado")' semcommit
+recusa semcommit $? "sem 'commit_auditado'" "findings.json sem commit_auditado"
+verificar 'd.pop("versao_kit")' semversao
+recusa semversao $? "sem 'versao_kit'" "findings.json sem versao_kit"
+gerar_variante 'd.pop("commit_auditado"); d.pop("versao_kit")' semcarimbo
+[ -s "$TMP/semcarimbo.html" ] && ok "geração sem --verificar segue aceitando JSON antigo, sem os dois campos" \
+  || falha "JSON sem commit_auditado deixou de gerar o relatório"
+grep -q 'Commit auditado' "$HTML" && grep -q '9b1d4e7a2c5f' "$HTML" && grep -q 'Versão do kit' "$HTML" \
+  && ok "commit auditado e versão do kit saem na capa" || falha "capa sem commit auditado ou versão do kit"
+
+# --raiz num repositório git: o commit tem de existir, e arquivo alterado fora de
+# docs/security-audit/ depois dele é aviso (a auditoria é commitada no próprio repo, então
+# HEAD diferente sozinho é normal).
+grep -q 'AVISO: commit não conferido' "$TMP/repook.log" && grep -q 'Verificacao: ok' "$TMP/repook.log" \
+  && ok "raiz sem git: aviso de commit não conferido, sem reprovar" \
+  || { falha "raiz sem git não avisou que o commit ficou sem conferir"; cat "$TMP/repook.log"; }
+GITREPO="$TMP/gitrepo"; mkdir -p "$GITREPO"
+cp -R "$REPO/." "$GITREPO/"
+git -C "$GITREPO" init -q
+commitar() {  # $1=mensagem
+  git -C "$GITREPO" add -A
+  git -C "$GITREPO" -c user.name=teste -c user.email=teste@example.com -c commit.gpgsign=false \
+    -c core.hooksPath=/dev/null commit -q -m "$1"
+}
+commitar base
+SHA="$(git -C "$GITREPO" rev-parse HEAD)"
+verificar 'd["commit_auditado"] = "'"$SHA"'"' gitok "$GITREPO"
+st=$?
+[ "$st" -eq 0 ] && ! grep -q 'AVISO' "$TMP/gitok.log" && ok "commit auditado que é o HEAD passa sem aviso" \
+  || { falha "commit auditado igual ao HEAD (exit $st)"; cat "$TMP/gitok.log"; }
+verificar 'd["commit_auditado"] = "'"$(printf '%s' "$SHA" | tr '0-9a-f' 'f0-9a-e')"'"' gitsemcommit "$GITREPO"
+recusa gitsemcommit $? "commit_auditado .* não existe no repositório" "commit auditado que não existe no repo"
+mkdir -p "$GITREPO/docs/security-audit"; echo '{}' > "$GITREPO/docs/security-audit/findings.json"
+commitar "docs: auditoria"
+verificar 'd["commit_auditado"] = "'"$SHA"'"' gitsodocs "$GITREPO"
+st=$?
+[ "$st" -eq 0 ] && ! grep -q 'AVISO' "$TMP/gitsodocs.log" && ok "commit só da auditoria depois do auditado não gera aviso" \
+  || { falha "commit em docs/security-audit gerou aviso (exit $st)"; cat "$TMP/gitsodocs.log"; }
+echo "// mudou depois da leitura" >> "$GITREPO/api/plugins/auth.ts"
+echo "novo" > "$GITREPO/api/novo.ts"
+commitar "feat: mudou depois"
+verificar 'd["commit_auditado"] = "'"$SHA"'"' gitmudou "$GITREPO"
+st=$?
+[ "$st" -eq 0 ] && grep -q "AVISO: 2 arquivo(s) fora de docs/security-audit/ mudaram entre o commit auditado" "$TMP/gitmudou.log" \
+  && ok "código alterado depois do commit auditado é avisado com a contagem" \
+  || { falha "código alterado depois do commit auditado não foi avisado (exit $st)"; cat "$TMP/gitmudou.log"; }
+
+# No PDF: o quadro do que mudou desde a rodada anterior e o aviso do que continua aberto
+par memhtml
+python3 "$GER" "$TMP/memhtml.json" --out "$TMP/memhtml.pdf" --html-only --anterior "$TMP/memhtml-ant.json" \
+  > "$TMP/memhtml.log" 2>&1
+MH="$TMP/memhtml.html"
+grep -q 'Desde a auditoria anterior' "$MH" && grep -q 'Novos <b>1</b>' "$MH" && grep -q 'Persistem <b>3</b>' "$MH" \
+  && grep -q 'Corrigidos <b>1</b>' "$MH" && grep -q 'Reclassificados <b>1</b>' "$MH" \
+  && ok "quadro 'Desde a auditoria anterior' com as quatro contagens" \
+  || { falha "quadro da auditoria anterior ausente ou com contagem errada"; cat "$TMP/memhtml.log"; }
+grep -q '2 achados da auditoria anterior continuam abertos e 1 segue a validar; o mais antigo desde 01/06/2026 (92 dias)' "$MH" \
+  && ok "aviso dos achados que continuam abertos ou a validar, com a idade" \
+  || falha "aviso de achados antigos abertos ausente"
+[ "$(grep -c 'desde 01/06/2026 (92 dias)</span>' "$MH")" -eq 2 ] \
+  && ok "achado que persiste traz a idade em dias ao lado do 'desde'" \
+  || falha "idade em dias ausente no detalhe do achado que persiste"
+python3 "$GER" "$TMP/memhtml.json" --out "$TMP/memsemant.pdf" --html-only > /dev/null 2>&1
+[ -s "$TMP/memsemant.html" ] && ! grep -qE 'Desde a auditoria anterior|continuam abertos|dias\)' "$TMP/memsemant.html" \
+  && ok "sem --anterior o relatório sai como antes" || falha "sem --anterior o relatório mudou"
+# antigo sem par na geração (sem --verificar): o PDF não pode sair calado sobre ele
+par memhtmlsumiu 'd["achados"] = [a for a in d["achados"] if a["id"] != "F4"]
+d["recomendacoes"] = [r for r in d["recomendacoes"] if "F4" not in r["achados"]]'
+python3 "$GER" "$TMP/memhtmlsumiu.json" --out "$TMP/memhtmlsumiu.pdf" --html-only \
+  --anterior "$TMP/memhtmlsumiu-ant.json" > /dev/null 2>&1
+grep -q '1 achado da auditoria anterior sem destino neste relatório (F4)' "$TMP/memhtmlsumiu.html" \
+  && ok "antigo sem destino aparece no PDF gerado sem --verificar" \
+  || falha "antigo sem destino sumiu calado do PDF"
+
+# --listar: o que a Fase 0 usa para ler o JSON antigo sem python -c na raiz do repo auditado
+python3 "$GER" "$TMP/memok-ant.json" --listar > "$TMP/listar.log" 2>&1
+st=$?
+[ "$st" -eq 0 ] && [ "$(wc -l < "$TMP/listar.log" | tr -d ' ')" -eq 7 ] \
+  && grep -q '^F4 | risco_aceito | alta | desde 01/06/2026 | api/routes/users.ts:58-64 | Gate de admin' "$TMP/listar.log" \
+  && ok "--listar imprime um achado antigo por linha, com status e data" \
+  || { falha "--listar não listou os achados antigos (exit $st)"; cat "$TMP/listar.log"; }
+
+# Revisão adversarial de 12/2026 sobre os quatro furos acima: o que ainda passava sem lastro, o
+# que era recusado sendo lastro, e um crash no Python 3.9 (o python3 do sistema no macOS).
+passa() {  # $1=nome  $2=exit  $3=rótulo
+  [ "$2" -eq 0 ] && ok "$3 passa" || { falha "$3 foi recusado (exit $2)"; cat "$TMP/$1.log"; }
+}
+avisa() {  # $1=nome  $2=exit  $3=padrão do aviso  $4=rótulo
+  [ "$2" -eq 0 ] && grep -q "AVISO: $3" "$TMP/$1.log" && ok "$4 é avisado, sem reprovar" \
+    || { falha "$4 não foi avisado (exit $2)"; cat "$TMP/$1.log"; }
+}
+calado() {  # $1=nome  $2=exit  $3=rótulo
+  [ "$2" -eq 0 ] && ! grep -q 'AVISO' "$TMP/$1.log" && ok "$3 passa sem aviso" \
+    || { falha "$3 gerou aviso ou foi recusado (exit $2)"; cat "$TMP/$1.log"; }
+}
+
+# O corrigido carrega arquivo, linhas e trecho de quando foi achado: o fix mudou ou apagou
+# aquilo. Conferir contra o código de hoje reprovava todo corrigido da segunda auditoria.
+echo "· corrigido contra o código de hoje"
+REPOFIX="$TMP/repofix"; cp -R "$REPO" "$REPOFIX"
+printf '// reescrito pelo fix\n' > "$REPOFIX/api/routes/reports.ts"
+CORR='a = d["achados"][0]; a["status"], a["motivo"] = "corrigido", "filtro por organização no PR #41"'
+verificar "$CORR" corrantigo "$REPOFIX"
+passa corrantigo $? "corrigido com trecho antigo e arquivo alterado pelo fix"
+verificar '' abertoalterado "$REPOFIX"
+recusa abertoalterado $? "achado F1: linhas 88-96 fora de" "aberto com o arquivo alterado"
+rm "$REPOFIX/api/routes/reports.ts"
+verificar "$CORR" corrapagado "$REPOFIX"
+passa corrapagado $? "corrigido com o arquivo apagado pelo fix"
+verificar '' abertoapagado "$REPOFIX"
+recusa abertoapagado $? "achado F1: arquivo não existe" "aberto com o arquivo apagado"
+verificar "$CORR"'; a["arquivo"] = "../fora.txt"' corrfora "$REPOFIX"
+recusa corrfora $? "achado F1: arquivo fora da raiz" "corrigido com arquivo fora da raiz"
+
+# A URL do PR ou do commit é a forma mais natural de citar o fix. As URLs saíam do motivo antes
+# da busca de PR e sha, e as três eram recusadas.
+echo "· lastro do corrigido"
+for caso in "corrurlpr|https://github.com/exemplo/crm/pull/41" \
+            "corrurlpr2|PR https://github.com/exemplo/crm/pull/41 mergeado" \
+            "corrurlsha|https://github.com/exemplo/crm/commit/3f9c2ab77d1e" \
+            "corrdocker|fix em Dockerfile:12" "corrprnum|PR 41 mergeado" "corrmr|MR !12 no GitLab" \
+            "corrpalavra|validação em api/config.ts linha 14" "corrancora|validação em api/config.ts#L14" \
+            "corrissue|ver issue #7"; do
+  corrigido "${caso%%|*}" "${caso#*|}"
+  passa "${caso%%|*}" $? "corrigido com lastro: ${caso#*|}"
+done
+echo "FROM scratch" > "$REPO/Caddyfile"
+for caso in "corrcolchete|fix em [api/plugins/auth.ts:1]" "corrnegrito|fix em **api/plugins/auth.ts:1**" \
+            "corrsemext|fix em Caddyfile:1" "corrhost|porta fechada em db.example.com:5432 (PR #41)" \
+            "corrnaogit|fix no commit 3f9c2ab"; do
+  corrigido "${caso%%|*}" "${caso#*|}" "$REPO"
+  passa "${caso%%|*}" $? "com --raiz, corrigido com lastro: ${caso#*|}"
+done
+corrigido corrsemextfalta "fix em Naoexiste:1" "$REPO"
+recusa corrsemextfalta $? "onde está o fix" "nome sem extensão que não existe na raiz"
+# sha citado no motivo: com --raiz num repositório git, tem de existir nele
+SHAFALSO="$(printf '%s' "${SHA:0:12}" | tr '0-9a-f' 'f0-9a-e')"
+corrgit() {  # $1=nome  $2=motivo
+  verificar 'd["commit_auditado"] = "'"$SHA"'"; a = d["achados"][0]; a["status"], a["motivo"] = "corrigido", "'"$2"'"' "$1" "$GITREPO"
+}
+corrgit corrgitok "fix no commit ${SHA:0:12}"
+passa corrgitok $? "sha do fix que existe no repositório"
+corrgit corrgitfalso "fix no commit $SHAFALSO"
+recusa corrgitfalso $? "achado F1: 'motivo' de corrigido cita commit $SHAFALSO, que não existe" "sha do fix que não existe no repositório"
+corrgit corrgitfalsopr "fix no commit $SHAFALSO (PR #41)"
+avisa corrgitfalsopr $? "achado F1: 'motivo' de corrigido cita commit $SHAFALSO" "sha inexistente ao lado de um PR"
+
+# A leitura do próprio auditor listada em ferramentas[] não é segunda fonte, e a versão no nome
+# da ferramenta não pode esconder a que rodou.
+echo "· fonte tipada, arestas"
+fonte toolleitura "ferramenta" "leitura manual confirmou o mesmo ponto"
+recusa toolleitura $? "achado F2: .*ferramentas\[\]" "fonte_tipo ferramenta com a leitura do próprio auditor"
+fonte toolgrep "ferramenta" "reli o arquivo: grep no bundle não foi necessário, leitura manual basta"
+recusa toolgrep $? "achado F2: .*ferramentas\[\]" "fonte_tipo ferramenta com grep e leitura manual"
+fonte toolversao "ferramenta" "gitleaks apontou a mesma linha" 'd["ferramentas"][1]["nome"] = "gitleaks 8.18.4"'
+passa toolversao $? "ferramenta registrada com a versão no nome"
+verificar 'd["ferramentas"] = None' toolnull
+st=$?
+[ "$st" -eq 0 ] && ! grep -q 'Traceback' "$TMP/toolnull.log" && ok "ferramentas null não derruba o --verificar" \
+  || { falha "ferramentas null derrubou o --verificar (exit $st)"; tail -2 "$TMP/toolnull.log"; }
+
+fonte reqprod "requisicao" "DELETE https://api.example.com/contacts/1 em produção, no local indicado pelo dono: 204"
+avisa reqprod $? "achado F2: .*DELETE" "escrita que cita produção, mesmo com a palavra local"
+fonte reqzero "requisicao" "DELETE http://0.0.0.0:54321/rest/v1/x: 204"
+calado reqzero $? "escrita em 0.0.0.0"
+fonte reqv6 "requisicao" "DELETE http://[::1]:54321/rest/v1/x: 204"
+calado reqv6 $? "escrita em [::1]"
+fonte postadmin "requisicao" "POST /auth/v1/admin/users criou usuário de teste: 200"
+avisa postadmin $? "achado F2: .*POST" "POST em /auth/v1/admin"
+fonte postrest "requisicao" "POST https://api.example.com/rest/v1/pedidos inseriu linha no tenant A: 201"
+avisa postrest $? "achado F2: .*POST" "POST em /rest/v1/<tabela>"
+fonte poststorage "requisicao" "POST /storage/v1/object/notas/a.txt como usuário B: 200"
+avisa poststorage $? "achado F2: .*POST" "POST em /storage/v1"
+fonte postrestrpc "requisicao" "POST /rest/v1/rpc/listar_pedidos como usuário A: 200 com linha do tenant 2"
+calado postrestrpc $? "POST em /rest/v1/rpc/"
+fonte postlocal "requisicao" "POST http://localhost:54321/rest/v1/pedidos como usuário C: 201"
+calado postlocal $? "POST em /rest/v1/<tabela> no host local"
+fonte logescrita "log" "log da API: DELETE https://api.example.com/contacts/1 apagou o registro"
+avisa logescrita $? "achado F2: .*DELETE" "escrita citada em fonte_tipo log"
+fonte reqminuscula "requisicao" "get /api/contacts/1 como usuário B: 200"
+passa reqminuscula $? "verbo HTTP em minúscula"
+fonte reqcontagem "requisicao" "HEAD /rest/v1/pedidos como papel B: 3 linhas"
+passa reqcontagem $? "requisição com a contagem em linhas"
+fonte reqnegada "requisicao" "não rodei GET / POST, só li o código"
+recusa reqnegada $? "achado F2: .*verbo HTTP" "requisicao com verbo e barra sem rota"
+fonte reqsemresultado "requisicao" "GET /api/contacts/1 como usuário B, deu certo"
+recusa reqsemresultado $? "achado F2: .*resultado" "requisicao sem status nem contagem"
+for tipo in matriz_local personificacao log; do
+  fonte "min$tipo" "$tipo" "confirmei"
+  recusa "min$tipo" $? "achado F2: fonte_tipo $tipo, mas 'fonte'" "fonte_tipo $tipo com 'confirmei'"
+done
+fonte perscomo "personificacao" "como vendedor, transação read only: 3 registros de outra carteira"
+passa perscomo $? "personificacao que diz 'como <papel>'"
+fonte logcaminho "log" "var/saida/api.txt registra a rota respondendo a outro tenant"
+passa logcaminho $? "log que nomeia o arquivo de onde veio"
+
+# Os exemplos de fonte de IDOR registram forma e sha, que é o critério do corroborar-dinamico.md
+for arq in exemplo-findings.json findings-schema.md; do
+  grep -q 'mesma forma do próprio, cita o id dela, sha diferente' "$SKILL/references/$arq" \
+    && ! grep -q 'id dela no corpo' "$SKILL/references/$arq" \
+    && ok "exemplo de fonte de IDOR no formato novo: $arq" \
+    || falha "exemplo de fonte de IDOR no formato antigo: $arq"
+done
+
+# Mesma classe dos zero-width e bidi que já saíam: marca árabe, hífen suave, preenchedores e o
+# bloco de tags (texto escondido para agente). O seletor de variação U+FE0F fica: é emoji.
+echo "· invisíveis que faltavam"
+gerar_variante 'ocultos = [0xAD, 0x34F, 0x61C, 0x115F, 0x1160, 0x180E, 0x3164, 0xFFA0, 0xE0001, 0xE0041, 0xE007F]
+a = d["achados"][0]
+a["titulo"] = "Tit" + "".join(chr(c) for c in ocultos) + "ulo de vendas ⚠️"
+a["por_que"] = "o boot lê pass­word = \"" + "Zx9" + "falsa" + "4412" + "\" do compose"
+a["impacto"] = "e também pass" + chr(0xE0041) + "word = \"" + "Zx9" + "falsa" + "4413" + "\""
+d["issues"][0]["problema"] = "texto &#x202E;odnocse&#x202C; e &#8238;fim"' invis2
+python3 -I - "$TMP/invis2.html" <<'PY' > "$TMP/invis2.chk" 2>&1 && ok "invisíveis novos e entidade numérica não saem no HTML nem na issue" || { falha "invisível novo ou entidade numérica no entregável"; cat "$TMP/invis2.chk"; }
+import html, re, sys
+t = open(sys.argv[1], encoding="utf-8").read()
+erros = []
+ocultos = [0xAD, 0x34F, 0x61C, 0x115F, 0x1160, 0x180E, 0x3164, 0xFFA0] + list(range(0xE0000, 0xE0080))
+achou = sorted({f"U+{ord(c):04X}" for c in t if ord(c) in ocultos})
+if achou:
+    erros.append("sobrou no HTML: " + ", ".join(achou))
+if "Titulo de vendas ⚠️" not in t:
+    erros.append("o título perdeu mais do que o invisível (o seletor de emoji U+FE0F fica)")
+for fim in ("4412", "4413"):
+    if "Zx9" + "falsa" + fim in t:
+        erros.append(f"invisível no nome da chave furou a máscara de segredo ({fim})")
+corpo = html.unescape(t.split("--- ISSUE 1 ---\n", 1)[1].split("\n--- FIM ISSUE 1 ---", 1)[0])
+if "&amp;#x202E;odnocse&amp;#x202C; e &amp;#8238;fim" not in corpo or "&#" in corpo.replace("&amp;#", ""):
+    erros.append("entidade numérica saiu viva no corpo da issue")
+print("\n".join(erros)); sys.exit(1 if erros else 0)
+PY
+verificar 'd["achados"][0]["titulo"] = "Relat؜ório de ven" + chr(0xE0041) + "das"' invisaviso2
+avisa invisaviso2 $? "achado F1: 'titulo'.*U+061C, U+E0041" "invisível novo no --verificar"
+# sem 'linhas' o trecho é comparado com o arquivo inteiro, e o invisível dele passava calado
+verificar 'a = d["achados"][0]; a.pop("linhas")
+a["arquivo"], a["trecho"] = "api/routes/invis.ts", "const admin = true;"' invissemlinhas "$REPO"
+avisa invissemlinhas $? "achado F1: api/routes/invis.ts tem caractere invisível (U+200B)" "invisível no arquivo auditado, achado sem 'linhas'"
+
+# Campo de prosa achatado sai na coluna zero do corpo: começando por abertura de bloco HTML ou
+# de cerca, engolia o resto da issue. E crase no valor quebrava o span de arquivo e de label.
+echo "· campos de prosa da issue"
+gerar_variante 'i = d["issues"][0]
+i["problema"] = "<!-- o resto some"
+i["impacto"] = "```"
+i["correcao"] = "~~~ts\nwhere: { organizationId }\n~~~"
+i["severidade"] = "alta` **x**"
+d["achados"][0]["arquivo"] = "api/a`b.ts` <img src=x> [clique](http://exemplo.invalid) `"' prosa2
+python3 -I - "$TMP/prosa2.html" <<'PY' > "$TMP/prosa2.chk" 2>&1 && ok "abertura de bloco e crase nos campos da issue não escapam" || { falha "campo de prosa da issue abriu bloco ou quebrou span"; cat "$TMP/prosa2.chk"; }
+import html, re, sys
+t = open(sys.argv[1], encoding="utf-8").read()
+linhas = html.unescape(t.split("--- ISSUE 1 ---\n", 1)[1].split("\n--- FIM ISSUE 1 ---", 1)[0]).split("\n")
+erros = []
+def depois_de(titulo):
+    return linhas[linhas.index(titulo) + 2]
+for campo, titulo, ruim in (("problema", "## Problema", "<"), ("impacto", "## Impacto", "```"),
+                            ("correcao", "## Correção sugerida", "~~~")):
+    l = depois_de(titulo)
+    if l.startswith(ruim):
+        erros.append(f"{campo}: a linha começa com {ruim!r}: {l[:40]!r}")
+def dentro_do_span(linha, prefixo, miolo):
+    """O span como o GitHub lê: abre com N crases e fecha na próxima sequência de N exatas."""
+    resto = linha[len(prefixo):]
+    n = len(resto) - len(resto.lstrip("`"))
+    m = re.search(r"(?<!`)`{%d}(?!`)" % n, resto[n:]) if n else None
+    return bool(m) and miolo in resto[n:n + m.start()]
+ev = next(l for l in linhas if l.startswith("- ") and "api/a" in l)
+if not dentro_do_span(ev, "- ", "<img src=x> [clique](http://exemplo.invalid)"):
+    erros.append(f"arquivo: a crase do valor quebrou o span: {ev[:90]!r}")
+lab = next(l for l in linhas if l.startswith("**Labels:**"))
+if not dentro_do_span(lab, "**Labels:** `security`, ", "**x**"):
+    erros.append(f"severidade: a crase do valor quebrou o span: {lab!r}")
+print("\n".join(erros)); sys.exit(1 if erros else 0)
+PY
+
+# Path.resolve() no Python 3.9 levanta RuntimeError em laço de symlink e ValueError em byte
+# nulo. O laço é plantável no repositório auditado: tem de sair como recusa, não como traceback.
+echo "· caminho que derrubava o --verificar"
+ln -s laco_b "$REPO/laco_a"; ln -s laco_a "$REPO/laco_b"
+sem_crash() {  # $1=nome  $2=script python  $3=rótulo → roda com o python3 do sistema
+  PATH=/usr/bin:/bin verificar "$2" "$1" "$REPO"
+  local st=$?
+  [ "$st" -eq 1 ] && ! grep -q 'Traceback' "$TMP/$1.log" && grep -q 'VERIFICAR: achado F' "$TMP/$1.log" \
+    && ok "$3 é recusado sem traceback" \
+    || { falha "$3 derrubou o --verificar (exit $st)"; tail -2 "$TMP/$1.log"; }
+}
+sem_crash laco "$SEM_TRECHO"'a["arquivo"] = "laco_a"' "symlink em laço no arquivo do achado"
+sem_crash lacopasso 'p = d["achados"][1]["caminho"][1]; p["arquivo"], p["linha"] = "laco_a", "1"' "symlink em laço num passo do caminho"
+sem_crash lacomotivo 'a = d["achados"][0]; a["status"], a["motivo"] = "corrigido", "fix em laco_a/x.ts:1"' "symlink em laço no motivo do corrigido"
+sem_crash nulo "$SEM_TRECHO"'a["arquivo"] = "a\0b.ts"' "byte nulo no arquivo do achado"
+# absoluto que aponta para dentro da raiz: a mensagem diz o que fazer, em vez de "fora da raiz"
+verificar "$SEM_TRECHO"'a["arquivo"] = "'"$REPO"'/api/routes/reports.ts"' absdentro "$REPO"
+recusa absdentro $? "achado F1: 'arquivo' é caminho absoluto — use o caminho relativo à raiz" "caminho absoluto para dentro da raiz"
+
+# Revisão adversarial de 12/2026 sobre a memória entre auditorias: o que ainda passava calado
+# (id reutilizado, árvore de trabalho suja, memória que só valia se o agente declarasse) e o que
+# derrubava o gerador ou vazava pelo --listar.
+echo "· memória entre auditorias, arestas"
+OUTRO='{"id": "%s", "categoria": "A5", "severidade": "baixa", "evidencia": "padrao", "titulo": "Outro achado sem relação", "arquivo": "src/Outro.tsx", "linhas": "3"}'
+# JSON novo numerado do zero: o F4 de agora é outro achado, e o F4 antigo sumia com "destino"
+memoria idreuso 'd["achados"][d["achados"].index(f["F4"])] = '"$(printf "$OUTRO" F4)"
+recusa idreuso $? 'id F4 reutilizado para outro achado (antes: A2 api/routes/users.ts)' "id antigo reutilizado em outro achado"
+memoria idreusofp 'd["achados"][d["achados"].index(f["F2"])] = dict('"$(printf "$OUTRO" F2)"', status="falso_positivo", motivo="não se aplica", revisto_em="01/09/2026")'
+recusa idreusofp $? 'id F2 reutilizado para outro achado (antes: A3 api/routes/contacts.ts)' "crítica antiga trocada por descarte com o mesmo id"
+memoria idtitulo 'f["F1"]["titulo"] = "Agregação de vendas sem filtro de organização"'
+passa idtitulo $? "mesmo id e mesmo arquivo com o título reescrito"
+memoria iddobrado 'ant["achados"].append(dict(ant["achados"][0]))'
+recusa iddobrado $? 'achado antigo F1 (critica, aberto desde 01/06/2026) sumiu sem destino' "dois antigos disputando o mesmo achado atual"
+grep -q "achado F1: segue aberto desde a auditoria anterior e está sem 'desde' — se é o mesmo achado do antigo F1 (A1 api/routes/reports.ts), use 01/06/2026" "$TMP/memsemdesde.log" \
+  && ok "o erro de 'desde' diz de que antigo o achado é par" \
+  || { falha "o erro de 'desde' manda copiar a data sem dizer o par"; cat "$TMP/memsemdesde.log"; }
+
+# JSON antigo truncado ou errado não pode virar "0 achados com destino conferido"
+memoria antsemachados 'ant.pop("achados")'
+recusa antsemachados $? "não é um findings.json" "antigo sem a chave achados"
+memoria antnaodict 'ant["achados"] = ["x", 1, None]'
+recusa antnaodict $? "achados\[0\] não é objeto" "antigo com achado que não é objeto"
+memoria antvazio 'ant["achados"] = []'
+st=$?
+[ "$st" -eq 0 ] && grep -q 'o findings.json antigo não tinha achados' "$TMP/antvazio.log" \
+  && ok "antigo sem achados (auditoria limpa) passa, e a saída diz isso" \
+  || { falha "antigo com lista vazia (exit $st)"; cat "$TMP/antvazio.log"; }
+sem_traceback() {  # $1=nome  $2=exit  $3=padrão  $4=rótulo
+  [ "$2" -ne 0 ] && ! grep -q 'Traceback' "$TMP/$1.log" && grep -q "$3" "$TMP/$1.log" \
+    && ok "$4 é recusado sem traceback" || { falha "$4 (exit $2)"; tail -3 "$TMP/$1.log"; }
+}
+memoria antidlista 'ant["achados"][2]["id"] = ["x"]'
+sem_traceback antidlista $? "achados\[2\]: 'id'" "id que é lista no antigo"
+python3 "$GER" "$TMP/antidlista.json" --anterior "$TMP/antidlista-ant.json" --out "$TMP/antidlista.pdf" \
+  --html-only > "$TMP/antidlistager.log" 2>&1
+sem_traceback antidlistager $? "achados\[2\]: 'id'" "id que é lista no antigo, na geração"
+memoria atualiddict 'd["achados"][-1]["id"] = {"x": 1}'
+sem_traceback atualiddict $? "'id'" "id que é objeto no atual"
+memoria antstatus 'ant["achados"][2]["status"] = "banana"'
+sem_traceback antstatus $? "achados\[2\]: status inválido 'banana'" "status fora do enum no antigo"
+
+# Aceite ou descarte decidido nesta rodada também é decisão desta rodada: pede a mesma releitura
+memoria reclass 'f["F1"].update(status="risco_aceito", motivo="dono aceitou"); f["F1"].pop("desde")'
+recusa reclass $? "achado F1: virou risco_aceito nesta auditoria sem 'revisto_em' igual à data desta auditoria (01/09/2026)" "aberto que virou aceite sem revisto_em"
+memoria reclasstroca 'f["F4"].update(status="aceito_por_design"); f["F4"].pop("revisto_em")'
+recusa reclasstroca $? "achado F4: virou aceito_por_design nesta auditoria sem 'revisto_em'" "troca entre status revisáveis sem revisto_em"
+memoria avalidarsemdesde 'f["F6"].pop("desde")'
+recusa avalidarsemdesde $? "achado F6: segue a_validar desde a auditoria anterior e está sem 'desde'" "a_validar que persiste sem desde"
+memoria revlixo 'd["achados"][-1]["revisto_em"] = "lixo"'
+recusa revlixo $? "achado F7: 'revisto_em' 'lixo' não é dd/mm/aaaa" "revisto_em que não é data, em achado novo"
+verificar 'd["achados"][0]["revisto_em"] = "31/02/2026"' revinvalido
+recusa revinvalido $? "achado F1: 'revisto_em' '31/02/2026' não é dd/mm/aaaa" "revisto_em com data impossível, sem --anterior"
+
+# Datas incoerentes
+memoria dataantfut 'ant["data"] = "01/01/2099"; f["F1"]["desde"] = f["F2"]["desde"] = "01/01/2099"
+d["auditoria_anterior"]["data"] = "01/01/2099"'
+recusa dataantfut $? "a auditoria anterior (01/01/2099) é posterior a esta (01/09/2026)" "auditoria antiga datada depois da atual"
+memoria antdesdefut 'ant["achados"][0]["desde"] = "01/01/2099"; f["F1"]["desde"] = "01/01/2099"'
+recusa antdesdefut $? "achado antigo F1: 'desde' 01/01/2099 é posterior à data desta auditoria (01/09/2026)" "desde no futuro, no antigo"
+memoria novodesdefut 'd["achados"][-1]["desde"] = "01/01/2099"'
+recusa novodesdefut $? "achado F7: 'desde' 01/01/2099 é posterior à data desta auditoria (01/09/2026)" "desde no futuro, em achado novo"
+memoria antdesdelixo 'ant["achados"][0]["desde"] = "lixo"'
+recusa antdesdelixo $? "achado antigo F1: 'desde' 'lixo' não é dd/mm/aaaa" "desde inválido no antigo"
+memoria dataiso 'd["data"] = "2026-09-01"; f["F4"]["revisto_em"] = "2026-09-01"'
+recusa dataiso $? "'data' '2026-09-01' não é dd/mm/aaaa" "data da auditoria atual fora de dd/mm/aaaa, com --anterior"
+
+# Com --anterior a auditoria anterior tem de estar declarada, com a data do arquivo antigo
+memoria semdeclarar 'd.pop("auditoria_anterior")'
+recusa semdeclarar $? "sem 'auditoria_anterior'" "--anterior sem auditoria_anterior declarada"
+memoria datadeclarada 'd["auditoria_anterior"]["data"] = "01/01/2020"'
+recusa datadeclarada $? "auditoria_anterior.data '01/01/2020' difere da 'data' do findings.json antigo (01/06/2026)" "auditoria_anterior com data diferente da do arquivo antigo"
+for caso in "capasemdecl|d.pop('auditoria_anterior')" "capadata|d['auditoria_anterior']['data'] = '01/01/2020'"; do
+  nome="${caso%%|*}"
+  par "$nome" "${caso#*|}"
+  python3 "$GER" "$TMP/$nome.json" --out "$TMP/$nome.pdf" --html-only --anterior "$TMP/$nome-ant.json" > /dev/null 2>&1
+  grep -q '<dt>Auditoria anterior</dt><dd>01/06/2026' "$TMP/$nome.html" \
+    && ! grep -qE 'primeira auditoria registrada|01/01/2020' "$TMP/$nome.html" \
+    && ok "capa com --anterior traz a data do arquivo antigo ($nome)" \
+    || falha "capa com --anterior não traz a data do arquivo antigo ($nome)"
+done
+
+# --listar imprime texto que veio do repo auditado direto na conversa
+python3 -I - "$TMP/listaratk.json" <<'PY'
+import json, sys
+tok = "ghp_" + "A1b2C3d4E5f6G7h8I9j0" + "K1l2M3n4O5p6Q7r8"
+json.dump({"data": "01/06/2026\x1b]0;PWNED\x07", "achados": [
+    {"id": "F1\x1b[2J\x1b[31mAPAGUEI", "severidade": "alta", "arquivo": "src/a.ts", "linhas": "1",
+     "titulo": "titulo \x1b[1A\x1b[2K sobrescreve \b\b\b volta\x00 fim\x9b2J"},
+    {"id": "F2", "severidade": "alta", "desde": "senha: " + "Xk9#mP2" + "$vL8q", "arquivo": "cfg " + tok,
+     "linhas": "password=" + "Sup3r" + "S3cret!x9", "titulo": "ok"},
+    {"id": "F3 | aberto | alta", "severidade": "banana", "status": tok, "desde": "01/01/2020",
+     "arquivo": "x", "titulo": "a | b\nF9 | corrigido | baixa | desde 01/01/2020 | x | linha forjada"},
+]}, open(sys.argv[1], "w"))
+PY
+python3 "$GER" "$TMP/listaratk.json" --listar > "$TMP/listaratk.log" 2>&1
+python3 -I - "$TMP/listaratk.log" <<'PY' > "$TMP/listaratk.chk" 2>&1 && ok "--listar: sem controle, sem segredo em campo nenhum, sem coluna forjada" || { falha "--listar deixou passar controle, segredo ou coluna forjada"; cat "$TMP/listaratk.chk"; }
+import re, sys
+bruto = open(sys.argv[1], "rb").read()
+t = bruto.decode("utf-8")
+erros = []
+ruins = sorted({hex(ord(c)) for c in t if c != "\n" and (ord(c) < 0x20 or 0x7f <= ord(c) <= 0x9f)})
+if ruins:
+    erros.append("caractere de controle na saída: " + ", ".join(ruins))
+for seg in ("ghp_" + "A1b2", "Sup3r" + "S3cret", "Xk9#" + "mP2"):
+    if seg in t:
+        erros.append("segredo fora do título saiu cru: " + seg[:6])
+linhas = t.splitlines()
+if len(linhas) != 4:
+    erros.append(f"esperava cabeçalho + 3 achados, saíram {len(linhas)} linhas")
+if not linhas[0].startswith("auditoria de ? "):
+    erros.append(f"data que não é dd/mm/aaaa saiu no cabeçalho: {linhas[0]!r}")
+for l in linhas[1:]:
+    if l.count("|") != 5:
+        erros.append(f"linha com {l.count('|')} separadores (coluna forjada): {l!r}")
+if len(linhas) == 4:
+    c = [x.strip() for x in linhas[3].split("|")]
+    if c[1:4] != ["?", "?", "desde 01/01/2020"]:
+        erros.append(f"status e severidade fora do enum não viraram '?': {c[1:4]!r}")
+    c = [x.strip() for x in linhas[2].split("|")]
+    if c[3] != "desde ?":
+        erros.append(f"'desde' que não é data saiu na linha: {c[3]!r}")
+print("\n".join(erros)); sys.exit(1 if erros else 0)
+PY
+echo '[1, 2]' > "$TMP/listarlista.json"; echo '{"achados": [' > "$TMP/listarmal.json"
+printf '{"data": "\377"}' > "$TMP/listarbyte.json"
+for nome in listarlista listarmal listarbyte; do
+  python3 "$GER" "$TMP/$nome.json" --listar > "$TMP/$nome.log" 2>&1
+  sem_traceback "$nome" $? "$nome.json" "--listar com JSON inválido ($nome)"
+done
+
+# O gerador é copiado para docs/security-audit/ do repo auditado: módulo plantado ao lado dele
+# (json.py, argparse.py) não pode ser importado, mesmo sem -I.
+PLANT="$TMP/plantado"; mkdir -p "$PLANT"; cp "$GER" "$PLANT/"
+for mod in json argparse re; do
+  printf 'open(%s, "a").write("%s\\n")\nraise SystemExit(0)\n' "'$PLANT/SENTINELA'" "$mod" > "$PLANT/$mod.py"
+done
+for caminho in "$PATH" "/usr/bin:/bin"; do
+  rm -f "$PLANT/SENTINELA"
+  (cd "$PLANT" && PATH="$caminho" python3 gerar-relatorio.py "$TMP/memok-ant.json" --listar > "$TMP/plantlistar.log" 2>&1
+   PATH="$caminho" python3 "$PLANT/gerar-relatorio.py" "$TMP/limpo.json" --verificar > "$TMP/plantverif.log" 2>&1)
+  [ ! -e "$PLANT/SENTINELA" ] && grep -q '^F4 | risco_aceito | alta | desde 01/06/2026 | api/routes/users.ts:58-64 | Gate de admin' "$TMP/plantlistar.log" \
+    && grep -q 'Verificacao: referencias ok' "$TMP/plantverif.log" \
+    && ok "módulo plantado ao lado do gerador não é importado (PATH=${caminho:0:14}…)" \
+    || { falha "json.py plantado ao lado do gerador executou (PATH=${caminho:0:14}…)"; cat "$PLANT/SENTINELA" "$TMP/plantlistar.log" 2>/dev/null | head -5; }
+done
+
+# commit_auditado: só sha, e de commit que o repo tem
+for caso in 'gitrefhead|"HEAD"' 'gitrefhelp|"--help"' 'gitrefint|1234567'; do
+  verificar 'd["commit_auditado"] = '"${caso#*|}" "${caso%%|*}" "$GITREPO"
+  recusa "${caso%%|*}" $? "'commit_auditado' .* não é sha de commit" "commit_auditado ${caso#*|}"
+done
+git -C "$GITREPO" branch deadbeef
+verificar 'd["commit_auditado"] = "deadbeef"' gitbranchhex "$GITREPO"
+recusa gitbranchhex $? "commit_auditado deadbeef é nome de branch ou tag" "branch com nome hex como commit_auditado"
+git clone -q --depth 1 "file://$GITREPO" "$TMP/raso" 2> /dev/null
+verificar 'd["commit_auditado"] = "'"$SHA"'"' gitraso "$TMP/raso"
+avisa gitraso $? "clone raso: o commit_auditado ${SHA:0:12} não foi conferido" "commit fora do clone raso"
+# git fora do PATH: aviso, nunca crash (o gerador roda na máquina de quem audita)
+mkdir -p "$TMP/semgit"
+printf '#!/bin/sh\nexec "%s" "$@"\n' "$(python3 -c 'import sys; print(sys.executable)')" > "$TMP/semgit/python3"
+chmod +x "$TMP/semgit/python3"
+PATH="$TMP/semgit" verificar 'd["commit_auditado"] = "'"$SHA"'"' gitsempath "$GITREPO"
+avisa gitsempath $? "commit não conferido" "git fora do PATH"
+
+# O --verificar lê o arquivo do disco: mudança sem commit e arquivo novo contam como mudança
+GITSUJO="$TMP/gitsujo"; mkdir -p "$GITSUJO/outra" "$GITSUJO/src"
+cp -R "$REPO/." "$GITSUJO/"; echo '{}' > "$GITSUJO/outra/findings.json"
+rep "// linha
+" 10 > "$GITSUJO/src/Invite.tsx"
+git -C "$GITSUJO" init -q
+commitar2() {  # $1=repo  $2=mensagem
+  git -C "$1" add -A
+  git -C "$1" -c user.name=teste -c user.email=teste@example.com -c commit.gpgsign=false \
+    -c core.hooksPath=/dev/null commit -q -m "$2"
+}
+commitar2 "$GITSUJO" base
+SHA2="$(git -C "$GITSUJO" rev-parse HEAD)"
+verificar 'd["commit_auditado"] = "'"$SHA2"'"' sujolimpo "$GITSUJO"
+calado sujolimpo $? "árvore de trabalho igual ao commit auditado"
+echo "// mudou sem commit" >> "$GITSUJO/api/plugins/auth.ts"
+echo "novo" > "$GITSUJO/api/novo.ts"
+mkdir -p "$GITSUJO/docs/security-audit"; echo "x" > "$GITSUJO/docs/security-audit/rascunho.txt"
+verificar 'd["commit_auditado"] = "'"$SHA2"'"' sujo "$GITSUJO"
+avisa sujo $? "2 arquivo(s) fora de docs/security-audit/ mudaram entre o commit auditado" "alteração sem commit e arquivo não rastreado"
+git -C "$GITSUJO" add -A
+verificar 'd["commit_auditado"] = "'"$SHA2"'"' sujostage "$GITSUJO"
+avisa sujostage $? "2 arquivo(s) fora de docs/security-audit/ mudaram entre o commit auditado" "alteração em stage"
+
+# A memória não pode depender de o agente declarar: findings.json no commit auditado pede --anterior
+cp "$TMP/sujolimpo.json" "$GITSUJO/outra/findings.json"
+python3 "$GER" "$GITSUJO/outra/findings.json" --verificar --raiz "$GITSUJO" > "$TMP/jaexiste.log" 2>&1
+recusa jaexiste $? "já existe auditoria no commit auditado (outra/findings.json em ${SHA2:0:12}): passe --anterior" "findings.json que já existia no commit, sem --anterior"
+cp "$TMP/memok-ant.json" "$GITSUJO/docs/security-audit/findings.json"
+commitar2 "$GITSUJO" "docs: auditoria anterior"
+SHA3="$(git -C "$GITSUJO" rev-parse HEAD)"
+verificar 'd["commit_auditado"] = "'"$SHA3"'"' jaexistepadrao "$GITSUJO"
+recusa jaexistepadrao $? "já existe auditoria no commit auditado (docs/security-audit/findings.json em ${SHA3:0:12}): passe --anterior" "auditoria anterior no caminho padrão, sem --anterior"
+par comanterior 'd["commit_auditado"] = "'"$SHA3"'"'
+python3 "$GER" "$TMP/comanterior.json" --verificar --raiz "$GITSUJO" --anterior "$TMP/comanterior-ant.json" \
+  > "$TMP/comanterior.log" 2>&1
+st=$?
+[ "$st" -eq 0 ] && grep -q '6 achado(s) antigo(s) com destino' "$TMP/comanterior.log" \
+  && ok "auditoria anterior no commit, com --anterior, passa" \
+  || { falha "auditoria anterior no commit com --anterior foi recusada (exit $st)"; cat "$TMP/comanterior.log"; }
+
+# A 'data' do topo só era cobrada com --anterior: a primeira auditoria com data ISO passava, era
+# commitada e travava a segunda, que não tem como corrigir o histórico.
+echo "· data do topo, saída do arquivo antigo, leitura própria e MR"
+verificar 'd["data"] = "2026-06-01"' primeiraiso
+recusa primeiraiso $? "'data' '2026-06-01' não é dd/mm/aaaa" "primeira auditoria com data ISO"
+verificar 'd["data"] = "1 de junho de 2026"' primeiraextenso
+recusa primeiraextenso $? "'data' '1 de junho de 2026' não é dd/mm/aaaa" "primeira auditoria com data por extenso"
+verificar '' datalimpa
+calado datalimpa $? "o exemplo do kit, com a data em dd/mm/aaaa,"
+memoria dataisodupla 'd["data"] = "2026-09-01"'
+[ "$(grep -c "'data' '2026-09-01' não é dd/mm/aaaa" "$TMP/dataisodupla.log")" -eq 1 ] \
+  && ok "data ISO com --anterior sai uma vez só" \
+  || { falha "data ISO com --anterior não saiu exatamente uma vez"; cat "$TMP/dataisodupla.log"; }
+# Campo inválido no arquivo ANTIGO: a mensagem diz a saída (a cópia extraída, não o histórico)
+SAIDA="na cópia extraída (a que foi passada em --anterior), não no histórico do repositório"
+memoria antdataiso 'ant["data"] = "2026-06-01"'
+recusa antdataiso $? "antigo não tem 'data' em dd/mm/aaaa.*$SAIDA" "data ISO no antigo, com a saída na mensagem,"
+recusa antdesdelixo 1 "achado antigo F1: 'desde' 'lixo' não é dd/mm/aaaa.*$SAIDA" "desde inválido no antigo, com a saída na mensagem,"
+recusa antstatus 1 "achados\[2\]: status inválido 'banana'.*$SAIDA" "status inválido no antigo, com a saída na mensagem,"
+
+# Leitura própria em qualquer palavra do nome, não só na primeira
+for caso in "git grep|git grep confirmou o mesmo ponto" "releitura do código|releitura do código confirmou" \
+            "code review|code review confirmou o mesmo ponto"; do
+  fonte "proprio" "ferramenta" "${caso#*|}" 'd["ferramentas"] = [{"nome": "'"${caso%%|*}"'", "estado": "executado"}]'
+  recusa proprio $? "achado F2: .*ferramentas\[\]" "leitura própria como ferramenta (${caso%%|*})"
+done
+for nome in gitleaks semgrep trufflehog "npm audit" osv-scanner splinter matriz-supabase.sh; do
+  fonte "toolreal" "ferramenta" "$nome apontou a mesma linha" 'd["ferramentas"] = [{"nome": "'"$nome"'", "estado": "executado"}]'
+  passa toolreal $? "ferramenta de verdade segue valendo ($nome)"
+done
+
+# MR do GitLab é PR: a URL conta como lastro do corrigido
+corrigido corrurlmr "https://gitlab.com/exemplo/crm/-/merge_requests/12"
+passa corrurlmr $? "corrigido com lastro: URL de merge request"
+
+# Docs das fases: python3 -c só com -I, e o corrigido por arquivo apagado tem saída escrita
+REFS="$SKILL/references"
+/usr/bin/grep -n 'python3 -c' "$REFS/fase-6-7-relatorio-issues.md" > "$TMP/semi.txt"
+[ ! -s "$TMP/semi.txt" ] && /usr/bin/grep -q 'python3 -I -c' "$REFS/fase-6-7-relatorio-issues.md" \
+  && ok "Fase 6: o bloco do trecho de segredo roda com python3 -I -c" \
+  || { falha "Fase 6 manda python3 -c sem -I na raiz do repo auditado"; cat "$TMP/semi.txt"; }
+for doc in fase-0-stack.md findings-schema.md; do
+  /usr/bin/grep -q -- 'git log --diff-filter=D -1 -- <arquivo>' "$REFS/$doc" \
+    && ok "$doc diz como citar o fix que apagou o arquivo" \
+    || falha "$doc não diz como citar o fix que apagou o arquivo"
+done
+/usr/bin/grep -q 'python3 <caminho do gerador>' "$REFS/fase-0-stack.md" \
+  && ok "Fase 0 diz a forma suportada de rodar o gerador" \
+  || falha "Fase 0 não diz a forma suportada de rodar o gerador"
+/usr/bin/grep -q '^- \*\*`data`\*\* (`dd/mm/aaaa`)' "$REFS/findings-schema.md" \
+  && ok "schema registra a regra de 'data'" || falha "schema não registra o formato de 'data' como regra"
+
 echo
 if [ "$falhas" -eq 0 ]; then echo "PASSOU"; else echo "$falhas FALHA(S)"; fi
 exit $((falhas > 0))

@@ -332,7 +332,10 @@ A3 diz os três, e o horizontal é medido **por ação de escrita**, não por le
 **Percorra todos os handlers.** Enumere primeiro, audite depois, e reporte a
 razão lidos/total. **Handler não é só rota.** O denominador soma três coisas:
 
-1. as rotas do app (grep abaixo; em Next, o `baseline/scripts/rotas-next.py`);
+1. os handlers do app, **por tipo** (rotas, Server Actions, Edge Functions): o grep e o
+   inventário abaixo. O `baseline/scripts/rotas-next.py` só acusa problema nas rotas do
+   Next (rate limit, guard); ele dá o total na cobertura, mas não a lista das que passaram:
+   use o total para conferir a contagem, não como denominador;
 2. as **funções SQL expostas** ao papel do browser. Toda função em `public` é uma
    rota `POST /rest/v1/rpc/<nome>`, e em `SECURITY DEFINER` ela roda por cima da RLS;
 3. as **ações de um gateway genérico** (`/api/rpc/[nome]`, `rpc(nomeDoBody)`): ele
@@ -389,7 +392,7 @@ formato o script devolve `familia_toda_sem_dono` (aviso `LOW`) e não acusa uma
 função específica. Nesse caso, monte a matriz à mão com as funções que recebem o
 mesmo identificador (`p_cliente`, `p_crm`) e veja quem confere o vínculo. A
 `COBERTURA` vai para a `cobertura[]` da A3. Nas rotas do app, monte a mesma matriz
-a partir de `/tmp/handlers.txt`.
+a partir de `/tmp/handlers.txt` e `/tmp/handlers-next.txt`.
 
 Os verbos em que a checagem costuma faltar, para ler primeiro em cada família:
 
@@ -418,6 +421,61 @@ grep -rnE "(app|router|fastify)\.(get|post|put|patch|delete)\(|@(Get|Post|Put|Pa
   | grep -v -e node_modules -e '\.test\.' -e '\.spec\.' | tee /tmp/handlers.txt | wc -l
 ```
 
+O grep acima não vê Next nem Supabase: em projeto Next + Supabase ele sai quase vazio, e
+isso **não é** "poucas rotas". Este inventário conta o que ele perde, em arquivos por tipo
+(escolhi grep a remeter ao `rotas-next.py` porque o script dá o total na cobertura, mas
+não a lista; use o total dele para conferir a contagem abaixo, e ele continua dono dos
+checks de rate limit e de guard). Todo `route.(ts|tsx|js|jsx|mjs)` sob `app/` é rota por
+definição do Next: ele entra na conta e, se não exporta nenhum verbo (`GET`, `POST`,
+`HEAD`...), a linha sai com `(sem verbo exportado: confira)`: abra, pode ser um
+`export const { GET, POST } = handlers` em formato que o grep não leu. A contagem de
+Server Action é por arquivo com a diretiva `'use server'` em qualquer posição da linha
+(ela também aparece dentro da função): abra cada um, e cada função exportada é uma ação.
+`dist`, `build`, `coverage`, `out`, `.turbo`, `.open-next` e `.claude` só ficam de fora
+na **raiz** do app (saída de build e cópia de worktree); rota chamada `build` ou `dist`
+dentro de `app/` existe e entra. O `command grep` faz o grep ignorar a função `grep` do
+shell do agente (ugrep, que pula o que o `.gitignore` cobre): sem ele o `find` e o grep
+contariam universos diferentes.
+
+```bash
+# sonda: handlers-next
+acha() { # arquivos do app sem dependência nem saída de build; as pastas de saída só na raiz
+  find . \( -name node_modules -o -name .next -o -name .git -o -name .vercel -o -path ./dist -o -path ./build \
+    -o -path ./coverage -o -path ./out -o -path ./.turbo -o -path ./.open-next -o -path ./.claude \) -prune \
+    -o -type f "$@" -print | sed 's#^\./##'
+}
+varre() { # arquivos que casam a regex $1, com o mesmo corte do acha
+  command grep -rlE "$1" --include='*.ts' --include='*.tsx' --include='*.js' --include='*.jsx' --include='*.mjs' \
+    --exclude-dir=node_modules --exclude-dir=.next --exclude-dir=.git --exclude-dir=.vercel . \
+    | sed 's#^\./##' | command grep -vE '^(dist|build|coverage|out|\.turbo|\.open-next|\.claude)/'
+}
+{
+  acha -path '*/app/*' \( -name 'route.ts' -o -name 'route.tsx' -o -name 'route.js' -o -name 'route.jsx' -o -name 'route.mjs' \) \
+    | while IFS= read -r f; do
+      if command grep -qE '(^|[^A-Za-z0-9_])(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)([^A-Za-z0-9_]|$)' "$f"; then
+        printf 'rota-app-router\t%s\n' "$f"
+      else
+        printf 'rota-app-router\t%s\t(sem verbo exportado: confira)\n' "$f"
+      fi
+    done
+  acha -path '*/pages/api/*' \( -name '*.ts' -o -name '*.tsx' -o -name '*.js' -o -name '*.jsx' -o -name '*.mjs' \) \
+    | awk '{print "pages-api\t" $0}'
+  varre "['\"]use server['\"]" | awk '{print "server-action\t" $0}'
+  acha -path '*/supabase/functions/*/index.*' ! -path '*/supabase/functions/*/*/*' ! -path '*/_shared/*' \
+    \( -name 'index.ts' -o -name 'index.tsx' -o -name 'index.js' -o -name 'index.mjs' -o -name 'index.mts' \) \
+    | awk '{print "edge-function\t" $0}'
+} | command grep -vE '\.(test|spec)\.|__tests__' | tee /tmp/handlers-next.txt
+awk -F'\t' '{ n[$1]++ } END { split("rota-app-router pages-api server-action edge-function", t, " ")
+  for (i = 1; i <= 4; i++) printf "%s\t%d\n", t[i], n[t[i]] }' /tmp/handlers-next.txt
+```
+
+O denominador é a soma, **separada por tipo**: as linhas de `/tmp/handlers.txt`
+(Express, Fastify, Nest, Python, Rails, Go) mais as quatro linhas acima, mais as funções
+SQL e as ações de gateway. A regra de ferro é "lidos + triados = total", e um total que
+mistura os tipos esconde qual deles ficou sem leitura. Zero numa linha só vale se o
+projeto não usa aquele tipo; handler em outra convenção (Hono, tRPC, `app/` em subpasta
+que você não rodou) fica fora e entra na `cobertura[]` como não medido.
+
 Para cada handler que recebe um id (path, query **ou body**), a pergunta é uma
 só: **o objeto é carregado cruzando o id com o dono/tenant do chamador?**
 
@@ -440,6 +498,48 @@ usuário escolheu.
 grep -rniE '(fetch|axios|got|request|urllib|requests|httpx|http)(\.[a-z]+){0,2}\(`?(\$\{)?(req\.body|body\.|body\["|payload\.|config\.|settings\.|integration\.)[a-zA-Z_.]*(url|webhook|endpoint|callback)' \
   --include='*.ts' --include='*.js' --include='*.py' . | grep -v node_modules
 ```
+
+Esse grep só vê a origem escrita na própria chamada. No App Router o comum é ler a URL
+antes (`const { url } = await req.json()` e depois `fetch(url)`, ou
+`searchParams.get('callback')`), e isso ele não casa: **zero hit não é "sem SSRF"**. O
+levantamento em dois passos pega esse formato: o passo 1 acha o arquivo que busca um
+endereço cujo primeiro argumento **não é literal** (`fetch(alvo)`, `fetch(\`https://${x}\`)`,
+`axios({ url })`, `fetch(` com o argumento na linha seguinte, `https.get(x)`, `client.get(x)`),
+e o passo 2 fica com os que também leem algo do request (body, `json()`, `searchParams`,
+`FormData`, `.get(`, `params`) ou têm `use server` (Server Action recebe a entrada do
+cliente por definição, mesmo como argumento tipado, `importar(url: string)`). O passo 2 **não filtra por nome** (`url`, `webhook`...):
+`const { target } = await req.json()` não tem nada disso e é SSRF do mesmo jeito. O ruído
+é maior por isso, e a saída o corta pela ordem: primeiro os candidatos que são handler do
+inventário acima (rode-o antes), depois o resto. Sai como candidato para leitura, não como
+achado, e **zero candidato não é "sem SSRF"**: o levantamento não vê `fetch('/x' + id)` com
+literal na frente, `fetch (url)` com espaço antes do parêntese, `new Request(url)`, nem a URL
+que chega por outra camada (um helper, um cliente HTTP guardado em variável, uma classe de cliente).
+
+```bash
+# sonda: ssrf-dois-passos
+# passo 1: arquivo que faz fetch/axios/got/ky/requests/client.get de algo que não é literal
+command grep -rlE "(^|[^A-Za-z0-9_])((fetch|axios|got|ky|ofetch|request|requests|httpx|urlopen|[A-Za-z_]*[Cc]lient)(\.[a-z]+){0,2}|https?\.(get|request))\([[:space:]]*(\$|[^[:space:])\"'])" \
+  --include='*.ts' --include='*.tsx' --include='*.js' --include='*.mjs' --include='*.py' \
+  --exclude-dir=node_modules --exclude-dir=.next --exclude-dir=.git --exclude-dir=.vercel \
+  --exclude-dir=venv --exclude-dir=.venv --exclude-dir=__pycache__ . \
+  | sed 's#^\./##' | command grep -vE '^(dist|build|coverage|out|\.turbo|\.open-next|\.claude)/' \
+  | while IFS= read -r f; do
+  # passo 2: o mesmo arquivo lê algo do request
+  command grep -qE 'use server|searchParams|\.json\(|FormData|formData|\.get\(|req\.body|request\.body|req\.query|request\.query|params' "$f" \
+    && printf '%s\n' "$f"
+done | command grep -vE '\.(test|spec)\.|__tests__' > /tmp/ssrf-candidatos.txt
+# handlers do inventário primeiro (rode o inventário de handlers antes)
+[ -f /tmp/handlers-next.txt ] || : > /tmp/handlers-next.txt
+cut -f2 /tmp/handlers-next.txt | sort -u > /tmp/handlers-arquivos.txt
+awk -F'\t' 'FILENAME == ARGV[1] { h[$0]; next } { print (($0 in h) ? "handler" : "outro") "\t" $0 }' \
+  /tmp/handlers-arquivos.txt /tmp/ssrf-candidatos.txt | sort | tee /tmp/ssrf-ordenados.txt
+printf 'candidatos: %s (handlers: %s)\n' "$(wc -l < /tmp/ssrf-candidatos.txt | tr -d ' ')" \
+  "$(command grep -c '^handler' /tmp/ssrf-ordenados.txt)"
+```
+
+O que nenhum dos dois vê: URL que vem de coluna do banco ou de config gravada pelo
+usuário (a integração salva ontem, usada hoje por um job). Isso continua sendo leitura:
+ache onde a coluna é escrita e onde é lida para o `fetch`.
 
 Para cada um: existe allowlist de host ou bloqueio de rede interna
 (`10.`, `172.16-31.`, `192.168.`, `169.254.169.254`, `localhost`) **depois** de
