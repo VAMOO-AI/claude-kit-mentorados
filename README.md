@@ -23,8 +23,10 @@ E cada regra aqui existe porque preveniu ou corrigiu um bug real.
 [treinamento de IA in company](https://vamooai.com.br/treinamento). Ele é aberto (MIT): o que
 se paga na VAMOO AI é a curadoria e o construir junto, não o acesso ao kit.
 
-> **Pré-requisito:** ter o [Claude Code](https://claude.com/claude-code) instalado e
-> logado. Teste no terminal: `claude --version`. Se aparecer um número, você está pronto.
+> **Pré-requisitos:** o [Claude Code](https://claude.com/claude-code) instalado e logado, o
+> [Node.js LTS](https://nodejs.org) e o git (no Windows, o [Git para Windows](https://git-scm.com/download/win)).
+> Teste no terminal: `claude --version`, `node --version` e `git --version`. Se os três
+> mostrarem um número, você está pronto. Sem o Node, o setup fica pela metade e avisa.
 
 ---
 
