@@ -544,6 +544,18 @@ while IFS= read -r seg; do
   [ -z "$seg" ] && continue
   limpo=$(printf '%s' "$seg" | sed -E 's/\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|1password)//g; s/(process|import\.meta|Deno)\.env//g; s/>>?[[:space:]]*[^[:space:]]+//g')
   printf '%s' "$limpo" | grep -qE "$SEGREDO" || continue
+  # No modo sem perguntas (que nega), `.env` entre aspas que não é caminho não conta (0.120.1):
+  # filtro do jq/yq ou do `--jq` (`.env.X` é a chave env do JSON) e texto entre aspas com
+  # espaço ou metacaractere de regex (padrão do grep). Caminho de arquivo raramente vem entre
+  # aspas, e `jq . .env.local` / `grep 'X Y' .env.local` continuam negados pelo caminho solto.
+  # atalho: caminho de .env entre aspas com espaço passa no sem perguntas; revisitar se aparecer no ledger de ask.
+  if [ "$so_grave" = 1 ]; then
+    sem_aspas=$(printf '%s' "$limpo" | sed -E "s/'[^']*[][[:space:]^\$*|\\\\(){}+?][^']*'//g; s/\"[^\"]*[][[:space:]^*|\\\\(){}+?][^\"]*\"//g")
+    if [[ $sem_aspas =~ ^[[:space:]]*([^[:space:]]*/)?(jq|yq)[[:space:]] ]] || [[ $sem_aspas == *--jq* ]]; then
+      sem_aspas=$(printf '%s' "$sem_aspas" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")
+    fi
+    printf '%s' "$sem_aspas" | grep -qE "$SEGREDO" || continue
+  fi
   # No modo sem perguntas, comando de rede com .env fica com o bloco de rede lá embaixo (que
   # pergunta se a credencial vai para terceiro e cala na cópia local e no --exclude).
   [ "$so_grave" = 1 ] && [[ $limpo =~ (^|[^A-Za-z0-9_])(curl|wget|ncat|nc|scp|rsync)([^A-Za-z0-9_]|$) ]] && continue

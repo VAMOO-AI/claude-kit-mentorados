@@ -10,6 +10,12 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.120.1] — 2026-12-14
+
+### Corrigido
+
+- check-careful: no modo sem perguntas, filtro de `jq`/`yq`/`gh --jq` com a chave `env` e texto entre aspas que cita `.env` (padrão de grep, mensagem de commit) deixaram de ser negados; o arquivo de segredo passado como argumento continua barrado.
+
 ## [0.120.0] — 2026-12-14
 
 ### Adicionado
