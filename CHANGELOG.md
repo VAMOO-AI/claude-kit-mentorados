@@ -10,6 +10,21 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.122.0] — 2026-12-24
+
+### Mudado
+
+- Skills mais curtas: a história de medições e incidentes saiu do corpo, e os comandos, limites e armadilhas ficaram. A lista de skills que entra em toda sessão ficou menor.
+- `secscan`: o relatório sai direto por padrão. Peça "modo pedagógico" para ter o conceito explicado em cada achado.
+- `find-docs`: vale em dúvida de API, migração, breaking change e lib nova, e não antes de todo código com lib externa.
+- `otimizar-app`: receitas novas para lentidão que só aparece no pico, tabela com arquivo morto e componente global que carrega a lista inteira.
+- O `CLAUDE.md` de exemplo ficou mais curto e fala com quem já usa o Claude Code todo dia. Quem já tem o seu não perde nada: o modelo novo fica em `~/.claude/CLAUDE.kit.md`.
+
+### Corrigido
+
+- A barra de status não mostra mais `sem-thinking` no Opus 5.6 e no Sonnet 5.6.
+- A documentação mostra `/kit-vamoo:secscan` e `/kit-vamoo:baseline`, em vez de frases que não abriam as skills.
+
 ## [0.121.0] — 2026-12-14
 
 ### Adicionado
