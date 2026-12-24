@@ -100,11 +100,11 @@ roda código quando carrega (ver a skill `skills-projeto`).
 
 ## Revisão automática: a skill `secscan` (já vem no kit)
 
-O kit instala uma skill **`secscan`** (read-only — NUNCA edita seu código). Peça *"roda um secscan"* /
-*"checa a segurança"* e ela revisa o projeto local: RLS, secrets, `service_role` no lugar errado,
-dependências vulneráveis e padrões inseguros — e te entrega um relatório com **cada problema
-explicado em linguagem simples + como corrigir passo a passo** (modo aluno por padrão). É leve e
-ótima pra aprender; roda `semgrep`/`gitleaks` se você tiver, senão cai pra heurística. **Comece por ela.**
+O kit instala uma skill **`secscan`** (read-only: nunca edita seu código). Você chama com
+`/kit-vamoo:secscan`, e ela revisa o projeto local: RLS, secrets, `service_role` no lugar errado,
+dependências vulneráveis e padrões inseguros. O relatório traz cada problema com arquivo, linha e
+a correção; peça "modo pedagógico" se quiser o conceito explicado em cada achado. Roda
+`semgrep`/`gitleaks` se você tiver, senão cai para heurística. **Comece por ela.**
 
 ## Quer ir mais fundo? CSReview (suite completa)
 
@@ -133,7 +133,7 @@ e secrets, RLS, login e permissão, limites de uso, carga e cache, observabilida
 gestão de segredos e perímetro (o que fica exposto na borda: hosts, headers, painel interno).
 
 Ela funciona em dois modos: **construir** (app novo já nasce certo) e **auditar** (app que
-já está no ar). Peça *"roda o baseline"* ou *"esse app está pronto pra prod?"*.
+já está no ar). Você chama com `/kit-vamoo:baseline`.
 
 Duas ideias dela que valem pra qualquer auditoria que você fizer na vida:
 

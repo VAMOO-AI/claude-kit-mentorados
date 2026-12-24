@@ -2,10 +2,8 @@
 
 ## Falso positivo — o que a calibração ensinou
 
-Medido em 31/08/2026, rodando esta skill num app real: **5 dos 14 achados HIGH+ eram
-reais — 36% de precisão**, contra uma meta de 70%. Um relatório onde dois em cada três
-alertas graves são ruído deixa de ser lido — e aí o achado real passa junto. Regras que
-saíram dessa rodada:
+Sem estas regras, a maioria dos alertas graves desta skill sai falsa, e relatório assim deixa
+de ser lido: o achado real passa junto. Regras:
 
 - **Grep localiza; leitura decide.** Nenhum comando desta skill emite veredito. Ele aponta
   o arquivo; você abre a linha, segue de onde o valor vem e só então escreve o finding.

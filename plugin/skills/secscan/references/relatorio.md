@@ -92,8 +92,8 @@ Só as categorias com achado. Um bloco por finding:
 - **Trecho** — 3 a 8 linhas do código real, com a linha do problema marcada.
   **Nunca cole o valor de um segredo**: só o nome da variável e o prefixo
   (`SUPABASE_SERVICE_ROLE_KEY = eyJhbGciOi…`), no relatório e no chat.
-- **O conceito** — explique a ideia de segurança em linguagem simples, sem jargão não-definido (ex: "RLS é o porteiro que decide quais linhas cada usuário pode ver; sem ele, qualquer um lê tudo"). Uma analogia vale três definições.
-- **Por que aconteceu** — o padrão que gera esse bug em código de iniciante/IA, pra reconhecer da próxima.
+- **O conceito** (só no modo pedagógico) — a ideia de segurança em linguagem simples, sem jargão não definido.
+- **Por que aconteceu** (só no modo pedagógico) — o padrão que gera esse bug em código copiado ou gerado por IA.
 - **Por que é explorável** — o caminho concreto do atacante até o dado, não a definição da classe.
 - **Doc oficial** — link via `find-docs`.
 
@@ -158,8 +158,7 @@ linha de corte é um ponteiro, não uma promessa.
 **um** bloco com a contagem e 2–3 representantes `arquivo:linha`, não vinte blocos quase
 iguais. A contagem continua completa; o que sai é a repetição.
 
-E o motivo de o cap ser a ferramenta errada aqui está medido logo acima: **36% de
-precisão**. O que infla relatório de scanner não é excesso de achado verdadeiro, é falso
-positivo. Teto de contagem sobre uma lista majoritariamente ruidosa não devolve sinal —
+E o cap é a ferramenta errada aqui porque a maioria dos alertas graves de scanner é falso
+positivo, não achado verdadeiro em excesso. Teto de contagem sobre uma lista majoritariamente ruidosa não devolve sinal —
 sorteia qual dos achados reais sobrevive. Quem desinfla é triagem: abrir o `arquivo:linha`
 antes de citar, e olhar o destino do valor, não a primitiva.
