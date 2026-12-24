@@ -48,11 +48,6 @@
 - Resultados de ferramenta podem truncar. Output que parece cortado → rode de novo com escopo menor.
 - Imagem que você tira é relida em toda request sua até o fim da tarefa. Screenshot só quando o pixel é a evidência (layout, cor, alinhamento); estado, texto, erro ou DOM → leia a página como texto (`read_page`/`get_page_text`). Nunca tire print de novo para conferir o que já viu. O veredito volta em texto, sem a imagem.
 
-## Código
-- Código humano, sem comentário robótico nem header desnecessário.
-- Copie o padrão do código ao redor antes de escrever.
-- Não over-engineer. Não adicione abstração que ninguém pediu.
-
 ## Comunicação — formato do relatório final
 A 1ª linha é `Status: FEITO | FEITO_COM_RESSALVAS | PRECISA_CONTEXTO | BLOQUEADO` (`PRECISA_CONTEXTO` quando o pedido não basta: diga o que falta em vez de adivinhar). Depois:
 1. **Feito**: o que mudou (1-3 linhas).

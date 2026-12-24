@@ -8,8 +8,8 @@ boa, se duplica outra, nem de onde veio. Estes são os casos em que a decisão �
 
 **`name` ≠ pasta.** O Claude Code escolhe a skill pelo `name` do frontmatter; pasta com
 nome diferente é description paga e gatilho morto. Se a skill tinha conteúdo bom, conserte
-o `name` **e** confira o corpo antes de manter: nas dez cascas de 04/09/2026 os dois
-defeitos vieram juntos.
+o `name` **e** confira o corpo antes de manter: os dois
+defeitos costumam vir juntos.
 
 **Corpo vazio.** Zero linha com texto depois do frontmatter. Se alguém garante que ia
 escrever, o compromisso vira issue no repositório do projeto, não arquivo em

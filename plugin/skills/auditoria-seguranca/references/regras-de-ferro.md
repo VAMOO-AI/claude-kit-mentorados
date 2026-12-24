@@ -64,14 +64,10 @@ não cobre. Copiar grep entre as duas skills é como as duas divergem.
   (grep de gate). As duas somadas têm que dar o total; a primeira sozinha é a
   que sustenta "auditado". "Amostrei os principais" reprova a auditoria: IDOR
   mora justamente na rota que ninguém lembra. Os números vão em `lidos`, `triados` e `total` na `cobertura[]`, e o `--verificar` confere a soma e o piso do inventário.
-- **Grep erra nos dois sentidos, e o falso negativo é o caro.** Na auditoria de
-  01/09/2026 a primeira varredura acusou 26 endpoints "sem auth", a segunda 10,
-  e a leitura mostrou 0 — o projeto usava helpers (`isAuthorized`,
-  `x-automation-key`) que o padrão não previa. Na mesma sessão, um detector de
-  segredo com fallback vazio acusou 20 arquivos e eram 17: procurava
-  `!CRON_SECRET` e não casava com `!MENTORIA_CRON_SECRET`. Antes de publicar
-  qualquer contagem, abra alguns dos que o grep **liberou** — é o lado que
-  ninguém confere.
+- **Grep erra nos dois sentidos, e o falso negativo é o caro.** Projeto que autentica por
+  helper próprio (`isAuthorized`, `x-automation-key`) aparece como "sem auth", e padrão preso
+  a um nome (`!CRON_SECRET`) não casa com a variante (`!APP_CRON_SECRET`). Antes de publicar
+  qualquer contagem, abra alguns dos que o grep **liberou**: é o lado que ninguém confere.
 - **Achado precisa de fronteira cruzada e resultado concreto.** Nomeie quem é o
   ator de menor confiança, o que ele manda, qual controle deveria barrar e o que
   ele obtém do outro lado. Sem essa frase, não é achado. O que **não** é achado:
@@ -104,7 +100,7 @@ não cobre. Copiar grep entre as duas skills é como as duas divergem.
   Convicção de quem achou não conta como segunda leitura.
 - **Corroborar em produção: ler pode, escrever nunca.** Uma requisição anônima
   ou com o próprio tenant que devolve dado alheio é a melhor evidência que
-  existe (foi assim que a MV com 904 linhas apareceu), e vale `corroborado` quando sai
+  existe, e vale `corroborado` quando sai
   pela sonda ou pela matriz, com recibo; requisição de outro formato fica `lido`, nomeada em `fonte`. `DELETE`, `UPDATE`, `INSERT`, disparo, fila:
   nunca contra o ambiente do cliente — isso é fixture local com tenant dummy,
   ou `a_validar`.

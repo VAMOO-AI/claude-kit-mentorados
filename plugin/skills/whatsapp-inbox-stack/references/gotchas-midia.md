@@ -4,7 +4,7 @@ Lido no passo 2 do SKILL.md (arquitetura B: mídia inbound, CSP, edge, bucket). 
 
 **Por provider:** NotificaMe/Meta usa tudo daqui (proxy `/media`, transcode na edge, #2/#5/#8/#9). UAZAPI resolve `.enc` por `/message/download` (#5), que já entrega mp3: **#2, #8 e #9 não se aplicam**.
 
-Cada um saiu de um bug real. Os de mídia (#1 a #9) falham sem erro visível — a foto aparece, o `fetch` dá 200, o deploy passa, o áudio toca cortado —, e por isso o pré-flight "áudio toca", logo depois dos gotchas, é o que define pronto.
+Os #1 a #9 falham sem erro visível: a foto aparece, o `fetch` dá 200, o deploy passa, o áudio toca cortado. Quem define pronto é o pré-flight de [preflight-audio.md](preflight-audio.md).
 
 ### #1 — CSP `media-src` (o clássico "áudio não toca, mas foto sim")
 Página própria que serve mídia de domínio EXTERNO (Supabase Storage/CDN) **precisa de `media-src` no Content-Security-Policy**. `<audio>`/`<video>` usam a diretiva `media-src`; se ela não existe, cai no `default-src 'self'` e o navegador **BLOQUEIA** ("Loading media violates CSP ... media-src was not explicitly set").

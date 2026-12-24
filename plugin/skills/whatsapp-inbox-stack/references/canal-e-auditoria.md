@@ -22,7 +22,7 @@ Vale para arquitetura A com um inbox por vendedor (o padrão quando cada um tem 
 **Filtro de quem conta:** descartar `sender.type === 'user'` achando que "user" é robô apaga justamente o que sai por API, que é quase tudo. Descarte `contact` (é o lead) e `agent_bot` (é a IA); **`user` conta**. E nota interna (`private: true`) **não** é contato: ninguém do lado de lá recebe — quem inclui nota na definição de "falamos com ele" marca como atendido quem só foi comentado.
 
 ### #29 — O alerta não cai para outro número
-**Bug real:** o seletor de remetente de alerta passava ao próximo telefone conectado quando o número de alerta estava fora do ar. O número de operação era o **WhatsApp pessoal de um advogado diante dos clientes**: se o remetente de alerta caísse, o aviso da queda sairia pelo número pessoal dele.
+**Bug real:** com o número de alerta fora do ar, o seletor de remetente passava ao próximo telefone conectado. Se esse for o WhatsApp pessoal de alguém do time, o aviso da queda sai pelo número pessoal dessa pessoa.
 
 **Conserto:** havendo um telefone marcado como remetente de alerta, **só ele serve**. Fora do ar ou sem credencial, o alerta **não sai**, o motivo vai para o log e a queda segue registrada na notificação do app. O fallback para "o primeiro conectado" só vale sem número marcado.
 - **Custo aceito:** com o remetente fora, o aviso dessa queda só aparece no app.

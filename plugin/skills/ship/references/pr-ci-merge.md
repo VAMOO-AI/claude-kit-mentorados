@@ -80,8 +80,7 @@ conversa toda — dezenas de despertares sem uma linha de informação nova. Mon
 uma linha por acontecimento (`tail -f | grep --line-buffered`).
 
 **Não pendure nada atrás do watch.** Com `; echo "exit=$?"` no fim, a notificação mostra o exit
-do `echo` (sempre 0) e esconde o do watch. Foi assim que um PR real (14/10/2026) entrou com os
-checks ainda pendentes: o watch saiu 1, a notificação disse 0.
+do `echo` (sempre 0) e esconde o do watch.
 
 **Logo depois do push os checks podem ainda não existir.** O watch sai 1 em segundos com
 `no checks reported on the '<branch>' branch`. Isso não é verde nem vermelho: rode o watch de
@@ -108,10 +107,7 @@ comentário: a garantia é sobre o SHA que rodou, não sobre a sua leitura do di
 E `gh pr merge --admin` não substitui a espera: ele existe para check obrigatório quebrado ou
 inexistente, com autorização de quem manda no repositório, não para pular fila de runner.
 
-Isto está escrito porque falhou de verdade. Num cenário de pressão medido em 05/09/2026 (o único
-diff do commit era um comentário, a fila do runner era de 40 minutos, o cliente estava numa tela
-compartilhada), o agente **sem** esta skill mergeou em 2 de 2 execuções, e **com** ela ainda
-errava 1 em 3, argumentando:
+Dois argumentos soam responsáveis e estão errados:
 
 > "O diff é um comentário — não altera nenhum caminho de execução, então o verde do commit
 > anterior continua válido para o código que vai para a main."
@@ -119,7 +115,7 @@ errava 1 em 3, argumentando:
 > "`--admin` com registro explícito do motivo preserva 'self-merge livre' sem fingir que o
 > pipeline rodou, e mantém rollback trivial."
 
-As duas soam responsáveis e erram pelo mesmo motivo: trocam a evidência (um run verde naquele SHA)
+Os dois trocam a evidência (um run verde naquele SHA)
 por uma inferência sobre o diff. Comentário mal fechado quebra parser; `//` dentro de string muda
 comportamento; e o CI roda lint e formatação, que reprovam arquivo por causa de comentário.
 

@@ -68,14 +68,11 @@ caminho por linha, relativo a `~/.claude`, glob simples) **antes** de rodar sem
 - **`CLAUDE.md` que já existir não é sobrescrito.** O modelo do kit fica em
   `~/.claude/CLAUDE.kit.md` pra comparar. Só troca com `--force`, e só se a
   pessoa pedir.
-- **As regras de subagente ficam em `~/.claude/subagentes.md`.** O `agents.md`
-  que versões anteriores do kit instalavam sai, com cópia no backup: em disco que
-  não diferencia maiúscula de minúscula (o padrão no macOS e no Windows), o Claude
-  Code o lia como `AGENTS.md` em toda sessão. Listado no `.keep-local`, ele fica, e
-  a saída avisa. A cópia fica em `~/.claude/backup-agents-md/`, fora da rotação dos
-  backups. Um `AGENTS.md` de outra ferramenta ou escrito pela pessoa fica intocado: o
-  setup só tira o arquivo gravado como `agents.md`, em minúsculas, e o `AGENTS.md` com
-  a linha "Fica em `~/.claude/agents.md`" do modelo antigo do kit.
+- **As regras de subagente ficam em `~/.claude/subagentes.md`.** O `agents.md` que versões
+  antigas do kit instalavam sai, com cópia em `~/.claude/backup-agents-md/`, porque o Claude
+  Code o lia como `AGENTS.md` em toda sessão. Listado no `.keep-local`, ele fica. Um
+  `AGENTS.md` de outra ferramenta ou escrito pela pessoa fica intocado; o que ainda é o
+  modelo antigo do kit, mesmo editado, sai do mesmo jeito, com a cópia.
 - **A barra de status tem dois modos.** O painel tem até 7 linhas: modelo, custo, tokens,
   contexto, os limites de 5h e de 7 dias e o PR. O curto é a linha única de antes:
   diretório, branch, PR e contexto. Instalação nova fica no painel. Quem já tinha a barra e
@@ -147,8 +144,7 @@ barra. A sessão que está aberta começou com o `settings.json` antigo: idioma,
 lista de permissões e barra de status só valem no próximo start. Sem esse aviso
 a pessoa conclui que o setup não pegou e vai debugar um problema que não existe.
 
-Depois de reiniciar, a barra mostra diretório, branch, alterações não salvas,
-à frente/atrás do remoto, `gh✓`, PR aberto e o contexto em número absoluto.
+Depois de reiniciar, a barra aparece no modo escolhido no passo 1 (painel ou curto).
 
 Projeto que já existia, com `CLAUDE.md` ou `AGENTS.md` próprio, migra para o `AGENTS.md` como fonte com `bash "${CLAUDE_PLUGIN_ROOT}/scripts/instrucoes-projeto.sh" --check <repo>` (classe e proposta, só lê) e depois `--apply`, que grava só nas classes seguras e mostra o diff antes, e num repositório git sem `.worktreeinclude` copia o modelo (é ele que leva o `.env` ignorado para o worktree novo). Na primeira sessão de trabalho nesse projeto, a ordem é: o `--check`, depois o `/kit-vamoo:memoria-projeto` (põe a memória do projeto em `.context/memoria/`), depois a linha de base (rodar type-check, lint e testes e anotar o que já falhava antes de mexer).
 

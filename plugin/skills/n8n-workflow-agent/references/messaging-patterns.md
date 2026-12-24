@@ -168,19 +168,9 @@ Calcular no Dividir um delay **cumulativo** (`balão[i].delay = soma dos anterio
 
 ---
 
-## Keep-Alive (Meta 24h Window)
+## Keep-Alive (janela de 24h da Meta)
 
-```typescript
-// N mensagens casuais predefinidas, random selection
-// Adapte voz/persona ao agente do projeto.
-const messages = [
-  "Oi! Aqui é o <agente> da <empresa>. Alguma novidade sobre <tópico>?",
-  "E aí, tudo bem? <agente> aqui da <empresa>. Precisa de algo em <área>?",
-  // ...
-];
-```
-
-Acionado em horários estratégicos (ex.: 8h e 18h BRT). Propósito: manter janela gratuita Meta WhatsApp (24h) ativa enquanto não há interação orgânica. Antes de cada envio, confira `nao_contatar` (`guardrails-ia.md`) e se o dono do canal ainda é a IA (`/kit-vamoo:whatsapp-inbox-stack` #13).
+A janela de 24h abre e renova quando o **cliente** manda mensagem; mensagem da empresa não a estende. O keep-alive só serve para provocar uma resposta antes de ela fechar: um envio por janela, enquanto `now - last_inbound_at < 24h`. Fechada a janela, só template aprovado. A UAZAPI não tem essa janela ([uazapi.md](uazapi.md)). Antes de cada envio, confira `nao_contatar` (`guardrails-ia.md`) e se o dono do canal ainda é a IA (`/kit-vamoo:whatsapp-inbox-stack` #13).
 
 ---
 

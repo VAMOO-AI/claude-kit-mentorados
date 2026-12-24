@@ -455,12 +455,13 @@ const renderPainel = (d) => {
 
   const tags = [];
   if (d.effort && d.effort.level) tags.push(effortColor(d.effort.level) + d.effort.level + C.reset);
-  // `thinking.enabled` é o toggle "Thinking mode", não o que o modelo faz: no Opus 5.5 e no
-  // Fable 5 o CLI nem manda o thinking desligado (rejects_disabled_thinking, 2.1.280), e uma tag
+  // `thinking.enabled` é o toggle "Thinking mode", não o que o modelo faz: no Opus 5.5, no Opus
+  // 5.6, no Sonnet 5.6 e no Fable 5 o thinking não desliga (no CLI 2.1.280, visto no Opus 5.5 e
+  // no Fable 5 como rejects_disabled_thinking; na API do 5.6, `disabled` devolve 400), e uma tag
   // "thinking" ficaria sempre acesa sem dizer nada. Só o desvio aparece: toggle desligado num
   // modelo que obedece a ele.
   // atalho: lista fixa de quem ignora o toggle; revisar quando sair modelo novo (o CLI trata todo modelo fora da lista antiga como "não desliga")
-  if (d.thinking && d.thinking.enabled === false && !/opus-5-5|fable-5/.test(modelId)) tags.push(C.dim + 'sem-thinking' + C.reset);
+  if (d.thinking && d.thinking.enabled === false && !/opus-5-[56]|sonnet-5-6|fable-5/.test(modelId)) tags.push(C.dim + 'sem-thinking' + C.reset);
   if (d.fast_mode === true) tags.push(C.yellow + 'fast' + C.reset);
   const tagPart = tags.length
     ? C.dim + '[' + C.reset + tags.join(C.dim + '·' + C.reset) + C.dim + ']' + C.reset

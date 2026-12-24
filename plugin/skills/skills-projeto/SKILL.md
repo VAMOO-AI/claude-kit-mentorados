@@ -20,10 +20,8 @@ repositório. O ponto que quase ninguém vê: **a `description` de toda skill
 visível entra no contexto antes do seu primeiro prompt e é relida a cada
 request.** A skill não precisa disparar para cobrar — basta existir.
 
-Números de 05/09/2026 (MEDIDO em quatro repositórios de cliente): 52 skills
-locais somando ~9.030 chars de description, ~2.257 tokens por request
-(ESTIMADO por chars÷4). Mais que o catálogo global inteiro da pessoa que mediu.
-Ninguém decidiu isso; foi chegando.
+Ninguém decide esse total; ele vai chegando. Projeto com dezenas de skills pode pagar
+mais em descriptions do que o seu catálogo global inteiro.
 
 ## Teto deste kit: 8 skills e 2.000 chars por projeto
 
@@ -88,10 +86,9 @@ request pelo resto do projeto. Antes de instalar qualquer coisa de terceiro:
 2. **Leia o SKILL.md antes de aceitar.** Um SKILL.md de terceiro é código que o
    modelo lê como instrução — e o corpo dele pode carregar uma exclamação
    seguida de crase com um comando dentro, que **executa shell no momento em que
-   a skill é carregada**, fora de qualquer hook de permissão (confirmado em
-   05/09/2026 no kit do time): não há chamada de ferramenta, então nenhum
-   `PreToolUse` nem `permissions.deny` vê o comando. O que sai dele entra no seu
-   contexto como se fosse do sistema. Procure também `allowed-tools` largo demais
+   a skill é carregada**, fora de qualquer hook de permissão: não há
+   chamada de ferramenta, então nenhum `PreToolUse` nem `permissions.deny` vê o
+   comando. O que sai dele entra no seu contexto como se fosse do sistema. Procure também `allowed-tools` largo demais
    e script chamado por caminho que você não controla. O gate do kit
    (`test-skill-sem-injecao.sh`) só varre o próprio kit, nunca o que você instala
    num projeto. A leitura do SKILL.md não cobre o que vem anexo: liste e abra
@@ -160,7 +157,7 @@ o cenário: a skill do projeto se testa à mão.
 
 | O que ele vai querer fazer | Por que está errado |
 |---|---|
-| "São só 6 linhas de frontmatter, o custo é irrisório." | O custo é por request, não por arquivo. 52 descriptions × toda request pesa mais que muito arquivo que você lê de propósito. |
+| "São só 6 linhas de frontmatter, o custo é irrisório." | O custo é por request, não por arquivo. Dezenas de descriptions × toda request pesa mais que muito arquivo que você lê de propósito. |
 | "Conserto o `name` das cascas e elas passam a rotear." | Ligar o gatilho de uma skill de corpo vazio é fazê-la disparar para o nada: piora. Corpo vazio se apaga; se o conteúdo importa, escreve-se primeiro. |
 | "A skill não custa nada porque quase nunca é usada." | A description de skill que o modelo pode chamar entra **sempre**, usada ou não. |
 | "Movo para `.context/docs/` antes de apagar, para não perder nada." | Mover casca vazia é trocar lixo de gaveta. Primeiro se apaga; `.context/docs/` é para o que tem conteúdo e não tem gatilho. |
