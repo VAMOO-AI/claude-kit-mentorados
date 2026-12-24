@@ -63,20 +63,15 @@ consomem seu limite na mesma proporção. Regra prática:
 | O problema impossível da semana | Tier acima do Opus, pontualmente (`/model`) |
 
 **Esforço também é custo.** Além do modelo, dá pra fixar quanto o Claude pensa
-por resposta (a chave `effortLevel` do `settings.json`, ou `/effort`). Não
-deixe esforço alto fixo: no Opus 5.5 o nível padrão (medium) já entrega o que o
-Opus 5 dava em high, e no mesmo nível o 5.5 pensa mais por turno — high, xhigh
-ou max fixos viram limite gasto em ajuste de CSS. Suba só pra tarefa difícil,
-numa sessão nova e antes da primeira mensagem, e volte ao padrão na sessão
-seguinte: trocar no meio da conversa faz a próxima mensagem reler tudo sem
-cache.
+por resposta (a chave `effortLevel` do `settings.json`, ou `/effort`). Fique no
+padrão do modelo e suba só pra tarefa difícil, numa sessão nova e antes da
+primeira mensagem: trocar no meio da conversa faz a próxima mensagem reler tudo
+sem cache.
 
-E cuidado com a **janela de contexto**: no Sonnet 5 e no Opus 5/5.5 ela chega
-a **1M tokens** (no Haiku 4.5, 200k). Parece folga, mas a compactação
-automática só age perto do teto — a sessão incha e cada mensagem relê centenas
-de milhares de tokens. Quem segura é você, pelo `ctx:` da barra (amarelo em
-~150k), não pela porcentagem. Confira no `/model` se a sua sessão está na
-variante `[1m]`.
+E cuidado com a **janela de contexto**: em modelo com janela de 1M, a
+compactação automática pode demorar a agir, a sessão incha e cada mensagem relê
+centenas de milhares de tokens. Quem segura é você, pelo `ctx:` da barra
+(amarelo em ~150k), não pela porcentagem.
 
 ## Imagens pesam (e ficam)
 

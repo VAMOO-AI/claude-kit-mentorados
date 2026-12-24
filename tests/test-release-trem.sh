@@ -104,6 +104,31 @@ corpo="$(git -C "$W" rev-parse --git-dir)/release-trem-0.3.0.md"
 check "o corpo do PR lista os PRs e o --fechar de reserva" "$(grep -q '^- #12 (feat: doze)' "$corpo" && grep -q 'release-trem.sh --fechar' "$corpo" && echo ok || echo fail)"
 check "a saída diz que nada foi enviado e mostra o push" "$(grep -q 'Nada foi enviado' <<< "$out" && grep -q 'push -u origin release/0.3.0' <<< "$out" && echo ok || echo fail)"
 
+echo "== poda do novidades: o trem deixa só as 12 versões mais novas =="
+R="$T/p"; novo_repo "$R"
+{ printf '# comentário\n# formato <versão>|<resumo>[|setup]\n0.2.0|antes\n'
+  for m in 11 10 9 8 7 6 5 4 3 2 1; do printf '0.1.%s|velha %s\n' "$m" "$m"; done
+  printf '# rodapé\n'; } > "$R/semente/plugin/novidades.txt"
+# o test-versao-changelog real exige bloco no CHANGELOG para toda versão do novidades
+python3 - "$R/semente/CHANGELOG.md" <<'PY'
+import sys
+s = open(sys.argv[1], encoding="utf-8").read()
+novos = "".join(f"## [0.1.{m}]\n\n### Mudado\n\n- velha {m}\n\n" for m in range(11, 0, -1))
+open(sys.argv[1], "w", encoding="utf-8").write(s.replace("## [0.1.0]", novos + "## [0.1.0]"))
+PY
+git -C "$R/semente" commit -q -am 'doze versões'
+git -C "$R/semente" push -q "$R/origin.git" main; git -C "$R/clone" fetch -q origin
+ramo_pr "$R" 14 catorze.txt catorze
+pr 14 OPEN "feat: catorze" "$(printf '## Para o CHANGELOG\n- catorze\n\n## Para o novidades\ncatorze\n')"
+out="$(cd "$R/clone" && bash "$S" 0.3.0 14 2>&1)"; rc=$?
+nv="$R/clone/.claude/worktrees/release-0.3.0/plugin/novidades.txt"
+check "sai 0 (rc=$rc)" "$([ "$rc" = 0 ] && echo ok || { printf '%s\n' "$out" | tail -15 >&2; echo fail; })"
+linhas="$(grep -vc '^#' "$nv")"
+check "sobram 12 linhas de versão ($linhas)" "$([ "$linhas" = 12 ] && echo ok || echo fail)"
+check "a nova está no topo" "$([ "$(grep -v '^#' "$nv" | head -1)" = '0.3.0|catorze' ] && echo ok || echo fail)"
+check "a mais velha saiu e a penúltima ficou" "$(! grep -q '^0\.1\.1|' "$nv" && grep -q '^0\.1\.2|' "$nv" && echo ok || echo fail)"
+check "os comentários seguem intactos" "$([ "$(grep '^#' "$nv")" = "$(printf '# comentário\n# formato <versão>|<resumo>[|setup]\n# rodapé')" ] && echo ok || echo fail)"
+
 echo "== conflito no segundo PR =="
 R="$T/b"; novo_repo "$R"
 ramo_pr "$R" 21 x.txt "$(printf 'a\nVINTE E UM\nc')"; ramo_pr "$R" 22 x.txt "$(printf 'a\nVINTE E DOIS\nc')"
