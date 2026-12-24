@@ -90,7 +90,7 @@
 #     • `env-tem-chave.sh` em variável ou dentro de `$( )`;
 #     • `F=.env.local` e `for f in .env*`, quando `$F` só vai para env-tem-chave.sh, test, ls, echo ou source;
 #     • `;` e `|` dentro das aspas de grep, rg, jq, git grep, git commit e gh pr|issue;
-#     • captura entre aspas (`X="$(grep ^X= .env | cut …)"`), `open` e `cmp -s`;
+#     • captura entre aspas que o comando não imprime (`X="$(grep ^X= .env | cut …)"`), `open` e `cmp -s`;
 #     • TRUNCATE citado num grep ou como nome de privilégio, a chave com que o scp/rsync se conecta, e
 #       `find … -name __pycache__ -exec rm -r {}`.
 #   Antes disto foi testado um leitor completo do shell: resolvia mais, e o que ele não reconhecia passava (13 classes
@@ -731,12 +731,18 @@ lista=$(printf '%s\n\034\n%s\n' "${c_hd//$'\034'/}" "${c//$'\034'/}" | LC_ALL=C 
     if (s ~ /^((bash|sh)[ \t]+)?["\047]?[^ \t]*env-tem-chave\.sh["\047]?[ \t]/ || s ~ /^(\[|\[\[|test|ls|echo|printf)[ \t]/) return s !~ /^printf[ \t]+-v/
     return s ~ /^(source|\.)[ \t]+["\047]?[^ \t"\047]*\.env["\047]?[ \t]*(>[ \t]*\/dev\/null)?[ \t]*(2>(&1|[ \t]*\/dev\/null))?[ \t]*$/
   }
-  # X="$(grep ^X= .env | cut -d= -f2-)": o trecho inteiro é a atribuição, e o pipe só passa por filtro.
-  function captura(i,   s) {
+  # O comando imprime a variável capturada (`echo "$X"`, heredoc). `${#X}` só conta e não entra.
+  function mostra(nome,   j) {
+    for (j = 1; j <= n; j++) if (S[j] ~ /(^|[^A-Za-z0-9_])(echo|printf|print|cat|tee)[ \t]|<<</ && usos(S[j], nome)) return 1
+    return usos(inteiro, nome) > usos(todo, nome)
+  }
+  # X="$(grep ^X= .env | cut -d= -f2-)": o trecho inteiro é a atribuição, o pipe só passa por filtro e X não é impresso.
+  function captura(i,   s, nome) {
     if (S[i] !~ /^((export|local)[ \t]+)?[A-Za-z_][A-Za-z0-9_]*="[$][(]([^ \t"]*\/)?(grep|sed|awk|cut|head|cat)[ \t]/) return 0
+    nome = S[i]; sub(/^(export|local)[ \t]+/, "", nome); sub(/=.*$/, "", nome)
     for (;;) {
       s = S[i]; gsub(/2>[ \t]*(\/dev\/null|&1)/, "", s); if (s ~ />|[$][(].*[$][(]|`/) return 0
-      if (S[i] !~ /\002$/) return S[i] ~ /[)]"[ \t]*$/
+      if (S[i] !~ /\002$/) return S[i] ~ /[)]"[ \t]*$/ && !mostra(nome)
       i = seguinte(i); s = S[i]; sub(/^\003?[ \t]*/, "", s); if (!filtro(s) && s !~ /^xargs[ \t]*[)]"[ \t]*$/) return 0
     }
   }

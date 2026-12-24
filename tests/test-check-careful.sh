@@ -242,6 +242,8 @@ check deny "[$M] expansão do zsh sobre o nome"               'for f in .env .en
 check deny "[$M] script que herda o nome por source"         'ENV_FILE=.env; source ./scripts/dump.sh' "$REPO_GIT" "$M"
 check deny "[$M] função que herda o nome por source"         'f() { source ./x.sh; }; F=.env; f' "$REPO_GIT" "$M"
 check deny "[$M] cat \$(basename .env)"                      'cat $(basename .env)' "$REPO_GIT" "$M"
+check deny "[$M] captura entre aspas que o comando imprime"  'X="$(grep ^K= .env | cut -d= -f2)"; echo "$X"' "$REPO_GIT" "$M"
+check ask  "sem o modo, captura entre aspas que o comando imprime" 'X="$(cat .env)"; echo "$X"' "$REPO_GIT" auto
 check deny "[$M] captura entre aspas na frente de um leitor" 'V="$(head -1 VERSION)" grep KEY .env' "$REPO_GIT" "$M"
 check deny "[$M] PR com ; no título e o .env no corpo"       'gh pr create --title "a; b" --body-file .env' "$REPO_GIT" "$M"
 check deny "[$M] atribuição de dentro do código python"      "python3 -c \"p='.env'; print(open(p).read())\"" "$REPO_GIT" "$M"
