@@ -20,6 +20,12 @@ ordem de escalar. Leia `${CLAUDE_PLUGIN_ROOT}/skills/baseline/references/05-carg
   timeout 57014.
 - **Trocar o algoritmo de uma query:** use um harness que roda o código antigo e o novo
   sobre dados de produção e exige 0 divergências.
+- **A maior parte da tabela é arquivo morto.** Conte por status antes de otimizar a
+  query: é comum a lista trazer todos os registros arquivados, com os itens, em várias
+  páginas. Corte no servidor (`.or('status.is.null,status.neq.<arquivado>')`) e ensine o
+  reducer do realtime a tirar do cache a linha que passa a arquivada.
+- **Meça os bytes como o app vê:** `select octet_length(json_agg(t)::text)` com
+  `set role authenticated`, não com service role (a RLS muda o que volta).
 
 ## Requests demais (egress, Disk IO, pool)
 
@@ -29,6 +35,12 @@ ordem de escalar. Leia `${CLAUDE_PLUGIN_ROOT}/skills/baseline/references/05-carg
 - **Realtime com `invalidateQueries`** refaz a lista inteira em toda aba conectada. Troque
   por `setQueryData` com um reducer da linha que mudou e `backfillOnReconnect`.
 - `refetchInterval` curto somado a realtime é trabalho em dobro. Tire um dos dois.
+- **Componente global montando a query pesada em toda rota.** Um chat ou assistente no
+  `Layout` que chama o hook da lista inteira faz a carga completa em toda página, até com
+  ele fechado. Use `enabled: isOpen`. Cuidado ao tirar esse assinante: ele mantinha a query
+  e o canal realtime vivos, e uma tela que grava sem invalidar a chave passa a deixar as
+  outras com dado velho até o `staleTime`. Com a lista já pequena, `refetchOnMount: 'always'`
+  resolve.
 - **N+1** vira lote com `.in()`. Queries independentes em série viram `Promise.all`.
 - **Sync evento a evento** vira lote. Num fluxo n8n, isso cortou as requests por minuto
   em mais de 10×.
@@ -39,6 +51,11 @@ ordem de escalar. Leia `${CLAUDE_PLUGIN_ROOT}/skills/baseline/references/05-carg
 
 ## Banco
 
+- **Lento só em certo horário, rápido quando você testa:** é o compute saturado, não a
+  query. Compare o `explain (analyze)` com o banco ocioso com o `mean_exec_time` do delta
+  de `pg_stat_statements` na janela da queixa, e veja que fatia do tempo de banco da janela
+  é dessa query. Índice não resolve: corte o volume (o que chega, quem dispara e quantas
+  vezes). Confira `max_connections` e `shared_buffers` do plano antes de culpar o código.
 - **Busca fuzzy que dá timeout só em prod:** índice GIN com `gin_trgm_ops`.
 - **Trigger que varre a tabela a cada linha inserida:** índice funcional parcial que
   **repete o WHERE** da trigger.
