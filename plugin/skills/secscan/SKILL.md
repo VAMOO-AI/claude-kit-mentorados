@@ -45,8 +45,8 @@ skill volta ao contexto, e os comandos daqui foram calibrados contra falso posit
 - **Grep localiza; leitura decide.** Finding sem `arquivo:linha` que você mesmo abriu não
   existe, e anotação de relatório anterior ou de exemplo é ruído até você reabrir o arquivo.
   O discriminante é o **destino** do valor, nunca a primitiva. Antes do primeiro finding,
-  leia [references/falso-positivo.md](references/falso-positivo.md) (36% de precisão medida
-  sem essas regras) e consulte `.context/docs/security/vereditos.md` se existir.
+  leia [references/falso-positivo.md](references/falso-positivo.md) (sem essas regras, a maioria
+  dos alertas graves sai falsa) e consulte `.context/docs/security/vereditos.md` se existir.
 - **Na dúvida, pesquise.** Não chute framework nem CVE: skill `find-docs`, fonte no finding.
 - **Nunca cole o valor de um segredo**, no relatório ou no chat: só o nome da variável e o
   prefixo (`SUPABASE_SERVICE_ROLE_KEY = eyJhbGciOi…`).

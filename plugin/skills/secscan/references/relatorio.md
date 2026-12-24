@@ -158,8 +158,7 @@ linha de corte é um ponteiro, não uma promessa.
 **um** bloco com a contagem e 2–3 representantes `arquivo:linha`, não vinte blocos quase
 iguais. A contagem continua completa; o que sai é a repetição.
 
-E o motivo de o cap ser a ferramenta errada aqui está medido logo acima: **36% de
-precisão**. O que infla relatório de scanner não é excesso de achado verdadeiro, é falso
-positivo. Teto de contagem sobre uma lista majoritariamente ruidosa não devolve sinal —
+E o cap é a ferramenta errada aqui porque a maioria dos alertas graves de scanner é falso
+positivo, não achado verdadeiro em excesso. Teto de contagem sobre uma lista majoritariamente ruidosa não devolve sinal —
 sorteia qual dos achados reais sobrevive. Quem desinfla é triagem: abrir o `arquivo:linha`
 antes de citar, e olhar o destino do valor, não a primitiva.
