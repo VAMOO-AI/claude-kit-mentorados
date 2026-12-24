@@ -1,12 +1,10 @@
 ---
 name: orquestracao
 description: >-
-  Como dispatchar subagents e executores em paralelo sem dois writers no mesmo
-  arquivo: lotes por dependência (Files:/Depends-on:), scope contract pra writes,
-  brief autossuficiente com Status:, N terminais no mesmo repo. Use ao orquestrar
-  >5 arquivos independentes, montar workflow/fan-out, ou quando um run morre no
-  meio. Gatilhos: "subagents", "fan-out", "workflow", "paralelo em N arquivos",
-  "rate limit 429/529".
+  Subagents e executores em paralelo sem dois writers no mesmo arquivo: lotes por
+  dependência, scope contract e brief autossuficiente. Use ao montar workflow ou
+  fan-out, com mais de 5 arquivos independentes, ou quando um run morre no meio
+  (429/529).
 ---
 
 # Orquestração de subagents
@@ -133,9 +131,6 @@ protocolo, as cinco categorias e a varredura de SKILL.md vêm no próprio agente
 - **Contexto = o diff.** `gh pr diff <n>` ou `git diff --stat` primeiro; `.context/docs` só se
   o diff citar. Revisor que varre o repo inteiro gasta 30 minutos ou mais por passada.
 - Um revisor por PR, **em paralelo**. Nunca N PRs em série na mesma sessão.
-- Codex como revisor alternativo: `codex -p review`, num perfil com effort high,
-  sem memories e sem subagente. Em `max`, a mesma revisão custa 3 a 4 vezes o
-  tempo e não acha mais nada.
 - **Segunda passada só onde o risco paga.** PR que toca auth/RLS, migration, dinheiro ou
   disparo para pessoa: ao fechar, ofereça em uma linha uma segunda revisão com lente
   diferente da primeira (segurança depois de qualidade), em contexto limpo, recebendo o ledger

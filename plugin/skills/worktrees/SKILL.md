@@ -1,12 +1,10 @@
 ---
 name: worktrees
 description: >-
-  Como trabalhar em paralelo no mesmo projeto sem uma sessão atrapalhar a
-  outra: worktrees isolados, commit seguro quando várias abas compartilham o
-  mesmo clone, e limpeza no fim. Use quando abrir mais de um terminal/sessão no
-  mesmo repositório, antes de criar um worktree, ou antes de commitar num clone
-  que outra sessão também usa. Gatilhos: "worktree", "paralelo no mesmo repo",
-  "outra aba/sessão", "limpar branch".
+  Trabalho em paralelo no mesmo repositório sem uma sessão atrapalhar a outra:
+  worktree isolado, commit seguro em clone compartilhado e limpeza de branch no
+  fim. Use antes de criar worktree ou de commitar num clone que outra sessão
+  também usa.
 allowed-tools:
   - 'Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/worktree-gc.sh" --verificar *)'
   - 'Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/worktree-gc.sh --verificar *)'
@@ -56,8 +54,6 @@ e o trabalho anterior já está pusheado ou mergeado: `git checkout -b <nova> or
 worktree que você já tem.
 
 ## Quando o `EnterWorktree` ou o `ExitWorktree` recusa
-
-Medido em 7 dias de transcript (22/11/2026): 19 recusas, todas de procedimento.
 
 - `EnterWorktree`, *"not in a git repository"*: a tool olha a pasta atual do shell, não o
   `path`, e um `cd` anterior (scratchpad, pasta sem git) ficou valendo. Um Bash só com
