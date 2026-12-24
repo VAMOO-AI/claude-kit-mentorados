@@ -10,6 +10,23 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.123.0] — 2026-12-24
+
+### Adicionado
+
+- `/kit-vamoo:setup` oferece o modo sem perguntas uma vez e grava a resposta. Quem disse não fica com `~/.claude/kit-vamoo/com-perguntas` e não é perguntado de novo.
+
+### Mudado
+
+- `CLAUDE.md` de exemplo: uma lista só do que pede confirmação. Código e migration ainda não aplicados não esperam "go".
+- `CLAUDE.md` de exemplo: commit, push, PR e merge do próprio PR verde, e a limpeza de worktree com prova de merge, saem sem perguntar.
+- Correção mecânica apontada em review entra direto e aparece no relatório.
+- `monitoramento-infra`: um OK para o plano inteiro, em vez de um por comando.
+
+### Corrigido
+
+- `baseline`: o modo AUDITAR pode gravar em `secscan-reports/`, que a própria auditoria manda gerar.
+
 ## [0.122.0] — 2026-12-24
 
 ### Mudado
