@@ -147,8 +147,7 @@ barra. A sessão que está aberta começou com o `settings.json` antigo: idioma,
 lista de permissões e barra de status só valem no próximo start. Sem esse aviso
 a pessoa conclui que o setup não pegou e vai debugar um problema que não existe.
 
-Depois de reiniciar, a barra mostra diretório, branch, alterações não salvas,
-à frente/atrás do remoto, `gh✓`, PR aberto e o contexto em número absoluto.
+Depois de reiniciar, a barra aparece no modo escolhido no passo 1 (painel ou curto).
 
 Projeto que já existia, com `CLAUDE.md` ou `AGENTS.md` próprio, migra para o `AGENTS.md` como fonte com `bash "${CLAUDE_PLUGIN_ROOT}/scripts/instrucoes-projeto.sh" --check <repo>` (classe e proposta, só lê) e depois `--apply`, que grava só nas classes seguras e mostra o diff antes, e num repositório git sem `.worktreeinclude` copia o modelo (é ele que leva o `.env` ignorado para o worktree novo). Na primeira sessão de trabalho nesse projeto, a ordem é: o `--check`, depois o `/kit-vamoo:memoria-projeto` (põe a memória do projeto em `.context/memoria/`), depois a linha de base (rodar type-check, lint e testes e anotar o que já falhava antes de mexer).
 

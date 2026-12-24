@@ -10,8 +10,7 @@ description: >-
 # Grilling — interrogatório de plano
 
 Transforma "instruções vagas → pergunte" (regra passiva) num loop ativo que
-**não deixa começar** enquanto houver ramo de decisão em aberto. É o Target Lock
-levado a sério.
+**não deixa começar** enquanto houver ramo de decisão em aberto.
 
 ## Antes de começar: projeto com `.context/`?
 
@@ -33,23 +32,11 @@ muda isso não vira pergunta: o limite é o de "Quando parar".
 
 Regras do loop:
 
-1. **Uma pergunta por vez — a não ser que sejam independentes.** A dependência é
-   o critério, não a quantidade: pergunta cuja resposta muda a próxima (ou muda
-   se a próxima faz sentido) vai **sozinha** e espera. Perguntas do mesmo nível
-   da árvore, em que nenhuma resposta altera as outras, podem ir juntas numa
-   **rodada de até 3** — pelo `AskUserQuestion`, uma por bloco, cada uma com sua
-   recomendação. Na dúvida, é dependente: vai sozinha.
-
-   A diferença nem sempre é óbvia. "Que banco usar?" vai **sozinha**: a resposta
-   muda o que faz sentido perguntar depois (tabela, permissão, migração). As
-   três do parágrafo abaixo cabem numa rodada porque nenhuma resposta mexe nas
-   outras.
-
-   O que a rodada resolve é o vaivém de sete mensagens para fechar coisas
-   ortogonais (nome da tabela, quem pode ler, o que acontece no erro). O que ela
-   **não** pode virar é despejo de perguntas: três é teto, não meta, e uma rodada
-   com pergunta dependente dentro devolve resposta que o usuário vai querer
-   mudar depois — pior que o vaivém.
+1. **Pergunta dependente vai sozinha; independentes vão juntas, até 3.** Se a resposta
+   muda a próxima pergunta ("que banco usar?"), espere por ela. Perguntas em que nenhuma
+   resposta altera as outras (nome da tabela, quem pode ler, o que acontece no erro) vão
+   numa rodada pelo `AskUserQuestion`, uma por bloco, cada uma com a sua recomendação.
+   Na dúvida, trate como dependente.
 2. **Para cada pergunta, dê a sua recomendação.** Nunca pergunte "aberto" —
    pergunte com um default proposto ("eu faria X porque Y — concorda?").
    **Exceção única: o porquê.** Se o pedido não diz *por que* a pessoa quer
