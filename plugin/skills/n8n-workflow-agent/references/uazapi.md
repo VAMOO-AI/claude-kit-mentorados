@@ -310,7 +310,7 @@ if (ok(pu)) canais_ok.push('push');     else canais_falha.push('push');
 
 ### Canais e título do alerta
 
-O desenho acima usa três canais; o mínimo é dois, e nenhum deles é a instância vigiada nem outra no mesmo servidor. Como cada canal falha, a prioridade e o acento no `Title` do ntfy (publique em JSON na raiz): leia `monitoramento-infra/references/ntfy.md` (a skill é só-slash; a pessoa chama por `/kit-vamoo:monitoramento-infra`).
+Sempre 3 canais (não 1, não 2), e nenhum deles é a instância vigiada nem outra no mesmo servidor. Como cada canal falha, a prioridade e o acento no `Title` do ntfy (publique em JSON na raiz): leia `monitoramento-infra/references/ntfy.md` (a skill é só-slash; a pessoa chama por `/kit-vamoo:monitoramento-infra`).
 
 ### Tabela schema (referência)
 

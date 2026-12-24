@@ -71,7 +71,8 @@ caminho por linha, relativo a `~/.claude`, glob simples) **antes** de rodar sem
 - **As regras de subagente ficam em `~/.claude/subagentes.md`.** O `agents.md` que versões
   antigas do kit instalavam sai, com cópia em `~/.claude/backup-agents-md/`, porque o Claude
   Code o lia como `AGENTS.md` em toda sessão. Listado no `.keep-local`, ele fica. Um
-  `AGENTS.md` de outra ferramenta ou escrito pela pessoa fica intocado.
+  `AGENTS.md` de outra ferramenta ou escrito pela pessoa fica intocado; o que ainda é o
+  modelo antigo do kit, mesmo editado, sai do mesmo jeito, com a cópia.
 - **A barra de status tem dois modos.** O painel tem até 7 linhas: modelo, custo, tokens,
   contexto, os limites de 5h e de 7 dias e o PR. O curto é a linha única de antes:
   diretório, branch, PR e contexto. Instalação nova fica no painel. Quem já tinha a barra e

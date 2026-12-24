@@ -25,7 +25,9 @@ ordem de escalar. Leia `${CLAUDE_PLUGIN_ROOT}/skills/baseline/references/05-carg
   páginas. Corte no servidor (`.or('status.is.null,status.neq.<arquivado>')`) e ensine o
   reducer do realtime a tirar do cache a linha que passa a arquivada.
 - **Meça os bytes como o app vê:** `select octet_length(json_agg(t)::text)` com
-  `set role authenticated`, não com service role (a RLS muda o que volta).
+  `set local role authenticated` e o `request.jwt.claims` de um usuário real, na mesma
+  transação, não com service role (a RLS muda o que volta). `NULL` é "não medido": sem o
+  claim, `auth.uid()` é nulo e a policy devolve zero linha.
 
 ## Requests demais (egress, Disk IO, pool)
 
@@ -54,8 +56,8 @@ ordem de escalar. Leia `${CLAUDE_PLUGIN_ROOT}/skills/baseline/references/05-carg
 - **Lento só em certo horário, rápido quando você testa:** é o compute saturado, não a
   query. Compare o `explain (analyze)` com o banco ocioso com o `mean_exec_time` do delta
   de `pg_stat_statements` na janela da queixa, e veja que fatia do tempo de banco da janela
-  é dessa query. Índice não resolve: corte o volume (o que chega, quem dispara e quantas
-  vezes). Confira `max_connections` e `shared_buffers` do plano antes de culpar o código.
+  é dessa query. Índice raramente basta: corte primeiro o volume (o que chega, quem dispara e
+  quantas vezes). Confira `max_connections` e `shared_buffers` do plano antes de culpar o código.
 - **Busca fuzzy que dá timeout só em prod:** índice GIN com `gin_trgm_ops`.
 - **Trigger que varre a tabela a cada linha inserida:** índice funcional parcial que
   **repete o WHERE** da trigger.
