@@ -68,14 +68,10 @@ caminho por linha, relativo a `~/.claude`, glob simples) **antes** de rodar sem
 - **`CLAUDE.md` que já existir não é sobrescrito.** O modelo do kit fica em
   `~/.claude/CLAUDE.kit.md` pra comparar. Só troca com `--force`, e só se a
   pessoa pedir.
-- **As regras de subagente ficam em `~/.claude/subagentes.md`.** O `agents.md`
-  que versões anteriores do kit instalavam sai, com cópia no backup: em disco que
-  não diferencia maiúscula de minúscula (o padrão no macOS e no Windows), o Claude
-  Code o lia como `AGENTS.md` em toda sessão. Listado no `.keep-local`, ele fica, e
-  a saída avisa. A cópia fica em `~/.claude/backup-agents-md/`, fora da rotação dos
-  backups. Um `AGENTS.md` de outra ferramenta ou escrito pela pessoa fica intocado: o
-  setup só tira o arquivo gravado como `agents.md`, em minúsculas, e o `AGENTS.md` com
-  a linha "Fica em `~/.claude/agents.md`" do modelo antigo do kit.
+- **As regras de subagente ficam em `~/.claude/subagentes.md`.** O `agents.md` que versões
+  antigas do kit instalavam sai, com cópia em `~/.claude/backup-agents-md/`, porque o Claude
+  Code o lia como `AGENTS.md` em toda sessão. Listado no `.keep-local`, ele fica. Um
+  `AGENTS.md` de outra ferramenta ou escrito pela pessoa fica intocado.
 - **A barra de status tem dois modos.** O painel tem até 7 linhas: modelo, custo, tokens,
   contexto, os limites de 5h e de 7 dias e o PR. O curto é a linha única de antes:
   diretório, branch, PR e contexto. Instalação nova fica no painel. Quem já tinha a barra e
