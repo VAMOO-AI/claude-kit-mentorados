@@ -4,44 +4,24 @@
 
 ## Code Node Rules (CRITICO)
 
-### 1. Template literal simples roda; aninhado, não. Concatenação com `+` é convenção do kit
+### 1. JavaScript moderno roda; template literal aninhado, não
 
-Template literal (crase) é sintaxe do Node desde antes do Code node: ele roda em toda versão que o §3 lista (0.198.0 em diante, Node ≥ 14 pelo `engines.node`). O próprio n8n usa no `jsCode` do benchmark do Code node (`packages/@n8n/benchmark/scenarios/js-code-node/js-code-node.json`). Dentro do Code node, `$json` e `$input` são variáveis do JavaScript, não expressão `{{ }}`.
+`const`/`let`, `?.`, spread e template literal simples rodam em toda versão do Code node. Ao editar um node, siga o estilo do código que já está nele. `import`/`export` não roda: use `require`.
 
-O limite que o n8n registra é o template literal ANINHADO (uma crase dentro do `${}` de outra): o lint do `workflow-sdk` acusa `CODE_NESTED_TEMPLATE_LITERAL`, que "often break after save", e manda montar o texto com array + `join` (`packages/@n8n/workflow-sdk/src/lint/code-node/js.ts`, conferido no master `a1360f42d3`).
-
-```js
-// Roda em qualquer versão do Code node
-var url = `https://api.com/${id}`;
-// Aninhado: costuma quebrar depois de salvar
-var msg = `Pedido ${itens.map(i => `${i.nome}`).join(', ')}`;
-// Estilo do kit
-var url = 'https://api.com/' + id;
-```
-
-Ao montar o `jsCode` por script, heredoc sem aspas (`<<EOF`), string entre aspas duplas no shell e f-string do Python expandem o `${}` antes de chegar no n8n. Heredoc com aspas (`<<'EOF'`), aspas simples e `Write` passam o texto intacto e não pedem escape.
-
-### 2. `var` em vez de `const`/`let`: convenção do kit
-
-### 3. Sem optional chaining (`?.`) nem spread (`...`): convenção do kit
-
-Nenhuma das duas é limite do n8n. O Code node chegou no 0.198.0, no lugar do Function node, já exigindo Node ≥ 14; o n8n 1.0 exige Node ≥ 16.9 e o 2.0, ≥ 22.16 (`engines.node` no `package.json` do n8n, conferido no master `a1360f42d3`). Todas essas versões do Node rodam `const`/`let`, `?.` e spread, e a doc do Code node usa `let`/`const` nos exemplos. A restrição de sintaxe que a doc registra é outra: `import`/`export` não roda, use `require`.
-
-O que sobra é estilo: os exemplos desta skill usam `var` e `&&`. Ao editar um Code node, siga o estilo do código que já está nele.
+Crase dentro do `${}` de outra crase costuma quebrar depois de salvar (o lint do n8n acusa `CODE_NESTED_TEMPLATE_LITERAL`). Monte o texto com array + `join`:
 
 ```js
-// Roda em qualquer versão do Code node
-var x = obj?.nested?.value;
-// Estilo do kit
-var x = (obj && obj.nested && obj.nested.value) || '';
+var msg = 'Pedido ' + itens.map(i => i.nome).join(', ');
 ```
 
-### 4. `$json` vs `$('NodeName')`
+Ao montar o `jsCode` por script, heredoc sem aspas (`<<EOF`), string entre aspas duplas no shell e f-string do Python expandem o `${}` antes de chegar no n8n. Use heredoc com aspas (`<<'EOF'`), aspas simples ou `Write`.
+
+### 2. `$json` vs `$('NodeName')`
 
 - `$json` = output do node ANTERIOR (conectado)
 - `$('NodeName').first().json` = output de qualquer node upstream pelo nome
 
-### 4b. `.first()` em node com múltiplos outputs (CRÍTICO)
+### 2b. `.first()` em node com múltiplos outputs (CRÍTICO)
 
 **`$('NodeName').first()` lê APENAS de `main[0]`.** Se o node referenciado tem múltiplas saídas (Switch/IF/Code com N branches), `.first()` ignora as outras.
 
@@ -61,7 +41,7 @@ if (!tm || !tm.phone || !tm.msgId) return [];
 
 **Diagnóstico rápido:** se um node downstream de um Switch/IF retorna `data.main[[]]` (vazio) em execuções específicas, suspeite de `.first()` num node multi-output upstream.
 
-### 5. jsCode em scripts externos: arrays de strings
+### 3. jsCode em scripts externos: arrays de strings
 
 ```js
 var code = [
@@ -71,7 +51,7 @@ var code = [
 node.parameters.jsCode = code;
 ```
 
-### 6. JSON.stringify no body de HTTP requests
+### 4. JSON.stringify no body de HTTP requests
 
 Emoji, aspas, newlines quebram JSON inline. Sempre serialize:
 

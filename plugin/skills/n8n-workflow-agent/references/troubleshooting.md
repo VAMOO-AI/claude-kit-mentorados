@@ -40,7 +40,7 @@ Bug clássico (o cliente reporta que o agente "re-saúda como se zerasse a janel
 |---|---|
 | PUT workflow sem `name` | Sempre inclua `wf.name` |
 | `settings` com props extras | Só `{ executionOrder: 'v1' }` |
-| Template literal aninhado em Code Node (crase dentro do `${}`) | Array + `join`; o simples roda, e concatenação com `+` é convenção do kit (regra 1 do `code-node.md`) |
+| Template literal aninhado em Code Node (crase dentro do `${}`) | Array + `join`; o simples roda |
 | Chatwoot webhook loop | `private: true` (nota interna) ou, para outgoing público, `source_id: n8n-...` + filtro no Processar Evento Chatwoot |
 | Chatwoot labels sobrescritos | GET labels → union → POST (merge semântico) |
 | Chatwoot não envia headers | Usar `?token=` query param |
@@ -58,8 +58,6 @@ Bug clássico (o cliente reporta que o agente "re-saúda como se zerasse a janel
 | Audio sem phone | Buscar de múltiplas fontes (msg, chat, webhook) |
 | Payload UAZAPI flat | UAZAPI envia aninhado: `body.message.chatid` |
 | Header UAZAPI `AdminToken` | Usar `token` (lowercase) |
-| Mock de test desalinhado | Se a rota usa o helper de auth que aceita segredo no header OU na query, o mock do módulo de auth tem que incluir essa função também |
-| Type error ao mockar o helper genérico que casa lead por telefone | Cast do mock com `as never` em testes |
 | Past template activity query | Usar `.or()` com 3 flags separadas (read_at, replied_at, delivered_at) |
 | Template `header_handle` retorna "Media upload error" | Não usar URL `scontent.whatsapp.net` direto — cachear em storage público próprio |
 | `{{ JSON.stringify() }}` inline em jsonBody quebra | Usar Code node + single-expression body `={{ JSON.stringify($json) }}` |
@@ -98,52 +96,6 @@ Bug clássico (o cliente reporta que o agente "re-saúda como se zerasse a janel
 Execute Workflow e Call n8n Workflow Tool devolvem ao chamador a saída do **último nó executado** no sub-workflow. Um ramo que termina num Switch ou IF sem nada ligado na saída tomada devolve vazio, e o agente fica sem resultado de tool (sintoma: a tool "roda" na execução do sub-workflow, mas o agente responde como se ela não tivesse retornado nada). Fix: todo ramo termina num nó que monta a resposta, como um Set ou Code com `{ ok, mensagem }`, inclusive os ramos de erro e de "nada a fazer".
 
 ## Testing Patterns
-
-### Mock de Chatwoot config
-
-```typescript
-// nomes ilustrativos: use os do seu módulo do Chatwoot
-vi.mock("<módulo do Chatwoot>", () => ({
-  lerConfigChatwoot: vi.fn(),
-  lerAtividadeDoDia: vi.fn(),
-}));
-// Default: não configurado (config rejeitada = o caminho "Chatwoot ausente")
-vi.mocked(lerConfigChatwoot).mockRejectedValue(new Error("Not configured"));
-```
-
-### Mock de webhook auth
-
-```typescript
-// nomes ilustrativos: use os do seu módulo de auth HTTP
-vi.mock("<módulo de auth HTTP>", () => ({
-  authPorHeader: vi.fn(),
-  authPorHeaderOuQuery: vi.fn(),  // OBRIGATÓRIO se a rota do webhook do Chatwoot usa a variante com query param
-  montarCors: vi.fn((_o, _h, methods) => ({...})),
-  mensagemDeErro: vi.fn((e, f) => e instanceof Error ? e.message : f),
-}));
-```
-
-### Mock do helper que casa lead por telefone
-
-```typescript
-// nome ilustrativo: use o do seu helper de telefone
-// Função genérica — cast com `as never` para evitar type error
-vi.mocked(casarLeadPorTelefone).mockReturnValue({ id: "lead-1", telefone: "..." } as never);
-```
-
-### Mock de Supabase (Proxy-based fluent chain)
-
-```typescript
-function createMockSupabase(defaultResult = { data: [], error: null }) {
-  const fromFn = vi.fn(() => new Proxy({}, {
-    get(_target, prop) {
-      if (prop === 'then') return undefined;
-      return (...args) => { /* return self or result */ };
-    }
-  }));
-  return { from: fromFn };
-}
-```
 
 ### Matriz de estado de agente conversacional (não só happy path)
 
