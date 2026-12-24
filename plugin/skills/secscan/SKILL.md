@@ -115,17 +115,17 @@ Severidade: `CRITICAL` (secret vazado, RLS bypass, RCE) · `HIGH` (autorização
 `MEDIUM` (hardening) · `LOW` (boa prática) · `INFO`. **Handoff:** imprima o caminho do
 relatório e diga que é ele que um agente lê antes de planejar qualquer fix.
 
-## Fase 7 — Modo pedagógico (é o padrão aqui)
+## Fase 7 — Nível do texto
 
-Mesmo scan, mesma estrutura, **checklist com as 7 linhas e os 4 estados sem simplificação**:
-é ele que impede o iniciante de ler silêncio como aprovação. Muda o texto dos blocos 2 e 3,
-para quem nunca ouviu falar de RLS ou XSS: **o conceito** em linguagem simples (uma analogia
-vale três definições), **por que aconteceu** (o padrão de copy-paste ou de agente que pulou a
-auth), **por que é explorável**, passo a passo numerado e o link da doc real. Mantenha as
-contagens e o disclaimer; um relatório só.
+**Direto é o padrão:** cada achado traz o trecho, por que é explorável (o caminho concreto do
+atacante), a correção específica e o link da doc.
 
-**Modo direto** (a pessoa pediu, ou o guia da casa diz): os blocos 2 e 3 saem sem "O conceito"
-e "Por que aconteceu". Checklist, contagens e disclaimer não mudam em modo nenhum.
+**Modo pedagógico, quando a pessoa pedir ("explica", "modo aula") ou o guia da casa
+(`~/.claude/docs/secscan-casa.md`) disser:** some a cada bloco das ANOTAÇÕES "O conceito", em
+linguagem simples, e "Por que aconteceu".
+
+Checklist com as 7 linhas e os 4 estados, contagens e disclaimer não mudam em modo nenhum: são
+eles que impedem ler silêncio como aprovação. Um relatório só.
 
 Suíte completa de SAST (Trivy, baseline de CI que trava só achado novo, provisão verificada de
 binários): **csreview**, em [`docs/seguranca.md`](https://github.com/VAMOO-AI/claude-kit-mentorados/blob/main/docs/seguranca.md).

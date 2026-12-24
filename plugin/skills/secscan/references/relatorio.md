@@ -92,8 +92,8 @@ Só as categorias com achado. Um bloco por finding:
 - **Trecho** — 3 a 8 linhas do código real, com a linha do problema marcada.
   **Nunca cole o valor de um segredo**: só o nome da variável e o prefixo
   (`SUPABASE_SERVICE_ROLE_KEY = eyJhbGciOi…`), no relatório e no chat.
-- **O conceito** — explique a ideia de segurança em linguagem simples, sem jargão não-definido (ex: "RLS é o porteiro que decide quais linhas cada usuário pode ver; sem ele, qualquer um lê tudo"). Uma analogia vale três definições.
-- **Por que aconteceu** — o padrão que gera esse bug em código de iniciante/IA, pra reconhecer da próxima.
+- **O conceito** (só no modo pedagógico) — a ideia de segurança em linguagem simples, sem jargão não definido.
+- **Por que aconteceu** (só no modo pedagógico) — o padrão que gera esse bug em código copiado ou gerado por IA.
 - **Por que é explorável** — o caminho concreto do atacante até o dado, não a definição da classe.
 - **Doc oficial** — link via `find-docs`.
 
