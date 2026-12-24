@@ -71,8 +71,8 @@ Daí para cima — lanes, dedup, múltiplos canais, lembrete por criticidade —
 
 ## Antes de mexer em produção
 
-- **Sonda nova em máquina que já roda outra coisa:** o Claude **propõe** cada
-  comando que muda estado (cron, arquivo em `/opt`) e espera o seu OK.
+- **Sonda nova em máquina que já roda outra coisa:** o Claude mostra de uma vez tudo
+  que muda na máquina (cron, arquivos em `/opt`) e espera um OK só, não um por comando.
 - **Alerta novo:** rode um ciclo real e leia o payload cru do que deu `down`
   antes de ligar o aviso. Metade dos alarmes falsos que este monitor teve era
   campo mal interpretado.
