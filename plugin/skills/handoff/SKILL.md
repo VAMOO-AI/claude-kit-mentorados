@@ -198,17 +198,3 @@ Ex.: `baseline` (auditar antes de mexer) · `ship` (deploy) ·
 - A memória do projeto saiu junto: o que a sessão escreveu está publicado, o que
   ela derrubou está apagado, e o que ela descobriu de durável virou arquivo lá —
   não só um parágrafo aqui.
-
-## Armadilhas
-
-| Sintoma | Causa real |
-|---|---|
-| Próximo agente construiu em cima de premissa errada | Crença escrita como fato. A marcação `[verificado]`/`[acreditado]` existe exatamente para isto |
-| Handoff sumiu | Foi salvo no diretório temporário. `.context/docs/handoffs/` é versionado |
-| Ninguém lê porque tem 40 páginas | Copiou spec e diff em vez de referenciar |
-| Doc envelheceu sem ninguém notar | Faltou a âncora `**Base:** <branch> @ <sha>`. Sem ela não há como saber a distância |
-| Quem assumiu perdeu um dia em doc obsoleta | Faltou a seção "não use como fonte" |
-| Segredo vazou junto | Redação não foi feita. É item de checklist, não de bom senso |
-| Fato descoberto com esforço se perdeu depois do handoff | Ficou só no documento da frente. Handoff é de uma frente; memória é do projeto — o durável tem que sair dos dois lados |
-| Memória ficou só na máquina de quem saiu | O agente escreve sozinho, mas publicar é passo de gente. Se não sai no handoff, não sai nunca |
-| Dois PRs abertos com a mesma memória | O handoff publicou sem olhar o PR de memória que outra sessão já tinha aberto. O `gh pr list` antes de publicar evita |
