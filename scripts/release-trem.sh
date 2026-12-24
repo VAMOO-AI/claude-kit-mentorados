@@ -245,7 +245,11 @@ nv = os.path.join(raiz, "plugin/novidades.txt")
 linhas = open(nv, encoding="utf-8").read().split("\n")
 i = next((k for k, l in enumerate(linhas) if l.strip() and not l.lstrip().startswith("#")), len(linhas))
 linha = f"{v}|" + "; ".join(novidades) + ("|setup" if setup else "")
-open(nv, "w", encoding="utf-8").write("\n".join(linhas[:i] + [linha] + linhas[i:]))
+linhas.insert(i, linha)
+# o cabeçalho do arquivo promete ~12 versões; comentário e linha vazia não contam
+dados = [k for k, l in enumerate(linhas) if l.strip() and not l.lstrip().startswith("#")]
+sobra = set(dados[12:])
+open(nv, "w", encoding="utf-8").write("\n".join(l for k, l in enumerate(linhas) if k not in sobra))
 
 pj = os.path.join(raiz, "plugin/.claude-plugin/plugin.json")
 s = open(pj, encoding="utf-8").read()

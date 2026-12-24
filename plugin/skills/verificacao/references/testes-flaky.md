@@ -1,7 +1,6 @@
 # Teste instável — as duas causas que mais aparecem
 
-A memória do time tem um caso por semestre de "E2E que falha e não é o seu
-código". Quase sempre é uma destas duas.
+E2E que falha e não é o seu código quase sempre é uma destas duas causas.
 
 
 ## 0. Antes: CI vermelho se lê pelo erro literal
@@ -15,11 +14,9 @@ funciona:
    `gh api "repos/<owner>/<repo>/actions/runs/<id>/attempts/1/logs"`.
 2. **Só então** olhe o diff e a arquitetura.
 
-Num caso real (2026-08-11) a hipótese de pé era estado compartilhado entre
-testes. Errada: o erro literal era `duplicate key value violates unique
-constraint`. O seed gerava sufixo aleatório num espaço pequeno demais, e a
-colisão aparecia em menos de 1% das execuções. Uma linha de log encerrou o que
-horas de teoria de arquitetura não encerravam.
+Exemplo: a hipótese era estado compartilhado entre testes; o erro literal, `duplicate key value
+violates unique constraint`, mostrava um seed com sufixo aleatório num espaço pequeno demais,
+que colidia em menos de 1% das execuções.
 
 Antes de chamar um teste de **instável**, exija as três coisas juntas: o arquivo
 não está no seu diff, ele passa localmente **e** o rerun fecha verde. Duas não

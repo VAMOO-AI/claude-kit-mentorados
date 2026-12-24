@@ -1,10 +1,10 @@
 ---
 name: find-docs
 description: >-
-  Busca documentação oficial atualizada (API, config, exemplos) de lib/SDK/serviço
-  via Context7 (ctx7). Use ANTES de escrever código com tecnologia externa, ao
-  checar versão/breaking changes ou quando o modelo pode estar desatualizado.
-  Gatilhos: dúvida de API/SDK/CLI, migração.
+  Busca documentação oficial (API, config, exemplos) de lib/SDK/serviço via Context7
+  (ctx7), na versão que o projeto roda. Use quando a pessoa pede a doc oficial, em dúvida
+  de API/SDK/CLI, migração ou breaking change, e com lib nova, pouco conhecida ou que
+  mudou de major há pouco.
 ---
 
 # Doc oficial pelo Context7

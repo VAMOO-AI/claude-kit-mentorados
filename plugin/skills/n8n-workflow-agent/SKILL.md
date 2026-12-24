@@ -34,7 +34,7 @@ instância do projeto está lá.
 | Chatwoot (espelho, labels, transferência, webhooks) | [references/chatwoot.md](references/chatwoot.md) |
 | Pipedrive (deals, stages via n8n) | [references/pipedrive.md](references/pipedrive.md) |
 | Pipeline de dispatch, estágios do cliente, resumo diário, follow-up | [references/pipelines.md](references/pipelines.md) |
-| ElevenLabs TTS, transcrição Whisper, auth de webhook (inclui token no corpo via `.hash`), API route Next.js, Supabase Storage | [references/integrations-misc.md](references/integrations-misc.md) |
+| ElevenLabs TTS, transcrição Whisper, auth de webhook (inclui token no corpo via `.hash`), Supabase Storage | [references/integrations-misc.md](references/integrations-misc.md) |
 | IA que fala com cliente: onde cada guard-rail entra no workflow (allowlist, opt-out, escalar pra humano, pausa) | [references/guardrails-ia.md](references/guardrails-ia.md) — o porquê está em `guardrails-ia/SKILL.md` (leia o arquivo; a pessoa chama por `/kit-vamoo:guardrails-ia`) |
 | **Qualquer bug, erro estranho, teste de agente** | [references/troubleshooting.md](references/troubleshooting.md) — comece pela tabela Common Mistakes |
 | Regressão de agente em conversa longa ou com lead imprevisível (lead simulado + juiz + checagens) | [references/qa-simulada.md](references/qa-simulada.md) — `scripts/simular-conversa.mjs` |
@@ -48,33 +48,12 @@ ilegível — em produção, canvas cruzado é rejeitado. Ao posicionar nodes vi
 que nenhuma conexão cruze outra. Workflow linear, sem branches: todos na mesma Y, X
 crescente.
 
-### Regras
-
-1. **Chain linear horizontal:** mesma coordenada Y. Se A→B→C, mantém Y constante, varia só X. Espaçamento mínimo 220px em X.
-2. **Branches paralelas em Y separados:** quando um Switch/IF cria N branches, distribui em Y crescente (ex: branch[0] Y=400, branch[1] Y=600, branch[2] Y=800). Cada branch corre horizontal nessa Y dela.
-3. **Branches que convergem:** quando 2+ branches voltam pro mesmo node downstream, escolhe a Y do branch principal e roteia visualmente em "L" (canto reto), nunca em diagonal.
-4. **Não puxa linha pra trás:** se um node referencia outro upstream via `$('Foo').first()`, mantém a conexão visual fluindo pra direita. Pra trás é só pra Wait/Loop com retorno explícito.
-5. **Sub-fluxos verticais quando branches são muitas:** se Switch tem 4+ branches, considera empilhar verticalmente em colunas alinhadas (canvas vira grid).
-6. **Hierarquia Y por tipo de operação:** Y baixo = caminho feliz; Y alto = error handling, skip branches, alerts. Mantém consistente no workflow inteiro.
-
-### Anti-pattern (causa cruzamento)
-
-- Mover um node "pra cima" geometricamente quando o anterior está embaixo → cria diagonal que cruza outras chains
-- Mesma Y pra branches paralelas (todas em 400) → ramais sobrepostos
-- Posicionar Set/Code "auxiliar" longe do node que consome → linha longa atravessa outras
-
-### Ao editar via API
-
-`node.position = [x, y]` é onde o n8n renderiza. Quando script adiciona um node novo no meio de uma chain, **calcula a posição assim**:
-
-```python
-# Insere node entre A e B
-new_x = nodeA["position"][0] + 220
-new_y = nodeA["position"][1]   # mesma Y de A
-# Depois shifta B (e tudo a partir dele) +220 em X pra abrir espaço
-```
-
-Sem isso, fica empilhado em cima ou cruzando. Após PUT, drag+save no UI **preserva** as coordenadas (não auto-relayouta) — então responsabilidade do script colocar certo já.
+- **Cadeia linear:** mesma Y, X de 220 em 220 px no mínimo.
+- **Branches de Switch/IF:** uma Y por branch, de 200 em 200 px. Caminho feliz na Y menor; erro, skip e alerta nas maiores. Com 4 ou mais branches, empilhe em colunas alinhadas.
+- **Convergência:** o node comum fica na Y do branch principal.
+- **Sentido:** a conexão segue para a direita; para trás, só o retorno de um Loop ou Wait.
+- **Set/Code auxiliar:** ao lado do node que o consome.
+- **Node inserido entre A e B:** posição `[A.x + 220, A.y]`, e B com tudo que vem depois anda +220 em X. O editor preserva essas coordenadas, não refaz o layout.
 
 ## Antes de aplicar JSON preparado: puxe o baseline e olhe o diff
 
@@ -99,7 +78,7 @@ Webhook UAZAPI
   → Normalizar Entrada (Code Node)
   → IF skip? (grupo, fromMe)
   → IF audio? (sim → transcrever → set texto)
-  → Dedup (lock file)
+  → Dedup (Redis ou tabela com message_id único; lock file só com um processo do n8n)
   → Log Entrada (grava o inbound)
   → IF dono ≠ ia ou pausa Redis (anti-loop)? (sim → para; já gravou — `/kit-vamoo:whatsapp-inbox-stack` #13)
   → Debounce Save → Wait 3s → Debounce Verify
@@ -110,15 +89,3 @@ Webhook UAZAPI
   → Split Out Mensagens → Loop → Enviar UAZAPI/NotificaMe
   → Registrar Chatwoot (ver chatwoot.md § Mirror de OUTGOING)
 ```
-
-## Stack coberta
-
-- **n8n**: API, Code Nodes, workflow patterns
-- **UAZAPI**: WhatsApp provider (alertas internos, mídia)
-- **NotificaMe**: WhatsApp provider (templates client-facing)
-- **Chatwoot**: CRM omnichannel (espelho, labels, transferência, atividade)
-- **Dispatch Pipeline**: dispatch backend (ou o próprio n8n) → N8N → NotificaMe → webhook callbacks
-- **Client Pipeline**: avanço de estágio (contatado → visualizado → interagiu → qualificado → transferido)
-- **Daily Summary**: relatório diário agregado via UAZAPI
-- **ElevenLabs**: TTS pra respostas em áudio
-- **Redis**: pausa IA, debounce

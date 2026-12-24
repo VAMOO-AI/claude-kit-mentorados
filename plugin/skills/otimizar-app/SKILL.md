@@ -13,14 +13,6 @@ allowed-tools:
 
 # Otimizar app — medir, corrigir, provar
 
-> Origem: uma landing com a queixa "tá bem pesado, sem mexer no visual", somada a cerca de
-> 50 otimizações feitas em apps reais ao longo de seis meses (dashboards, SaaS
-> multi-tenant, landings, apps com WhatsApp). A técnica variou de caso para caso, e o
-> erro se repetiu:
-> - diagnóstico feito por leitura de código apresentado como medido;
-> - fix sem ganho commitado como `perf:`;
-> - otimização que nunca chegou ao ar.
-
 ## Fronteira: o que esta skill NÃO é
 
 | Skill | Responde |
@@ -43,6 +35,7 @@ Antes de abrir código, descarte o que já enganou em casos reais:
 | tudo lento, em toda rota | função Vercel em `iad1` com banco em `sa-east-1`, ~110 ms por ida e volta | header `x-vercel-id`: `gru1::iad1` quer dizer que atravessa o oceano |
 | login preso em "Entrando..." | request pendurada: fetch sem timeout e sem `maxDuration` | requests concorrentes mais uma sonda direta no Supabase |
 | "trava meu computador" | a máquina: disco cheio, Chrome escrevendo GB no SSD | Monitor de Atividade ou `iostat` antes de olhar o app |
+| "demora muito à tarde", rápido quando você testa | compute do banco saturado no pico: a mesma query é rápida com o banco ocioso e lenta na janela | delta de `pg_stat_statements` na janela da queixa contra `explain` ocioso (`references/dados-rede.md`) |
 | tela zera, "Algo deu errado", 503 | banco: `statement_timeout` (57014) com a view fria, sort derramando para disco | logs do Supabase e `pg_stat_statements` |
 
 Se a causa é uma dessas, o fix é outro (build de prod, região, timeout, polling), e costuma
@@ -141,15 +134,13 @@ nunca como "N× mais rápido". Detalhe em `references/front-runtime.md`.
 
 ## Regras duras
 
-1. Nenhum "otimizei" sem número antes e depois, da mesma ferramenta.
+1. Nenhum "otimizei" sem número antes e depois, da mesma ferramenta, mesmo com pressa ou
+   com o pedido de não medir.
 2. Leitura de código gera **hipótese**, não achado. Subagent que "achou 4 ganhos rápidos"
    achou 4 hipóteses.
 3. Valide o instrumento contra um caso conhecido antes de confiar nele: rastreador de
    imports, script de soma, bench.
-4. Um fix por vez. O que não mexeu no número sai do PR.
-5. "tsc sem erros" sem `node_modules` é falso verde: o runner nem rodou. Sem instalar,
+4. "tsc sem erros" sem `node_modules` é falso verde: o runner nem rodou. Sem instalar,
    prove pelo build remoto e por um render headless, e diga que foi assim.
-6. Otimização só existe quando está nos bytes que o domínio serve.
-7. Escala vertical (compute, plano) não é otimização. Avise o custo e diga que só compra tempo.
-8. Fix que pode ter piorado outra métrica não sobe "honesto com os dois números": sobe
+5. Fix que pode ter piorado outra métrica não sobe "honesto com os dois números": sobe
    quando o A/B intercalado mostra que não piorou. Prazo e "a doc recomenda" não são prova.

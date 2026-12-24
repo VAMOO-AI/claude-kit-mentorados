@@ -9,12 +9,6 @@ disable-model-invocation: true
 
 # GEO: aparecer quando alguém pergunta para uma IA
 
-> Origem: o site institucional da VAMOO AI, de 23/10 a 03/11/2026. A primeira medição deu 0
-> de 14 nas perguntas sem marca. A causa não era falta de conteúdo: três das quatro páginas
-> comerciais não estavam no índice do Google, e só a home estava no do Bing. Os erros que se
-> repetiram: decidir página nova antes de as IAs conseguirem ver as que já existiam, e
-> comparar semanas com metade dos provedores sem perceber.
-
 ## Fronteira
 
 | Pergunta | Onde |

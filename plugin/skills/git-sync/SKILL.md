@@ -28,7 +28,6 @@ Rode o script pelo caminho literal (dentro de worktree, o guard recusa `bash "$S
 bash "${CLAUDE_PLUGIN_ROOT}/skills/git-sync/scripts/git-sync.sh"   # + --status-only, --team, --cleanup-dry-run...
 ```
 
-(Instalação antiga pelo `install.sh`: `bash ~/.claude/skills/git-sync/scripts/git-sync.sh`.)
 O output dele **é o relatório**: cole os trechos relevantes e acrescente só o `PENDENTE:`.
 Flags e o que o `--cleanup-apply` remove: [references/flags.md](references/flags.md).
 
