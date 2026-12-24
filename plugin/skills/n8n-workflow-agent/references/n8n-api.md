@@ -187,7 +187,7 @@ await apiCall('POST', '/api/v1/workflows/' + WORKFLOW_ID + '/activate');
 
 > ⚠️ **REGRA DURA OPERACIONAL (workflow LIVE em horário de atendimento):** `PUT /workflows/{id}` **derruba o webhook (404) na hora** e o ciclo `deactivate→activate` via API **NÃO recupera** — só o **Publish manual no editor** re-registra. Logo: NUNCA PUTe um agente em produção sem antes (a) avisar o dono/operador que vai precisar publicar no editor em seguida, e (b) ter o editor aberto pronto pra publicar. Quem tem acesso ao editor é quem publica. Backup do LIVE + preservar `staticData` no body do PUT antes de tocar. (Caso real: confiar no `deactivate→activate` pós-PUT deixou o webhook 404 e o agente fora do ar até o Publish manual — `active:true` é mentira, o webhook continua morto.)
 >
-> **Não é universal:** num n8n 2.x em queue mode, criar via API registrou o webhook na hora e o PUT em workflow ativo manteve o webhook respondendo 200 (ver § Hosts, logo abaixo). O comportamento varia por versão e deploy. Antes de planejar o deploy de um n8n que você não conhece, teste com um workflow-sonda. Até a sonda provar o contrário, a cautela acima vale para agente em produção.
+> **Não é universal:** num n8n 2.x em queue mode, criar via API registrou o webhook na hora e o PUT em workflow ativo o manteve respondendo 200. O comportamento varia por versão e deploy. Antes de planejar o deploy num n8n que você não conhece, teste com um workflow-sonda: crie via API um Webhook que devolve 200, chame, faça um PUT trivial e chame de novo. Até a sonda provar o contrário, a cautela acima vale para agente em produção.
 
 Em deploys self-hosted com queue mode (main + webhook worker separados), workflows **criados ou atualizados via API REST** ficam com `active=true` no DB mas o roteador HTTP retorna **404 "webhook not registered"**. O deactivate+activate cycle acima TAMBÉM falha — não dispara o pubsub event que avisa o webhook worker pra recarregar rotas.
 
@@ -228,8 +228,6 @@ curl ".../api/v1/executions/{id}?includeData=true" | jq '.data.resultData.runDat
 #### O proxy só roteia `/webhook/*`: MCP Server Trigger e Form ficam inalcançáveis
 
 Medido num n8n 2.x em queue mode. `/webhook/*` e `/webhook-test/*` respondem, mas `/mcp/*` e `/form/*` devolvem **"Cannot POST"** do Express: o proxy manda só `/webhook/*` para o worker, e o resto cai no main, que não serve essas rotas. O **MCP Server Trigger** nativo fica inalcançável sem mexer no proxy. Diagnóstico em dois curls: `/mcp-test/x` responde "webhook not registered" (a rota existe e chegou no n8n), enquanto `/mcp/x` dá "Cannot POST" (não chegou). Saída sem VPS: servidor MCP **stateless** sobre um Webhook comum, tratando `initialize`, `ping`, `tools/list` e `tools/call`, com 202 para notificação e 405 no GET. Valide a implementação com o cliente oficial `@modelcontextprotocol/sdk`.
-
-No mesmo n8n, um workflow criado via API registrou o webhook na hora, e um PUT em workflow ativo manteve o webhook vivo (200). O "PUT derruba o webhook" de § Webhook Trigger NÃO REGISTRA **não é universal**. Antes de adotar o ritual de Publish manual num n8n novo, teste com um workflow-sonda: crie via API um Webhook que devolve 200, chame, faça um PUT trivial e chame de novo.
 
 ### Verificar config-version mismatch
 

@@ -1,4 +1,4 @@
-# ElevenLabs TTS, Whisper (transcrição), Webhook Auth, API Route, Supabase Storage
+# ElevenLabs TTS, Whisper (transcrição), Webhook Auth, Supabase Storage
 
 > Referência da skill `n8n-workflow-agent`. Carregue só quando o tema for esse.
 
@@ -96,52 +96,6 @@ A UAZAPI manda o `token` da instância no corpo do webhook. Para validar sem col
 
 ---
 
-## API Route Pattern (Next.js)
-
-### Estrutura padrão
-
-```typescript
-// Helpers de JSON, CORS e erro do seu projeto (nomes ilustrativos)
-import { respostaJson, handlerOptions, tratarErroApi } from "@/lib/api";
-
-const METHODS = ["POST", "OPTIONS"];
-const json = respostaJson(METHODS);
-export const OPTIONS = handlerOptions(METHODS);
-
-export async function POST(req: NextRequest) {
-  try {
-    // 1. Auth
-    // 2. Parse body (Zod)
-    // 3. Business logic
-    // 4. Return json(req, data, 200)
-  } catch (error) {
-    return tratarErroApi(req, error, "service-name", json);
-  }
-}
-```
-
-### CORS
-
-```typescript
-// respostaJson monta os headers de CORS
-Access-Control-Allow-Methods: POST, OPTIONS
-Access-Control-Allow-Headers: Content-Type, Authorization
-Vary: Origin
-```
-
-### Error Mapping (tratarErroApi)
-
-```
-"Unauthorized access" / "Missing authorization" → 401
-"Forbidden" → 403
-"not configured" / "not active" → 404
-Default → 500
-```
-
----
-
----
-
 ## Supabase Storage (Public CDN para Mídia)
 
 Pattern para hospedar arquivos públicos refetcháveis (template images, áudios do agente IA, etc.) sem depender de CDN externo.
@@ -191,6 +145,8 @@ curl -X POST "https://{ref}.supabase.co/storage/v1/object/my-bucket/file.png" \
   --data-binary @/path/to/file.png
 ```
 
+Confira sem autenticação: `curl -I https://{ref}.supabase.co/storage/v1/object/public/my-bucket/file.png` tem que dar 200. Arquivo de teste se apaga com `DELETE` em `/storage/v1/object/my-bucket/file.png`, com os mesmos headers.
+
 ### Vercel env extraction (gotcha)
 
 `vercel env pull /tmp/file` salva valores entre aspas. Valores JWT podem vir com `\n` literal no final (escape do CLI). Sempre limpar:
@@ -199,25 +155,6 @@ curl -X POST "https://{ref}.supabase.co/storage/v1/object/my-bucket/file.png" \
 const m = dotenv.match(/^SUPABASE_SERVICE_ROLE_KEY="([^"]+)"/m);
 let key = m[1];
 if (key.endsWith('\\n')) key = key.slice(0, -2);  // strip literal \n
-```
-
-### Smoke test pattern
-
-```bash
-# 1. List buckets
-curl ".../storage/v1/bucket" -H "apikey: $K" -H "Authorization: Bearer $K"
-
-# 2. Create
-curl -X POST ".../storage/v1/bucket" -H "apikey: $K" -d '{"id":"test","name":"test","public":true}'
-
-# 3. Upload
-curl -X POST ".../storage/v1/object/test/file.png" -H "Authorization: Bearer $K" -H "Content-Type: image/png" --data-binary @file.png
-
-# 4. Public fetch (no auth)
-curl ".../storage/v1/object/public/test/file.png"
-
-# 5. Cleanup
-curl -X DELETE ".../storage/v1/object/test/file.png" -H "Authorization: Bearer $K"
 ```
 
 ### Quando usar

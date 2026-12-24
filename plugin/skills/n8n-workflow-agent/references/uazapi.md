@@ -308,42 +308,9 @@ if (ok(em)) canais_ok.push('email');    else canais_falha.push('email');
 if (ok(pu)) canais_ok.push('push');     else canais_falha.push('push');
 ```
 
-### Tripla redundância obrigatória
+### Canais e título do alerta
 
-Sempre 3 canais (não 1, não 2). Razões reais por que cada um pode falhar isoladamente:
-
-| Canal | Falha típica |
-|---|---|
-| WhatsApp (UAZAPI de outro servidor) | Mesmo host do cliente cair junto (servidor UAZAPI multi-tenant compartilhado); número Business novo sem warmup; destinatário com WhatsApp off |
-| Email (Resend/SES) | DNS bloqueando, spam folder, MX problem |
-| Push (ntfy.sh) | App push desinstalado, token de subscriber expirado |
-
-Pelo menos 1 dos 3 chega em ~100% dos cenários reais.
-
-### Gotcha: emoji/acento no `Title` do ntfy quebra no cliente, não no servidor
-
-O servidor do ntfy aceita UTF-8 em header e entende RFC 2047 (doc oficial,
-docs.ntfy.sh/publish). Quem quebra é o **cliente HTTP**: o nó HTTP Request do n8n
-devolve `Invalid character in header content ["title"]` com emoji no header, e o
-`fetch` do Deno lança erro com caractere fora de ISO-8859-1. Tirar tudo que não é
-ASCII "resolve" e estraga o texto ("CRÍTICO — AINDA EM FALHA" vira
-"CRTICO  AINDA EM FALHA").
-
-Da melhor para a pior saída:
-
-1. **Publicar em JSON na raiz do servidor**: o título vai no corpo, em UTF-8.
-   ```
-   POST https://ntfy.sh
-   Content-Type: application/json
-   {"topic":"<topico>","title":"⚠️ UAZAPI <cliente> desconectada",
-    "message":"Detalhes aqui...","priority":5,"tags":["rotating_light"],
-    "click":"<link>"}
-   ```
-   `priority` é inteiro 1–5; `topic` é o único campo obrigatório.
-2. **Header em RFC 2047**: `Title: =?UTF-8?B?<base64 do título>?=`.
-3. Título ASCII puro e emoji no body (UTF-8 livre) ou nas `Tags`, que aceitam
-   nomes curtos de emoji (`warning`, `rotating_light`, `white_check_mark`) e o app
-   desenha.
+O desenho acima usa três canais; o mínimo é dois, e nenhum deles é a instância vigiada nem outra no mesmo servidor. Como cada canal falha, a prioridade e o acento no `Title` do ntfy (publique em JSON na raiz): leia `monitoramento-infra/references/ntfy.md` (a skill é só-slash; a pessoa chama por `/kit-vamoo:monitoramento-infra`).
 
 ### Tabela schema (referência)
 
