@@ -34,7 +34,7 @@
 - `<ex.: src/lib/>` — helpers e cliente do banco
 
 ## Regras
-- Escopo do produto: `.context/docs/produto.md` (modelo: `plugin/templates/produto.md.exemplo` do kit). Leia antes de propor feature. Não existe e o pedido é produto ou feature nova? Monte comigo com as seções do modelo, uma pergunta por vez.
+- Escopo do produto: `.context/docs/produto.md` (modelo: `~/.claude/plugins/cache/*/kit-vamoo/*/templates/produto.md.exemplo`, a versão mais nova). Leia antes de propor feature. Não existe e o pedido é produto ou feature nova? Monte comigo com as seções do modelo, uma pergunta por vez.
 - <o que não se adivinha lendo o código: "não mexa em X", integrações, decisões já tomadas>
 - <ex.: nada de chamada ao banco direto no componente — passa por src/lib/>
 
@@ -57,14 +57,8 @@ Manual, depois do merge e dos gates verdes, da raiz do projeto:
 <ex.: npx vercel@59.25.0 deploy --prod>
 ```
 
-## Revisão de segurança do diff (projeto com Supabase; apague se não tem banco)
-O `/security-review` só vê o diff, não o banco. Em toda revisão de PR, pergunte também:
-- Migration com `CREATE TABLE`: tem `ENABLE ROW LEVEL SECURITY` e `revoke all ... from anon` no mesmo arquivo? (o grant padrão dá TRUNCATE a anon, e a RLS não cobre)
-- `CREATE VIEW`: roda como o dono? Então tem predicado de escopo no `WHERE` e `revoke ... from anon`. Trocar para `security_invoker` sem a policy equivalente zera o dado de todos.
-- `SECURITY DEFINER`: tem `set search_path`, o corpo chama o gate de papel (`auth.uid() is null` não é gate), e quem executa está revogado de `public, anon` (e de `authenticated`, se só o servidor chama)?
-- Policy nova: em `storage.objects`, `update`/`delete` exigem posse (`owner_id`/pasta = `auth.uid()`), não só "estar logado". Tem teste por papel com denominador (`*.test.sql`)?
-- Edge ou job com `service_role`: de onde vem o escopo do ator? Tem de ir por parâmetro, com teste de paridade contra o JWT do ator.
-- Função que devolve booleano de acesso: o que ela devolve para `service_role`, para JWT nulo e para lista vazia? Lista vazia é "nada", nunca "sem filtro".
+## Revisão de PR que toca o banco (apague se o projeto não tem banco)
+Responda também as perguntas de `.context/docs/revisao-banco.md`. Não existe? Copie de `~/.claude/plugins/cache/*/kit-vamoo/*/templates/revisao-banco.md.exemplo`, a versão mais nova.
 
 ## Limites
 - <o que o agente não faz sem pedir: deploy, migration em produção, mensagem para cliente>
