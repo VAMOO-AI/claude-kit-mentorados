@@ -95,13 +95,11 @@ Caça:
   Qualquer `true` é finding, e a própria query prova: o privilégio é o fato. A
   prova pela porta do atacante vai no relatório, para o dono do projeto rodar
   contra o projeto dele — a skill não chama endpoint publicado:
-  `curl "$SUPABASE_URL/rest/v1/<mv>?select=*" -H "apikey: <anon>"`. Medido numa
-  auditoria real em 01/09/2026: 180 de 180 tabelas com RLS, 170 funções
-  `SECURITY DEFINER` sem uma falha — e 904 linhas de 16 clientes saindo por uma
-  MV, sem nenhum login. Confira o **estado vivo**, não a migration: naquele repo
-  o `REVOKE` certo estava versionado havia meses e um `GRANT ALL` posterior o
-  desfez em silêncio. View com `security_invoker` que lê de uma MV entrega o dado do
-  mesmo jeito: o invoker respeita a permissão, e a permissão é que está aberta.
+  `curl "$SUPABASE_URL/rest/v1/<mv>?select=*" -H "apikey: <anon>"`. Projeto com RLS em
+  todas as tabelas ainda vaza por uma MV, sem login. Confira o **estado vivo**, não a
+  migration: um `GRANT ALL` posterior desfaz em silêncio o `REVOKE` versionado. View com
+  `security_invoker` que lê de uma MV entrega o dado do mesmo jeito: o invoker respeita a
+  permissão, e a permissão é que está aberta.
 - **`service_role` no código client** ou atrás de `NEXT_PUBLIC_`/`VITE_` → bypass total do banco no navegador. **CRÍTICO**.
 - **Cliente admin (`service_role`) numa rota pública** (ex.: página sem login como
   `/r/[token]`) fazendo `select *` ou joins com `(*)`: passa por cima da RLS e traz coluna

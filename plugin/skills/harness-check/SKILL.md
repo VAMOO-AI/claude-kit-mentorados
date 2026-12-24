@@ -34,11 +34,9 @@ Peça ao usuário: **rode `/context` e cole o output**. Comando built-in do CLI 
 invoca por `Bash`: peça, não simule, não estime no lugar dele. Esse é o **preload**, relido
 em toda request da sessão.
 
-Leia o output com esta pergunta: **quanto do preload é arquivo meu?** Numa medição de
-03/09/2026 (conta do autor do kit) o preload era **52,7K tokens** (MEDIDO) e só ~5K, 10%,
-vinha de arquivo editável (ESTIMADO por `chars÷4`; CLAUDE.md 2,1K). O resto era system
-prompt, schemas de ferramenta e MCP: enxugar o CLAUDE.md, o corte que todo mundo tenta
-primeiro, economizaria ~2%.
+Leia o output com esta pergunta: **quanto do preload é arquivo meu?** O normal é a maior
+parte ser system prompt, schemas de ferramenta e MCP, e o CLAUDE.md ser uma fatia pequena:
+enxugá-lo, o corte que todo mundo tenta primeiro, quase não muda a conta.
 
 O total do preload você mede sem pedir nada, direto do transcript:
 
@@ -49,8 +47,7 @@ python3 "${CLAUDE_PLUGIN_ROOT}/scripts/medir-sessao.py" --comparar --cwd "$PWD" 
 
 Por sessão: superfície, versão, `nascimento` = tokens do primeiro request (MEDIDO) e tools
 MCP por servidor (MEDIDO quando o transcript registra; `?` quando não, e aí só o `/context`
-responde). Em 23/09/2026 (conta do autor, mesmo diretório) o app nascia com ~74K tokens e
-340 tools de 26 servidores, e o terminal com ~41K.
+responde). O app costuma nascer bem mais pesado que o terminal, por causa dos conectores.
 
 As skills em `.claude/skills` do repo aberto entram no mesmo catálogo, relido em toda
 request, e só este comando as mede (skill com `name:` diferente da pasta paga a description

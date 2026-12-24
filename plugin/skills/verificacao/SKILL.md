@@ -1,12 +1,10 @@
 ---
 name: verificacao
 description: >-
-  Casos de verificação end-to-end aprendidos em produção: testar TODOS os ramos,
-  rodar TODOS os runners, pegar o erro REAL de prod antes do repro, inspecionar
-  a UI. Use antes de declarar "pronto" em fix com ramos, mudança de UI, erro de
-  prod mascarado, bug difícil, pasta com múltiplos runners, e ANTES de qualquer
-  disparo que chega numa pessoa (mensagem, e-mail, cobrança, webhook). Gatilhos:
-  "pronto", "verificar", "debug", "testar antes de entregar", "dry-run", "pode disparar?".
+  Casos de verificação ponta a ponta: testar todos os ramos e runners, pegar o
+  erro real de produção antes do repro, inspecionar a UI. Use antes de declarar
+  "pronto", em bug difícil e ANTES de qualquer disparo que chega numa pessoa
+  (mensagem, e-mail, cobrança, webhook).
 ---
 
 # Verificação e2e — casos de produção
@@ -18,17 +16,14 @@ vivem no CLAUDE.md. Aqui ficam os casos de produção, por categoria.
 
 Mexeu em nó/módulo/função **compartilhado** por N ramos (IF/Switch, texto vs
 áudio, N webhooks/tipos de evento, feliz vs erro) → exercite os N antes de
-"pronto". O que conserta um ramo pode quebrar o irmão. Verificar só um caminho
-e declarar pronto já mascarou regressão (fix de áudio num workflow n8n que quebrou o
-ramo de texto, 2026-06-17).
+"pronto". O que conserta um ramo pode quebrar o irmão.
 
 ## Múltiplos runners → rode TODOS
 
 Um mesmo arquivo de teste pode ser coletado por mais de um runner (vitest
 globando `supabase/functions/**` além do deno; jest+vitest). Adicionou teste
 numa pasta coberta por N runners → registre nas listas include/exclude de cada
-um E rode os N. Validar só um runner mascarou regressão (teste deno coletado
-pelo vitest quebrou a suíte, 2026-06-29).
+um E rode os N.
 
 **Verde que não rodou nada não é verde.** Antes de dizer "passou", confira na saída
 quantos testes rodaram. O status é "não medido", e não verde, em três casos:

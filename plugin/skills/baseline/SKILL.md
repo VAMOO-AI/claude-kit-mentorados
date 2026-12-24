@@ -21,11 +21,6 @@ allowed-tools:
 
 Depois de uma compactação só o começo desta skill volta ao contexto: leia o arquivo de `references/` no passo que o cita, mesmo que já tenha lido antes.
 
-> Origem: escrito a partir da auditoria de um app real em produção (React + Vite
-> + Supabase + Vercel). Quatro dos oito pilares aqui — sourcemap, rate limit de
-> endpoint próprio, cache headers e error tracking — costumam só ser lembrados
-> depois do primeiro incidente. Esta skill existe para inverter essa ordem.
-
 Um padrão, dois modos. **A skill é o método; o contrato é o dado.** O método é
 genérico e mora aqui. O contrato mora no repo auditado, em
 `.context/docs/baseline.md`, e é ele que diz o que vale *neste* projeto — mesmo
@@ -44,9 +39,7 @@ modelo que a `ship` já usa ao ler `.context/docs/deploy.md`.
    medido". A tabela de cobertura é obrigatória no report — sem ela o report não
    está pronto.
 4. **Leitura de código responde "existe?", não "funciona?".** Achado que afirma
-   *comportamento* exige prova de execução. (15/08/2026: três itens foram
-   fechados como "auditado e PRONTO" por grep; a gravação do cliente mostrou os
-   três quebrados.)
+   *comportamento* exige prova de execução.
 
 ## Regras duras
 
@@ -67,7 +60,7 @@ não dizem.
 
 A tabela baseline × `secscan` × auditoria × `verificacao` está em [references/fronteira.md](references/fronteira.md).
 
-No pilar de código, **chame `secscan`** — não refaça SAST aqui.
+No pilar de código, não refaça SAST: leia `${CLAUDE_PLUGIN_ROOT}/skills/secscan/SKILL.md` e siga as fases de lá, ou a pessoa roda `/kit-vamoo:secscan`.
 Juiz adversarial na fase 2: um `revisor` fresco por finding `CRITICAL`/`HIGH` (`Agent` com `subagent_type: kit-vamoo:revisor`), todos em paralelo numa mensagem só. O contrato do juiz é o da `auditoria-seguranca` (`skills/auditoria-seguranca/references/fase-5-veredito.md`, pergunta 3), sem cópia aqui: o que muda por causa do formato de finding da baseline (o que entra no dispatch, para onde vai o refutado, o rebaixado) está em [references/fase2-julgar.md](references/fase2-julgar.md), passo 5.
 
 Auditoria com fan-out por área: o workflow `audit-multidim` (o plugin entrega, como `/kit-vamoo:audit-multidim`) só roda quando a pessoa pedir um workflow; sem esse pedido, faça o fan-out com um `Agent` por área, numa mensagem só, e ofereça o workflow em uma linha. Com o workflow ou sem ele, todo `CRITICAL`/`HIGH` que sobrar passa pelo juiz acima: o juiz do workflow descarta na dúvida, e aqui descartar exige prova.

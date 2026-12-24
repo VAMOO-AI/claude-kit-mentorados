@@ -40,11 +40,9 @@ que falhou não é scanner ausente: instalar de novo não resolve, e a causa (re
 a última linha do erro) vai para o relatório.
 
 Ruleset **fixo**, nunca `--config auto`: o `auto` faz login no registry da Semgrep e manda a
-URL do projeto junto, o que não se faz em repositório de cliente. Semgrep é o que mais agrega —
-mas saiba o que ele corrobora de fato. **Medido em 31/08/2026** num app React + Supabase:
-o ruleset OWASP rodou 255 regras sobre 2.198 arquivos e devolveu 27 findings, **100% em
-`.github/` e `.npmrc`**, zero em `src/`, zero em `supabase/functions/`. Num diretório com
-quatro vulnerabilidades de código plantadas de propósito: 2 findings, ambos no `ci.yml`,
-nenhuma das quatro. Consequência: neste stack **todo achado de C1 (injeção) é
-`heuristic`** por construção, e a linha C1 do checklist diz isso — em vez de deixar o
-leitor supor que o silêncio do semgrep é ausência de problema.
+URL do projeto junto, o que não se faz em repositório de cliente. Saiba o que o semgrep
+corrobora de fato: em app React + Supabase, o ruleset OWASP acha problema em `.github/` e
+`.npmrc` e não pega vulnerabilidade em `src/` nem em `supabase/functions/`, nem plantada de
+propósito. Por isso, neste stack, **todo achado de C1 (injeção) é `heuristic`**, e a linha C1
+do checklist diz isso, em vez de deixar o leitor supor que o silêncio do semgrep é ausência
+de problema.

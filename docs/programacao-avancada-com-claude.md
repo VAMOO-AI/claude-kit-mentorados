@@ -68,14 +68,7 @@ Hooks rodam comandos automaticamente em eventos do Claude Code. O plugin do kit 
 alguns: anota cada arquivo editado e, no fim do turno, roda o `eslint` nos JS/TS da sessão e devolve os erros ao Claude para ele corrigir (sem `--fix`); antes de
 todo comando, barra commit na `main` e pede confirmação no destrutivo.
 
-Hook é código que roda a **cada** ação — vale medir. O dispatch do dotcontext é o exemplo
-do kit. Até a 0.18.0 ele rodava depois de todo `Write`/`Edit`/`Bash`: 1,27 s por chamada
-para devolver `{"continue":true}` sem tocar arquivo nenhum. Ficou só na abertura da sessão
-e, na 0.39.0, saiu de lá também: o dotcontext 1.1.1 recalcula a impressão digital do repo
-a cada sessão lendo todo arquivo, inclusive `node_modules` aninhado e worktrees, e com o
-teto de 10 s a maioria das execuções era cortada no meio. Na 0.56.0 o MCP saiu também: quase
-ninguém usava, o projeto parou de ser atualizado e a leitura de arquivo dele não respeitava o
-bloqueio de `.env` do `settings.json`.
+Hook é código que roda a **cada** ação: meça o tempo dele antes de deixar ligado.
 
 Outros úteis pra você adicionar:
 - Rodar testes do módulo afetado depois de salvar.
@@ -112,23 +105,9 @@ Além do `/kit-vamoo:memoria-projeto` na primeira sessão, em projetos grandes:
 Use o template em [`plugin/templates/ci.yml`](../plugin/templates/ci.yml): roda typecheck + lint + test
 em todo PR. Branch só entra na `main` com o verde. É a versão "time" do verify-don't-claim.
 
-> **Cuidado ao testar comando de CI no terminal do Claude.** O `grep` que roda direto no
-> terminal do Claude Code não é o do sistema: é um atalho para outro programa (ugrep), e
-> ele devolve o **exit code** ao contrário em `-v` quando nada é impresso:
->
-> ```
-> $ printf 'docs/a.md\nsrc/x.ts\n' > /tmp/t
-> $ grep          -qvE '^docs/' /tmp/t ; echo $?   # terminal do Claude → 1
-> $ /usr/bin/grep -qvE '^docs/' /tmp/t ; echo $?   # grep do sistema    → 0
-> ```
->
-> Isso importa quando o CI decide algo pelo exit, como "este PR mexe em código fora de
-> `docs/`?". Testado no terminal do Claude, um filtro correto diz que um PR com
-> `src/lib/drive.ts` não toca código — e você perde tempo "consertando" um regex que não
-> tinha defeito. O mesmo vale para `grep -v ... > /dev/null`. Sem `-q` e imprimindo na
-> tela, os dois concordam. Dentro de `bash -c '...'` ou de um script `.sh` o atalho não
-> vale e o grep já é o do sistema. Para testar comando de CI, container ou servidor que
-> depende do exit do `grep`, use `/usr/bin/grep`.
+> Vai testar no terminal do Claude um comando de CI que depende do exit do `grep`? Use
+> `/usr/bin/grep`: o `grep` de lá é um atalho para outro programa (ugrep), e versões antigas
+> do Claude Code devolviam o exit invertido em `-v` sem saída na tela.
 
 ---
 

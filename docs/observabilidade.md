@@ -128,8 +128,7 @@ caso de integração marcada como ativa que não recebia nada havia horas. O ale
 ## A skill `baseline` faz esse check por você
 
 O kit instala a skill **`baseline`**, que audita isso e mais seis frentes (bundle, RLS,
-login e permissão, limites de uso, carga, segredos). Peça *"roda o baseline"* ou
-*"esse app está pronto pra produção?"*.
+login e permissão, limites de uso, carga, segredos). Rode `/kit-vamoo:baseline`.
 
 Ela tem uma regra que vale a pena entender, porque é útil em qualquer auditoria:
 **quando não consegue medir alguma coisa, ela diz "não medido" — nunca "está ok".** Se

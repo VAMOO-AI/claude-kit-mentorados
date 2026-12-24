@@ -37,9 +37,8 @@ SELECT relname, relacl::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.reln
 ```
 
 O mesmo vale para **view que lê de MV**: `security_invoker` respeita justamente a
-permissão que está aberta, e a view ainda entrega o dado. Já houve projeto com todas as
-tabelas em RLS e 904 linhas de 16 clientes saindo por uma MV, sem login. **RLS impecável
-não é evidência sobre a MV.**
+permissão que está aberta, e a view ainda entrega o dado. **RLS impecável não é evidência
+sobre a MV.**
 
 Consulte o **estado vivo**, não a migration: um `GRANT ALL` posterior pode desfazer o
 `REVOKE` versionado.
