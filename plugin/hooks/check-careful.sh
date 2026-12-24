@@ -544,6 +544,11 @@ alvo_cache_ou_tmp() {
   if [ -n "$t" ] && [ "$t" != "/" ] && [ "$t" != "$h" ]; then
     case "$a" in "$t"/*) return 0 ;; esac
   fi
+  # No Git Bash o /tmp é montado pelo nome curto (RUNNER~1), e o `..` resolvido volta com o longo.
+  if [ -n "${WINDIR:-}${MSYSTEM:-}" ]; then
+    t="$(norm_caminho "$(CDPATH="" cd -P -- /tmp 2>/dev/null && pwd)")"
+    case "$t" in ''|/|"$h") ;; *) case "$a" in "$t"/*) return 0 ;; esac ;; esac
+  fi
   return 1
 }
 # Caminho absoluto sem `..`: cada pasta que existe é resolvida (link incluído) antes de subir.
