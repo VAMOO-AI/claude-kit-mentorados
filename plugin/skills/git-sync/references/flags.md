@@ -16,7 +16,7 @@ ele faz para você decidir qual flag passar.
 | `--voltar-main` | **opt-in.** No fim, devolve o checkout deste clone à branch default (ff-only). Aborta e explica em: working tree suja, detached HEAD, merge/rebase/cherry-pick/bisect em andamento, worktree locked, default divergente da remota. Commit local à frente é preservado e vira aviso de push pendente, nunca reset. Em `--status-only` não toca em HEAD. Não é o padrão: com duas sessões no mesmo clone, a última a rodar decidiria a branch da outra |
 | `--since N` | janela de atividade do modo time em dias (default 14). Não sendo número, sai 2 |
 | `--cleanup-dry-run` | lista o que o apply removeria (abaixo), mais as branches **remotas suas sem cópia local** (autor = `user.name` + `user.email` do clone), com o `git push origin --delete` impresso, nunca executado. O run padrão já avisa quantas branches e worktrees há além da default |
-| `--cleanup-apply` | **perigoso**: só se a pessoa pediu "aplica limpeza". Detalhe abaixo |
+| `--cleanup-apply` | só com o pedido ou com a instrução permanente no `CLAUDE.md` da pessoa. Detalhe abaixo |
 | `--default-branch <nome>` | override da base (sem ele: `git config git-sync.defaultBranch`, depois `origin/HEAD`, depois `main`/`master`). Ver "Base de trabalho" abaixo |
 | `--cwd <path>` | roda a partir desse path (multi-root IDE, risco de conflito de outro worktree) |
 
