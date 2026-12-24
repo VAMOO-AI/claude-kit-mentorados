@@ -156,22 +156,22 @@ if [ "${CAREFUL_ON:-}" != "1" ] && [ "$sem_perg" = 0 ] && [ "$modo" = "bypassPer
   exit 0
 fi
 
-# Cada `ask` fica registrado: data, sessão, modo e a regra — nunca o comando, que pode
+# Cada `ask` e cada `deny` fica registrado: data, sessão, modo, decisão e regra — nunca o comando, que pode
 # carregar segredo. Aprovação concedida não deixa rastro no transcript (medido em
 # 03/09/2026), então "por que está pedindo aprovação?" só se responde com este arquivo.
 # CHECK_CAREFUL_LOG aponta outro arquivo; vazio desliga (é o que a suíte usa).
 LOG="${CHECK_CAREFUL_LOG-$HOME/.claude/.cache/check-careful/decisoes.tsv}"
-registra() {
+registra() { # <ask|deny> <regra>
   [ -n "$LOG" ] || return 0
   mkdir -p "${LOG%/*}" 2>/dev/null || return 0
-  printf '%s\t%s\t%s\task\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "${sid:-?}" "${modo:-?}" "$1" >> "$LOG" 2>/dev/null || true
+  printf '%s\t%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "${sid:-?}" "${modo:-?}" "$1" "$2" >> "$LOG" 2>/dev/null || true
 }
 
 # Toda pergunta e toda negação terminam pedindo para não refazer o efeito por outra via
 # (auditoria de 13/12/2026: bloqueado, o modelo repetia o mesmo efeito por outro comando).
 NAO_CONTORNE="Não refaça o mesmo efeito por outra via (update-ref, commit-tree, branch -f, sed/printf no caminho recusado): use o override só se o usuário pediu, ou pergunte em 1 linha."
 decisao() { # <ask|deny> <razão>
-  registra "$2"
+  registra "$1" "$2"
   # JSON em bash, sem um segundo node: a razão só tem texto nosso e o caminho do ETC.
   local r="$2 $NAO_CONTORNE"
   r="${r//\\/\\\\}"; r="${r//\"/\\\"}"; r="${r//$'\n'/\\n}"; r="${r//$'\t'/\\t}"
