@@ -26,6 +26,10 @@ Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTIN
 ### Corrigido
 
 - `baseline`: o modo AUDITAR pode gravar em `secscan-reports/`, que a própria auditoria manda gerar.
+- `check-careful`: comando que só cita o `.env` deixa de ser barrado nas formas medidas: `env-tem-chave.sh` depois de `do`, em variável ou dentro de `$( )`; `for f in .env*` e `F=.env` que só testam, listam ou carregam; `;` e `|` dentro das aspas de grep, jq, `git commit` e `gh pr`; `open` e `cmp -s`. Fora dessas formas, a decisão é a de antes.
+- `check-careful`: deixa de perguntar em `TRUNCATE` como nome de privilégio, em `scp -F ~/.ssh/config` e em `find -name __pycache__ -exec rm`.
+- `check-careful`: comando longo que cita `.env` ou `rm` não prende mais o hook. Um de 40 KB levava 14 s ou mais e agora leva 0,2 s.
+- `check-careful`: o log de decisões registra a negação como `deny`, e não como `ask`.
 
 ## [0.122.0] — 2026-12-24
 
