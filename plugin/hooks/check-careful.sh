@@ -83,17 +83,18 @@
 #       frente, e em qualquer ponto do trecho quando quem roda é `bash -c`, `sh`, `eval`,
 #       `xargs`, `ssh`, `sudo`, `env`. Aspa sem par volta para a regra antiga (o comando inteiro).
 #
-#   24/12/2026 — 2.251 comandos de 30 dias de uma máquina que citam `.env`, `rm -r`, rede ou SQL: 373 negados e 44
-#   perguntados, e 284 desses eram falso positivo. A regra não mudou (na dúvida, barra). Entrou uma lista fechada de
-#   formas que não mostram o segredo nem apagam nada, e ela resolve 237 dos 284:
-#     • `do`, `then`, `if`, `(` na frente do comando isento, e `env-tem-chave.sh` em `$S` ou dentro de `$( )`;
-#     • `F=.env.local` e `for f in .env*`, quando todo `$F` do comando cai numa forma isenta;
+#   24/12/2026 — 2.251 comandos de 30 dias de uma máquina que citam `.env`, `rm -r`, rede ou SQL: 373 negados e
+#   44 perguntados, e 285 desses eram falso positivo. A regra continua decidindo primeiro, igual; só quando ela
+#   barraria entra uma lista fechada, que só absolve. O que a lista não reconhece segue barrado. Ela resolve 218 dos 285:
+#     • `do`, `then`, `if`, `(` na frente de um comando já isento;
+#     • `env-tem-chave.sh` em variável ou dentro de `$( )`;
+#     • `F=.env.local` e `for f in .env*`, quando `$F` só vai para env-tem-chave.sh, test, ls, echo ou source;
 #     • `;` e `|` dentro das aspas de grep, rg, jq, git grep, git commit e gh pr|issue;
 #     • captura entre aspas (`X="$(grep ^X= .env | cut …)"`), `open` e `cmp -s`;
 #     • TRUNCATE citado num grep ou como nome de privilégio, a chave com que o scp/rsync se conecta, e
 #       `find … -name __pycache__ -exec rm -r {}`.
 #   Antes disto foi testado um leitor completo do shell: resolvia mais, e o que ele não reconhecia passava (13 classes
-#   de furo na revisão). Forma nova entra nesta lista com medição e com o caso vizinho que tem que continuar barrado.
+#   de furo na revisão). Forma nova entra na lista com medição e com o caso vizinho que tem que continuar barrado.
 #
 # Todo caso tem teste em tests/test-check-careful.sh — rode antes de commitar.
 H="$(cd "$(dirname "${BASH_SOURCE[0]}")/../scripts" 2>/dev/null && pwd)/hookjson.js"
@@ -187,11 +188,12 @@ ms() { printf '%s' "$c" | grep -qE  "$1"; }   # case-sensitive: flags (-f do for
 # casando com o -f do force). Vale para Bash e PowerShell: o pre-bash.sh entrega os dois.
 segs=$(printf '%s\n' "$c_hd" | awk '{ gsub(/&&|\|\||;|\|/, "\n"); print }')
 desaspa() { local a="$1"; a="${a#[\"\']}"; a="${a%[\"\']}"; printf '%s' "$a"; }
-# O corte de `segs` não vê aspas: em `grep "a|\.env" x`, o pedaço ` \.env" x` parece ler o arquivo. Nos programas que
-# só procuram ou guardam texto (so_texto), o trecho entre aspas que tem `;`, `|` ou quebra de linha sai vazio, e só
-# ele: em `grep -E "A|B" --include=".env*" .` o `.env*` continua à vista. \004 marca esse comando. Todo o resto sai
-# como entrou (outro programa, aspa sem par, `$( )` ou crase entre aspas): na dúvida vale o corte antigo, que barra a
-# mais. \003 marca o trecho que começa dentro de aspas. Com apaga=1 o comando de texto some (bloco de SQL).
+# O corte de `segs` não vê aspas: em `grep "a|\.env" x`, o pedaço ` \.env" x` parece ler o arquivo. Este leitor só
+# serve à lista fechada, para absolver. Nos programas que procuram ou guardam texto (so_texto), o trecho entre aspas
+# que tem `;`, `|` ou quebra de linha sai vazio, e só ele: em `grep -E "A|B" --include=".env*" .` o `.env*` continua à
+# vista. \004 marca esse comando, \003 o trecho que começa dentro de aspas e \002 o que segue por pipe. Aspa sem par
+# ou `$'…'` liga `torto`, e aí ninguém é absolvido. Com sql=1 todo comando de texto fora de ( ) sai marcado,
+# e nenhum quando há heredoc que o psql lê (corpo=1).
 AWK_TEXTO='
   function programa(s,   a) {
     do {
@@ -202,11 +204,13 @@ AWK_TEXTO='
     } while (s != a)
     return s
   }
-  function so_texto(s) { return s ~ /^([^ \t"\047]*\/)?([ef]?grep|rg|jq|git([ \t]+-C[ \t]+[^ \t]+)?[ \t]+(grep|commit)|gh[ \t]+(pr|issue))[ \t]/ }
+  function so_texto(s) {
+    if (s ~ /^([^ \t"\047]*\/)?(gh|git([ \t]+-C[ \t]+[^ \t]+)?[ \t]+commit)[ \t]/ && s ~ /[ \t](-[A-Za-z]*F|--body-file|--file)/) return 0
+    return s ~ /^([^ \t"\047]*\/)?([ef]?grep|rg|jq|git([ \t]+-C[ \t]+[^ \t]+)?[ \t]+(grep|commit)|gh[ \t]+(pr|issue))[ \t]/
+  }
   function junta(s) { liso = liso s; if (q != "" && gsub(/&&|\|\||[;|]/, "&\003", s)) cortou = 1; cru = cru s }
-  function solta(   t) {
-    t = !subst && so_texto(programa(cru))
-    if (!t || (!mudou && !apaga)) saida = saida cru; else if (!apaga) saida = saida "\004" liso
+  function solta(ch) {   # ch: o que fechou o comando; com ( colado (`<(…)`, `$(…)`) ele não é só texto
+    if (!subst && ch != "(" && (sql ? !prof && !corpo : mudou) && so_texto(programa(cru))) saida = saida "\004" liso; else saida = saida cru
     cru = ""; liso = ""; subst = 0; mudou = 0
   }
   function varre(l,   k, ch) {
@@ -223,7 +227,7 @@ AWK_TEXTO='
       if (q == "" && ch ~ /["\047]/) { q = ch; abre = length(liso); cortou = 0; junta(ch) }
       else if (q != "" && ch == q) { q = ""; junta(ch); if (cortou) { liso = substr(liso, 1, abre) ch ch; mudou = 1 } }
       else if (ch == "#" && cru ~ /(^|[ \t])$/) { junta(ch l); break }
-      else if (q == "" && ch ~ /[;&|()]/) { solta(); saida = saida ch }
+      else if (q == "" && ch ~ /[;&|()]/) { solta(ch); saida = saida ch; if (ch == "(") prof++; else if (ch == ")" && prof) prof-- }
       else junta(ch)
     }
   }
@@ -232,7 +236,28 @@ AWK_TEXTO='
   { todo = todo $0 "\n"; varre($0)
     if (q != "") { cru = cru "\n\003"; cortou = 1 } else if (emenda) { cru = cru "\n"; liso = liso " " } else { solta(); saida = saida "\n" }
     emenda = 0 }
-  function texto() { solta(); if (q != "") torto = 1; return torto ? todo : saida }
+  # Sem o que vem antes do comando (`do`, `if`, `(`). No PowerShell `if (Test-Path .env) { Get-Content .env }` é um
+  # trecho só: sobrou parêntese ou chave aberta fora de aspas, o trecho fica como veio.
+  function sem_palavra(s,   a, o, t) {
+    o = s
+    do { a = s; sub(/^[ \t(]+/, "", s); sub(/^(then|do|else|elif|if|while|until|!|[{])[ \t]+/, "", s) } while (s != a)
+    t = sem_aspas(s); gsub(/[$][({]/, "", t)
+    return (t ~ /[({]/) ? o : s
+  }
+  function sem_aspas(s) { gsub(/"[^"]*"|\047[^\047]*\047/, "", s); return s }
+  # Corta o texto lido nos mesmos pontos de `segs`: S[1..n], com a marca de texto em y[i].
+  function corta(   t, i) {
+    solta(); if (q != "") torto = 1
+    t = saida; gsub(/&&|\|\||;/, "\n", t); gsub(/\|/, "\002\n", t); n = split(t, S, "\n")
+    for (i = 1; i <= n; i++) { y[i] = gsub(/\004/, "", S[i]); S[i] = sem_palavra(S[i]) }
+  }
+  function grava(s) { s = sem_aspas(s); gsub(/[0-9&]?>>?[ \t]*(\/dev\/null|&[0-9-])/, "", s); return s ~ />/ }
+  function seguinte(i) { do i++; while (i < n && S[i] !~ /[^ \t\002]/); return i }
+  function filtro(s) { return s ~ /^(head|tail|wc|sort|uniq|[ef]?grep|rg|sed|awk|tr|cut|column|nl|cat|jq)([ \t\002)]|$)/ && s !~ /getline|system|files0-from|[$][(]|`/ }
+  # O que sai do trecho i vai para arquivo, ou por pipe para quem não é filtro de texto.
+  function longe(i) {
+    for (;;) { if (grava(S[i])) return 1; if (S[i] !~ /\002$/) return 0; i = seguinte(i); if (!filtro(S[i])) return 1 }
+  }
 '
 
 # rm recursivo (0.48.0): o `acceptEdits` aprova `rm` dentro do projeto sem perguntar, e o
@@ -252,7 +277,10 @@ alvo_descartavel() {
   return 1
 }
 tem_mktemp=0; [[ $c_hd == *mktemp* ]] && tem_mktemp=1
-ACHA_GERADA='^[[:space:]]*find[[:space:]].*[[:space:]]-name[[:space:]]+["'"'"']?(__pycache__|node_modules|\.next|\.turbo|\.pytest_cache|\.parcel-cache)["'"'"']?[[:space:]](.*[[:space:]])?-exec[[:space:]]+rm([[:space:]]+-[a-zA-Z]+)+[[:space:]]+["'"'"']?\{\}["'"'"']?[[:space:]]*(\+|\\)?[[:space:]]*([0-9]?>.*)?$'
+# find que só apaga pasta gerada, de ponta a ponta: caminhos, -maxdepth/-mindepth, -type d, um -name da lista, -prune,
+# -not -path e o `-exec rm -r {}`. Qualquer outra coisa (outro -name, negação, -o, parêntese) não casa e pergunta.
+A="[\"']?"; E='[[:space:]]+'
+ACHA_GERADA="^[[:space:]]*find($E$A[A-Za-z0-9_.~/\$][^[:space:]]*)*($E-(max|min)depth$E[0-9]+)*($E-type${E}d)?$E-name$E$A(__pycache__|node_modules|\.next|\.turbo|\.pytest_cache|\.parcel-cache)$A($E-type${E}d)?($E-prune)?($E-not$E-path$E[^[:space:]]+)*($E-prune)?$E-exec${E}rm($E-[rRf]+)+$E$A\{\}$A[[:space:]]*(\+|\\\\)?[[:space:]]*(2>[[:space:]]*/dev/null|2>&1)?[[:space:]]*\$"
 
 # ── Só no modo sem perguntas: o `rm -r` pergunta quando o alvo PROVADAMENTE sai do projeto,
 # é o projeto inteiro ou o `.git` dele. Pasta de dentro do projeto passa: é o caso de rotina,
@@ -427,8 +455,7 @@ while IFS= read -r seg; do
   fi
   shopt -s nocasematch; [[ $seg =~ $APAGA ]]; k=$?; shopt -u nocasematch; [ "$k" = 0 ] || continue
   printf '%s' "$seg" | grep -qE '^[[:space:]]*trap[[:space:]]' && continue
-  # find … -name __pycache__ … -exec rm -r {}: só apaga a pasta gerada que o filtro acha.
-  [[ $seg =~ $ACHA_GERADA && ! $seg =~ [[:space:]](-or?|,|(-not|!)[[:space:]]+-i?name)[[:space:]] ]] && continue
+  [[ $seg =~ $ACHA_GERADA ]] && continue
   printf '%s' "$seg" | grep -qE '\bgit[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?rm\b' && continue
   resto=""
   if printf '%s' "$seg" | grep -qE '(^|[[:space:]])rm[[:space:]]+(-[^[:space:]]*[[:space:]]+)*-[a-zA-Z]*[rR]|(^|[[:space:]])rm[[:space:]].*--recursive' \
@@ -555,15 +582,21 @@ if [ "$tem_sql" = 1 ] && m '(psql|db-query\.sh|supabase[[:space:]]+db|PGPASSWORD
         if ($0 !~ ex) { tag=t; inhd=1 }
       }
     }')
-  # Não executam nada: o grep que procura "DROP|TRUNCATE" num script e o TRUNCATE que é nome de privilégio
-  # (`has_table_privilege(r, t, 'TRUNCATE')`, `GRANT … TRUNCATE … ON`). Saída 1 do awk é "não achou"; erro pergunta.
-  printf '%s\n' "$c_exec" | LC_ALL=C awk -v apaga=1 "$AWK_TEXTO"'
-    END {
-      t = tolower(texto()); gsub(/has_[a-z_]*privilege[ \t]*\([^()]*\)/, " ", t)
-      gsub(/(grant|revoke)[ \t]+([a-z]+[ \t]*,[ \t]*)*truncate([ \t]*,[ \t]*[a-z]+)*[ \t]+on[ \t]/, " ", t)
-      exit !(t ~ /psql|db-query\.sh|supabase[ \t]+db|pgpassword|pgcli/ && t ~ /(^|[^a-z0-9_])(drop[ \t\r\v\f]+(table|database|schema)|truncate)([^a-z0-9_]|$)/)
-    }' 2>/dev/null
-  [ $? = 1 ] || ask "[cuidado] SQL destrutivo (DROP/TRUNCATE) sendo EXECUTADO. É produção? Confirme."
+  # Absolve só o que não executa: DROP/TRUNCATE no texto de um grep, jq, commit ou PR cuja saída não vai para arquivo
+  # nem para o psql, e TRUNCATE como nome de privilégio (`has_table_privilege(…)`, `GRANT … TRUNCATE … ON`). O awk sai
+  # 1 quando não sobra nada; qualquer outra saída, erro incluído, pergunta.
+  if printf '%s' "$c_exec" | grep -qiE '\b(DROP[[:space:]]+(TABLE|DATABASE|SCHEMA)|TRUNCATE([[:space:]]+TABLE)?)\b'; then
+    printf '%s\n' "${c_exec//$'\034'/}" | LC_ALL=C awk -v sql=1 -v corpo="$([ "$c_exec" = "$c_hd" ] || echo 1)" "$AWK_TEXTO"'
+      END {
+        corta(); if (torto) exit 0
+        for (i = 1; i <= n; i++) if (y[i] && longe(i)) exit 0
+        for (i = 1; i <= n; i++) if (!y[i]) t = t S[i] "\n"
+        t = tolower(t); gsub(/has_[a-z_]*privilege[ \t]*\([^()]*\)/, " ", t)
+        gsub(/(grant|revoke)[ \t]+([a-z]+[ \t]*,[ \t]*)*truncate([ \t]*,[ \t]*[a-z]+)*[ \t]+on[ \t]/, " ", t)
+        exit !(t ~ /psql|db-query\.sh|supabase[ \t]+db|pgpassword|pgcli/ && t ~ /(^|[^a-z0-9_])(drop[ \t\r\v\f]+(table|database|schema)|truncate)([^a-z0-9_]|$)/)
+      }' 2>/dev/null
+    [ $? = 1 ] || ask "[cuidado] SQL destrutivo (DROP/TRUNCATE) sendo EXECUTADO. É produção? Confirme."
+  fi
   # DDL também (do kit do time): CREATE/ALTER TABLE direto no banco muda o schema de quem
   # usa o banco, e em produção não tem desfazer simples.
   [ "$so_grave" = 0 ] && printf '%s' "$c_exec" | grep -qiE '\b(CREATE|ALTER)[[:space:]]+TABLE\b' \
@@ -611,126 +644,143 @@ SEGREDO='(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*($|[^A-Za-z0-9_.-])|[A-Za-z0-9
 # isenções é negado (deny) em vez de perguntado. Isentos também o env-tem-chave.sh (a receita
 # que a própria mensagem ensina, que perguntava) e as formas já isentas por caminho absoluto
 # (`/usr/bin/grep -c`, `/bin/ls`, `/usr/bin/test`).
-if [[ $c_hd =~ $SEGREDO ]]; then
-# Uma linha por trecho, com a marca na frente. `-` é o trecho como está. `x` é o que usa `$F`, e F guarda um .env
-# (`F=.env.local`, `for f in .env*`): o caminho entra no lugar de todo `$F`, antes e depois da atribuição, e só a
-# linha que guarda o nome deixa de contar. É `x` também o comando de texto que saiu com aspa vazia. Em `x` nenhuma
-# aspa é descontada. `X`: além disso o nome sai dali, por arquivo ou por pipe para quem não é filtro de texto.
-# Variável exportada, usada em heredoc, com `eval` ou `${!x}` não entra: vale a regra de sempre.
-segs_env=$(printf '%s\n\034\n%s\n' "${c_hd//$'\034'/}" "${c//$'\034'/}" | LC_ALL=C awk -v g="$so_grave" "$AWK_TEXTO"'
-  # Sem o que vem antes do comando (`do`, `if`, `(`). No PowerShell `if (Test-Path .env) { Get-Content .env }` é um
-  # trecho só: sobrou parêntese ou chave aberta fora de aspas, o trecho fica como veio.
-  function sem_palavra(s,   a, o, t) {
-    o = s
-    do { a = s; sub(/^[ \t(]+/, "", s); sub(/^(then|do|else|elif|if|while|until|!|[{])[ \t]+/, "", s) } while (s != a)
-    t = s; gsub(/"[^"]*"|\047[^\047]*\047|[$][({]/, "", t)
-    return (t ~ /[({]/) ? o : s
-  }
-  function cita(x) {
-    gsub(/\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|1password)/, "", x)
-    return x ~ /(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*($|[^A-Za-z0-9_.-])|[A-Za-z0-9_-]\.env($|[^A-Za-z0-9_.-])/
-  }
-  function usos(t, nome) { return gsub("[$][{]?" nome "([^A-Za-z0-9_]|$)", "&", t) }
-  function guarda(s, i,   nome, v, j) {
-    if (torto || s ~ /^\003|[`<>\002]|[$][(]/) return ""
-    nome = s; sub(/^(for|local)[ \t]+/, "", nome); v = nome; sub(/[^A-Za-z0-9_].*$/, "", nome)
-    if (s ~ /^for[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]+in[ \t]/) sub(/^[^ \t]+[ \t]+in/, "", v)
-    else if (s ~ /^(local[ \t]+)?[A-Za-z_][A-Za-z0-9_]*=("[^"]*"|\047[^\047]*\047|[^ \t"\047])*[ \t]*$/) sub(/^[^=]*=/, "", v)
-    else return ""
-    if (g) { gsub(/\047[^\047]*[][ \t^$*|\\(){}+?][^\047]*\047/, "", v); gsub(/"[^"]*[][ \t^*|\\(){}+?][^"]*"/, "", v) }
-    if (!cita(v) || v ~ /[()]/ || todo ~ /(^|[^A-Za-z0-9_])eval[ \t]|[$][{]!/ || usos(inteiro, nome) > usos(todo, nome)) return ""
-    for (j = 1; j <= n; j++) {
-      if (j < i && S[j] ~ /^set[ \t].*(-[a-z]*a|allexport)/) return ""
-      if (S[j] ~ ("^(export|declare|typeset)[ \t](.*[^A-Za-z0-9_$])?" nome "([^A-Za-z0-9_]|$)")) return ""
-    }
-    return nome
-  }
-  function troca(s, i,   r, k, nome) {
-    r = ""
-    while ((k = index(s, "$")) > 0) {
-      r = r substr(s, 1, k - 1); s = substr(s, k); nome = ""
-      if (match(s, /^[$][{][A-Za-z_][A-Za-z0-9_]*[^}]*[}]/) || match(s, /^[$][A-Za-z_][A-Za-z0-9_]*/)) { nome = s; sub(/^[$][{]?/, "", nome); sub(/[^A-Za-z0-9_].*$/, "", nome) }
-      if (nome != "" && (nome in eh)) { if (eh[nome] == ".env") x[i] = 1; s = substr(s, RLENGTH + 1); r = r eh[nome] (s ~ /^[A-Za-z0-9_-]/ ? "/" : "") }
-      else { r = r "$"; s = substr(s, 2) }
-    }
-    return r s
-  }
-  function longe(i,   s) {
-    s = S[i]; gsub(/"[^"]*"|\047[^\047]*\047/, "", s); gsub(/[0-9&]?>>?[ \t]*(\/dev\/null|&[0-9-])/, "", s)
-    if (s ~ />/ || s ~ /^printf[ \t]+-v/) return 1
-    while (S[i] ~ /\002$/) {
-      do i++; while (i < n && S[i] !~ /[^ \t]/)
-      if (S[i] !~ /^(head|tail|wc|sort|uniq|[ef]?grep|rg|sed|tr|cut|column|nl|cat)([ \t\002)]|$)/) return 1
-    }
-    return 0
-  }
-  END {
-    t = texto(); gsub(/&&|\|\||;/, "\n", t); gsub(/\|/, "\002\n", t); n = split(t, S, "\n")
-    for (i = 1; i <= n; i++) { y[i] = gsub(/\004/, "", S[i]); S[i] = sem_palavra(S[i]) }
-    # S=…/env-tem-chave.sh, com S citado uma vez só: `bash "$S" .env CHAVE` é o próprio script.
-    for (i = 1; i <= n; i++) if (S[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=["\047]?[^ \t"\047(`]*\/env-tem-chave\.sh["\047]?[ \t]*$/) {
-      nome = S[i]; sub(/=.*$/, "", nome); t = inteiro
-      if (gsub("(^|[^A-Za-z0-9_${/.-])" nome "([^A-Za-z0-9_]|$)", "&", t) == 1) eh[nome] = "env-tem-chave.sh"
-    }
-    do {
-      novo = 0
-      for (i = 1; i <= n; i++) S[i] = troca(S[i], i)
-      for (i = 1; i <= n; i++) if (!fora[i] && (nome = guarda(S[i], i)) != "") { fora[i] = 1; if (!(nome in eh)) { eh[nome] = ".env"; novo = 1 } }
-    } while (novo)
-    for (i = 1; i <= n; i++) if (!fora[i]) {
-      s = S[i]; gsub(/[\002\003]/, "", s)
-      # O que sai destes três não é conteúdo: `echo "$(basename $f): $(env-tem-chave.sh $f CHAVE)"`.
-      gsub(/[$][(]((bash|sh)[ \t]+)?"?([^ \t()"]*\/)?(env-tem-chave\.sh|basename|dirname)"?[ \t]([^()&]|&1)*([)]|$)/, " ", s)
-      print (x[i] || y[i] ? (longe(i) ? "X" : "x") : "-") s
-    }
-    print "-"
-  }' 2>/dev/null)
-# Sem saída, o awk desta máquina não rodou: vale o corte antigo.
-[ -n "$segs_env" ] || segs_env="$(printf '%s\n' "$segs" | sed 's/^/-/')"
-while IFS= read -r seg; do
-  via="${seg:0:1}"; seg="${seg:1}"
-  [[ $seg =~ $SEGREDO ]] || continue   # sem processo: comando de mil linhas abria milhares
-  limpo=$(printf '%s' "$seg" | sed -E 's/\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|1password)//g; s/(process|import\.meta|Deno)\.env//g; s/>>?[[:space:]]*[^[:space:]]+//g')
-  printf '%s' "$limpo" | grep -qE "$SEGREDO" || continue
+PUBLICO='\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|1password)|(process|import\.meta|Deno)\.env|>'
+CONTA='^[[:space:]]*([^[:space:]]*/)?(grep|rg)[[:space:]]+(.*[[:space:]])?-[a-zA-Z]*[cqlL][a-zA-Z]*([[:space:]]|$)'
+NAO_MOSTRA='^[[:space:]]*(/[^[:space:]]*/(test|\[|ls|stat)|test|\[|\[\[|ls|stat|echo|printf|touch|chmod|git[[:space:]]+(check-ignore|ls-files|commit|rm[[:space:]]+--cached)|gh[[:space:]]+(pr|issue)[[:space:]]+(create|comment|edit))([[:space:]]|$)'
+barra_env() { # barra_env <trecho> [y]: 0 = o trecho lê ou manda um .env. y: comando de texto que o leitor já separou
+  local limpo="$1" sem_aspas
+  [[ $limpo =~ $SEGREDO ]] || return 1   # sem processo: comando de mil linhas abria milhares
+  [[ $limpo =~ $PUBLICO ]] && limpo=$(printf '%s' "$limpo" | sed -E 's/\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|1password)//g; s/(process|import\.meta|Deno)\.env//g; s/>>?[[:space:]]*[^[:space:]]+//g')
+  [[ $limpo =~ $SEGREDO ]] || return 1
   # No modo sem perguntas (que nega), `.env` entre aspas que não é caminho não conta (0.120.1):
   # filtro do jq/yq ou do `--jq` (`.env.X` é a chave env do JSON) e texto entre aspas com
   # espaço ou metacaractere de regex (padrão do grep). Caminho de arquivo raramente vem entre
   # aspas, e `jq . .env.local` / `grep 'X Y' .env.local` continuam negados pelo caminho solto.
   # atalho: caminho de .env entre aspas com espaço passa no sem perguntas; revisitar se aparecer no ledger de ask.
-  if [ "$so_grave" = 1 ] && [ "$via" = - ]; then
+  if [ "$so_grave" = 1 ] && [ "${2:-}" != y ] && [[ $limpo == *[\"\']* ]]; then
     sem_aspas=$(printf '%s' "$limpo" | sed -E "s/'[^']*[][[:space:]^\$*|\\\\(){}+?][^']*'//g; s/\"[^\"]*[][[:space:]^*|\\\\(){}+?][^\"]*\"//g")
     if [[ $sem_aspas =~ ^[[:space:]]*([^[:space:]]*/)?(jq|yq)[[:space:]] ]] || [[ $sem_aspas == *--jq* ]]; then
       sem_aspas=$(printf '%s' "$sem_aspas" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")
     fi
-    printf '%s' "$sem_aspas" | grep -qE "$SEGREDO" || continue
+    [[ $sem_aspas =~ $SEGREDO ]] || return 1
   fi
   # No modo sem perguntas, comando de rede com .env fica com o bloco de rede lá embaixo (que
   # pergunta se a credencial vai para terceiro e cala na cópia local e no --exclude).
-  [ "$so_grave" = 1 ] && [ "$via" = - ] && [[ $limpo =~ (^|[^A-Za-z0-9_])(curl|wget|ncat|nc|scp|rsync)([^A-Za-z0-9_]|$) ]] && continue
-  if [ "$via" != X ]; then
-  [[ $limpo =~ ^[[:space:]]*((bash|sh)[[:space:]]+)?[\"\']?[^[:space:]]*env-tem-chave\.sh[\"\']?([[:space:]]|$) ]] && continue
+  [ "$so_grave" = 1 ] && [ "${2:-}" != y ] && [[ $limpo =~ (^|[^A-Za-z0-9_])(curl|wget|ncat|nc|scp|rsync)([^A-Za-z0-9_]|$) ]] && return 1
+  [[ $limpo =~ ^[[:space:]]*((bash|sh)[[:space:]]+)?[\"\']?[^[:space:]]*env-tem-chave\.sh[\"\']?([[:space:]]|$) ]] && return 1
   # Meio-termo (decisão do Ruan na F4 do núcleo único): quem só CARREGA o segredo no ambiente,
   # sem ele chegar ao contexto, passa. `source`/`.`, `--env-file`, a captura numa variável
   # (`export X=$(grep ^X= .env | cut …)`) e `env $(cat x.env) cmd`. O que imprime ou manda
   # continua perguntando: `echo $(cat .env)`, `cat`, `grep` sem -c, rede com credencial.
-  [[ $limpo =~ ^[[:space:]]*(source|\.)[[:space:]] ]] && continue
-  [[ $limpo == *--env-file* ]] && continue
-  [[ $limpo =~ ^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=\$\( ]] && continue
-  [[ $limpo =~ ^[[:space:]]*((export|local)[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=\"\$\(([^[:space:]\"]*/)?(grep|sed|awk|cut|head|cat)[[:space:]] ]] && continue
-  [[ $limpo =~ ^[[:space:]]*env[[:space:]]+\$\( ]] && continue
+  [[ $limpo =~ ^[[:space:]]*(source|\.)[[:space:]] ]] && return 1
+  [[ $limpo == *--env-file* ]] && return 1
+  [[ $limpo =~ ^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=\$\( ]] && return 1
+  [[ $limpo =~ ^[[:space:]]*env[[:space:]]+\$\( ]] && return 1
   # Operação de arquivo (copiar, mover, apagar, ligar) não imprime o conteúdo.
-  [[ $limpo =~ ^[[:space:]]*(cp|mv|rm|ln|install|unlink)[[:space:]] ]] && continue
-  case "$limpo" in *'$('*|*'`'*) ;; *)
-    printf '%s' "$limpo" | grep -qE '^[[:space:]]*([^[:space:]]*/)?(grep|rg)[[:space:]]+(.*[[:space:]])?-[a-zA-Z]*[cqlL][a-zA-Z]*([[:space:]]|$)' && continue
-    printf '%s' "$limpo" | grep -qE '^[[:space:]]*(/[^[:space:]]*/(test|\[|ls|stat)|test|\[|\[\[|ls|stat|echo|printf|touch|chmod|open|cmp[[:space:]]+-s|git[[:space:]]+(check-ignore|ls-files|commit|rm[[:space:]]+--cached)|gh[[:space:]]+(pr|issue)[[:space:]]+(create|comment|edit))([[:space:]]|$)' && continue
-    printf '%s' "$limpo" | grep -qiE '^[[:space:]]*test-path([[:space:]]|$)' && continue
-  ;; esac
-  fi
+  [[ $limpo =~ ^[[:space:]]*(cp|mv|rm|ln|install|unlink)[[:space:]] ]] && return 1
+  case "$limpo" in *'$('*|*'`'*) return 0 ;; esac
+  [[ $limpo =~ $CONTA || $limpo =~ $NAO_MOSTRA ]] && return 1
+  shopt -s nocasematch; [[ $limpo =~ ^[[:space:]]*test-path([[:space:]]|$) ]]; local k=$?; shopt -u nocasematch
+  [ "$k" != 0 ]
+}
+if [[ $c_hd =~ $SEGREDO ]]; then
+barra=0
+while IFS= read -r seg; do barra_env "$seg" && { barra=1; break; }; done <<< "$segs"
+if [ "$barra" = 1 ]; then
+# A lista fechada (cabeçalho, 24/12/2026). Só chega aqui o que a regra barraria. O awk devolve os trechos que ainda têm
+# que passar pela regra, com `-` ou `y` (comando de texto) na frente, já sem os que a lista absolve; ou V, que mantém a
+# regra. Nome que guarda um .env (`F=.env.local`, `for f in .env*`): cada `$F` do comando tem que cair em `livre`, e nada
+# no comando inteiro pode levar o nome adiante (xargs, read, export, eval, função, heredoc, arquivo, pipe que não filtra).
+lista=$(printf '%s\n\034\n%s\n' "${c_hd//$'\034'/}" "${c//$'\034'/}" | LC_ALL=C awk "$AWK_TEXTO"'
+  function cita(x) {
+    gsub(/\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|1password)|(process|import\.meta|Deno)\.env/, "", x)
+    return x ~ /(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*($|[^A-Za-z0-9_.-])|[A-Za-z0-9_-]\.env($|[^A-Za-z0-9_.-])/
+  }
+  # Nome da variável, quando s só guarda o caminho de um .env.
+  function guarda(s,   nome, v) {
+    if (s ~ /^\003|[`<>\002]|[$][(]/) return ""
+    nome = s; sub(/^(for|local)[ \t]+/, "", nome); v = nome; sub(/[^A-Za-z0-9_].*$/, "", nome)
+    if (s ~ /^for[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]+in[ \t]/) sub(/^[^ \t]+[ \t]+in/, "", v)
+    else if (s ~ /^(local[ \t]+)?[A-Za-z_][A-Za-z0-9_]*=("[^"]*"|\047[^\047]*\047|[^ \t"\047])*[ \t]*$/) sub(/^[^=]*=/, "", v)
+    else return ""
+    return (cita(v) && v !~ /[()]/) ? nome : ""
+  }
+  function usos(t, nome) { return gsub("[$][{]?" nome "([^A-Za-z0-9_]|$)", "&", t) }
+  # Põe o valor no lugar de cada $nome que está em eh; em ACHOU, se algum era de .env.
+  function troca(s,   r, k, nome) {
+    r = ""; ACHOU = 0
+    while ((k = index(s, "$")) > 0) {
+      r = r substr(s, 1, k - 1); s = substr(s, k); nome = ""
+      if (match(s, /^[$][{][A-Za-z_][A-Za-z0-9_]*[^}]*[}]/) || match(s, /^[$][A-Za-z_][A-Za-z0-9_]*/)) { nome = s; sub(/^[$][{]?/, "", nome); sub(/[^A-Za-z0-9_].*$/, "", nome) }
+      if (nome != "" && (nome in eh)) { if (eh[nome] == ".env") ACHOU = 1; s = substr(s, RLENGTH + 1); r = r eh[nome] }
+      else { r = r "$"; s = substr(s, 2) }
+    }
+    return r s
+  }
+  # O que sai destes não é conteúdo: `echo "$(basename $f): $(env-tem-chave.sh $f CHAVE)"`.
+  function sem_nomes(s) {
+    gsub(/[$][(]((bash|sh)[ \t]+)?"?([^ \t()"]*\/)?env-tem-chave\.sh"?[ \t]([^()&]|&1)*([)]|$)/, " ", s)
+    if (s ~ /^(echo|printf)[ \t]/) gsub(/[$][(](basename|dirname)[ \t][^()&|]*[)]/, " ", s)
+    return s
+  }
+  # Usos de $F que não mostram o arquivo.
+  function livre(s,   t) {
+    gsub(/[\002\003]/, "", s); s = sem_nomes(s)
+    t = sem_aspas(s); gsub(/[0-9]?>&[0-9-]/, "", t)
+    if (s ~ /[$][(]|`|[<>][(]/ || t ~ /&[ \t]*[^ \t]/) return 0
+    if (s ~ /^((bash|sh)[ \t]+)?["\047]?[^ \t]*env-tem-chave\.sh["\047]?[ \t]/ || s ~ /^(\[|\[\[|test|ls|echo|printf)[ \t]/) return s !~ /^printf[ \t]+-v/
+    return s ~ /^(source|\.)[ \t]+["\047]?[^ \t"\047]*\.env["\047]?[ \t]*(>[ \t]*\/dev\/null)?[ \t]*(2>(&1|[ \t]*\/dev\/null))?[ \t]*$/
+  }
+  # X="$(grep ^X= .env | cut -d= -f2-)": o trecho inteiro é a atribuição, e o pipe só passa por filtro.
+  function captura(i,   s) {
+    if (S[i] !~ /^((export|local)[ \t]+)?[A-Za-z_][A-Za-z0-9_]*="[$][(]([^ \t"]*\/)?(grep|sed|awk|cut|head|cat)[ \t]/) return 0
+    for (;;) {
+      s = S[i]; gsub(/2>[ \t]*(\/dev\/null|&1)/, "", s); if (s ~ />|[$][(].*[$][(]|`/) return 0
+      if (S[i] !~ /\002$/) return S[i] ~ /[)]"[ \t]*$/
+      i = seguinte(i); s = S[i]; sub(/^\003?[ \t]*/, "", s); if (!filtro(s) && s !~ /^xargs[ \t]*[)]"[ \t]*$/) return 0
+    }
+  }
+  function veta() { print "V"; exit }
+  END {
+    corta(); if (torto) veta()
+    # S=…/env-tem-chave.sh, com S citado uma vez só no comando inteiro: `bash "$S" .env CHAVE` é o próprio script.
+    for (i = 1; i <= n; i++) if (S[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=["\047]?[^ \t"\047(`]*\/env-tem-chave\.sh["\047]?[ \t]*$/) {
+      nome = S[i]; sub(/=.*$/, "", nome); t = inteiro
+      if (gsub("(^|[^A-Za-z0-9_${/.-])" nome "([^A-Za-z0-9_]|$)", "&", t) == 1) eh[nome] = "env-tem-chave.sh"
+    }
+    for (i = 1; i <= n; i++) if ((nome = guarda(S[i])) != "") { eh[nome] = ".env"; fora[i] = 1; ult = i }
+    for (i = 1; i <= n; i++) if (!fora[i]) { S[i] = troca(S[i]); if (ACHOU) { if (y[i] || !livre(S[i])) veta(); fora[i] = 1 } }
+    if (ult) {
+      if (todo ~ /(^|[^A-Za-z0-9_])(xargs|while|until|read|mapfile|readarray|parallel|eval|export|declare|typeset|setopt|allexport)([^A-Za-z0-9_]|$)/) veta()
+      if (todo ~ /[$][{]?_([^A-Za-z0-9_]|$)|[$][{][!=~^(]|[$][=~^]|[(][ \t]*[)]|(^|[^A-Za-z0-9_])function[ \t]/) veta()
+      for (nome in eh) if (usos(inteiro, nome) > usos(todo, nome)) veta()
+      for (i = 1; i <= n; i++) {
+        if (grava(S[i]) || (S[i] ~ /\002$/ && !filtro(S[seguinte(i)]))) veta()
+        if (S[i] ~ /^(source|\.)[ \t]/ && !cita(S[i])) veta()
+        if (i < ult && S[i] ~ /^set[ \t]+-[a-z]*a/) veta()
+      }
+    }
+    for (i = 1; i <= n; i++) if (!fora[i]) {
+      s = S[i]; gsub(/[\002\003]/, "", s)
+      if (captura(i) || (s ~ /^(open|cmp[ \t]+-s)[ \t]/ && s !~ /[$][(]|`/)) continue
+      if (y[i] && cita(s) && longe(i)) veta()
+      o = o (y[i] ? "y" : "-") sem_nomes(s) "\n"
+    }
+    print o "-"
+  }' 2>/dev/null)
+case "$lista" in ''|V*) ;; *)
+  barra=0
+  while IFS= read -r seg; do
+    if [ "${seg:0:1}" = y ]; then barra_env "${seg:1}" y; else barra_env "${seg:1}"; fi && { barra=1; break; }
+  done <<< "$lista" ;;
+esac
+fi
+if [ "$barra" = 1 ]; then
   if [ "$so_grave" = 1 ]; then
     nega "[segredo] o comando lê um arquivo .env e traria a credencial pro contexto. Pra saber só se a chave existe, sem ver o valor: bash \"$ETC\" arquivo CHAVE"
   fi
   ask "[cuidado] o comando cita um arquivo .env e pode trazer a credencial pro contexto ou mandá-la pra fora. Pra saber só se a chave existe, sem ver o valor: bash \"$ETC\" arquivo CHAVE"
-done <<< "$segs_env"
+fi
 fi
 
 # Exfiltração de credencial pra fora da máquina. Regra declarativa não expressa "comando de
