@@ -105,8 +105,8 @@ App em produção. **READ-ONLY é iron rule** — mesma regra do `secscan`.
 > Nunca modifique, mova ou crie código/config no projeto auditado. Nunca faça DDL
 > no banco (os lints rodam como `select`, sem criar schema `lint`). Nunca teste
 > endpoint de terceiro. As únicas escritas permitidas são os artefatos da
-> auditoria: `findings.json`, o report, o contrato e o registro de vereditos
-> (`.context/docs/security/vereditos.md`).
+> auditoria: `findings.json`, o report, o contrato, `secscan-reports/` (quando o pilar de
+> código roda) e o registro de vereditos (`.context/docs/security/vereditos.md`).
 > Requisição além do `curl -sSI` do pilar 08 é a fase dinâmica: só quando
 > pedida, nunca em produção, alvo pela política de `08-perimetro-dinamico.md`.
 
