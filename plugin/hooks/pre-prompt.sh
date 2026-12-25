@@ -50,9 +50,10 @@ emite() { # <código com que a cadeia vai sair>
     printf '%s\n' "$json"
     return 0
   fi
-  # Bash puro: a máquina sem node é justamente a que pode não ter o sed no PATH.
-  local l
-  while IFS= read -r l || [ -n "$l" ]; do printf '%s\n' "${l#@usuario }"; done <<< "$saida"
+  # Bash puro: a máquina sem node é justamente a que pode não ter o sed no PATH. Sem `<<<`: o
+  # bash 3.2 do macOS o grava em arquivo, e com o disco cheio o aviso sumia.
+  local s="${saida#@usuario }"
+  printf '%s\n' "${s//$nl@usuario /$nl}"
 }
 
 saida=""

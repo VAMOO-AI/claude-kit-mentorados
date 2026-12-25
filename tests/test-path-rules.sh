@@ -145,6 +145,9 @@ check "caminho sem regra não injeta nada"   "$(vazio)"
 # por outro motivo.
 saida=$(HOME="$FAKE" CLAUDE_PLUGIN_ROOT="$FAKE" PATH="$SEM_JQ" bash "$HOOK" <<<'{"session_id":"s5","tool_input":{}}' 2>/dev/null)
 check "payload sem file_path não injeta"    "$(vazio)"
+# Campo vazio não pode repetir o anterior: aqui o cwd viraria o caminho do arquivo.
+saida=$(HOME="$FAKE" CLAUDE_PLUGIN_ROOT="$FAKE" PATH="$SEM_JQ" bash "$HOOK" <<<'{"session_id":"s7","cwd":"/Users/x/PROJ/supabase/migrations/velhas","tool_input":{}}' 2>/dev/null)
+check "sem file_path, a pasta da sessão não vale como arquivo" "$(vazio)"
 rm -f "$FAKE/hooks/path-rules.conf"
 roda s6 /Users/x/PROJ/supabase/migrations/001_init.sql
 check "sem conf o hook sai limpo"           "$(vazio)"
