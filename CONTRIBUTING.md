@@ -81,9 +81,10 @@ versão antes.
   que agora é o `stable`: passe `--base main` sempre. O `release-trem.sh` já imprime o comando
   com a flag. PR contra o `stable` reprova no primeiro passo do `validate`
   (`scripts/checar-base-pr.sh`); conserte com `gh pr edit <n> --base main`.
-- **Promover:** o script só envia a tag cujo run de CI terminou verde (shard `macos (N)`
-  cancelado só avisa e sugere `gh run rerun --failed`) e lista as versões do lote e os hooks
-  que mudaram. O `stable` tem ruleset: checks exigidos, sem deleção, force-push só para admin.
+- **Promover:** o script só envia a tag cujo run de CI terminou verde e lista as versões do
+  lote e os hooks que mudaram. Shard `macos (N)` cancelado pela fila ele só avisa, mas o
+  `stable` exige os três: rode antes `gh run rerun <run> --failed`. O `stable` tem ruleset:
+  checks exigidos, sem deleção, force-push só para admin.
 
   ```bash
   bash scripts/promover-stable.sh 0.91.0          # confere e mostra o que faria
@@ -128,7 +129,9 @@ recebe argumentos, o Claude Code troca esses placeholders por eles. Comando com 
 
 No CI, o job `macos` roda a suíte inteira em 3 shards (`.github/scripts/ci-shard.sh`). Teste
 novo em `tests/test-*.sh` entra num shard sozinho, mas precisa de um passo próprio no
-`validate`, porque o check "Nenhum teste ficou de fora" faz grep do nome no `ci.yml`.
+`validate`, porque o check "Nenhum teste ficou de fora" faz grep do nome no `ci.yml`. O Windows
+roda só o boot dos hooks e os guard-rails, em 3 partes: suíte que também precisa valer no Git
+Bash entra à mão na lista do `.github/scripts/ci-windows.sh`.
 
 ## PR que mexe em hook: o replay do corpus
 

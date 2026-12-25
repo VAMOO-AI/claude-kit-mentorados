@@ -616,7 +616,10 @@ jobs:
     # fail-fast desligado: um shard vermelho não cancela os outros, e o log mostra tudo o
     # que falhou de uma vez. O tests/test-ci-shard.sh prova que a união dos shards é a lista
     # inteira e confere que o total abaixo bate com a matriz.
-    timeout-minutes: 15
+    # Era 15. O GitHub conta neste limite também a espera por máquina, que chega em ondas, aos 5
+    # e aos 10 min: quem não pegava nas duas caía aos 15 sem rodar nada. De 23/10 a 25/12/2026
+    # foram 96 jobs, em 49 de 300 runs. Com 60 o job espera; o limite dos testes está no passo.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -627,6 +630,7 @@ jobs:
           fetch-depth: 0
 
       - name: A suíte roda no macOS (shard ${{ matrix.shard }} de 3)
+        timeout-minutes: 15
         run: |
           fail=0
           for t in $(bash .github/scripts/ci-shard.sh "${{ matrix.shard }}" 3); do
