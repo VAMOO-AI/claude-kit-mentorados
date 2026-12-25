@@ -33,9 +33,13 @@ allowed-tools:
   `EnterWorktree` aplica o arquivo. `git worktree add` (fora do Claude Code) não recebe
   `.env*`: não tente `cp` nem `ln` (o deny do kit nega ler `.env`); peça à pessoa para copiar.
   Sintoma da falta: login com **"Failed to fetch"**.
-- **`node_modules`** não vem: `npm install` no worktree. Symlink quebra os binários do `.bin` e
-  faz dois worktrees disputarem o mesmo lock do Playwright. Enquanto ele não existe, `npx`/`bunx`
-  resolve uma versão **de fora do projeto**, sem aviso.
+- **`node_modules`** não vem: `npm install` no worktree. No Mac, se outro worktree do repo (ou o
+  clone principal) já tem o dele, clone em vez de instalar do zero, que o APFS não duplica:
+  `cp -cRp <origem>/node_modules . && npm install --no-save` (medido: 5 MB no lugar de 430, mesma
+  árvore). Só com a pasta ausente no destino, e nunca `npm ci` depois: ele apaga e copia tudo.
+  O `bun install` já clona. Symlink quebra os binários do `.bin` e faz dois worktrees disputarem
+  o mesmo lock do Playwright. Enquanto ele não existe, `npx`/`bunx` resolve uma versão **de fora
+  do projeto**, sem aviso.
 - **`e2e/.runtime-env.json`** (e todo arquivo gerado que guarda porta de dev server) não se
   copia: ressuscita a porta de outro worktree.
 
