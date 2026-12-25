@@ -10,6 +10,17 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.124.2] — 2026-12-25
+
+### Mudado
+
+- **`worktrees`**: no Mac, o `node_modules` de um worktree novo vem por clone de outro worktree (`cp -cRp` + `npm install --no-save`): 5 MB no lugar de 430 num projeto de teste, com a mesma árvore. `npm ci` depois do clone desfaz a economia.
+- **`limpeza-mac`**: com o OrbStack em uso, mede imagem sem container e volume anônimo solto e apaga pela lista conferida. Volume com nome fica.
+
+### Corrigido
+
+- **`limpeza-mac`**: a referência dizia que o espaço do Docker só voltava com `orb stop`. Ele volta na hora.
+
 ## [0.124.1] — 2026-12-25
 
 ### Corrigido
