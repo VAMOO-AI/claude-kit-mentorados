@@ -171,7 +171,9 @@ LOG="${CHECK_CAREFUL_LOG-$HOME/.claude/.cache/check-careful/decisoes.tsv}"
 registra() { # <ask|deny> <regra>
   [ -n "$LOG" ] || return 0
   mkdir -p "${LOG%/*}" 2>/dev/null || return 0
-  printf '%s\t%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "${sid:-?}" "${modo:-?}" "$1" "$2" >> "$LOG" 2>/dev/null || true
+  # No subshell: com o disco cheio, o texto que o printf não gravou sairia na frente do JSON da decisão, e o Claude Code
+  # não lê JSON quebrado.
+  ( printf '%s\t%s\t%s\t%s\t%s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "${sid:-?}" "${modo:-?}" "$1" "$2" ) 2>/dev/null >> "$LOG" || true
 }
 
 # Toda pergunta e toda negação terminam pedindo para não refazer o efeito por outra via
@@ -194,6 +196,11 @@ ms() { printf '%s' "$c" | grep -qE  "$1"; }   # case-sensitive: flags (-f do for
 # separam. Os blocos de rm, push e segredo decidem por segmento — testar no comando inteiro foi o defeito de 29/08 (o -F do heredoc
 # casando com o -f do force). Vale para Bash e PowerShell: o pre-bash.sh entrega os dois.
 segs=$(printf '%s\n' "$c_hd" | awk '{ gsub(/&&|\|\||;|\|/, "\n"); print }')
+# Quebra um texto em linhas, em LINHAS, sem as vazias. Todo laço daqui lê por ela, e nunca por `<<<` ou heredoc: o bash
+# 3.2 do macOS grava os dois num arquivo temporário e, com o disco cheio, o laço não rodava e `rm -rf ~/projetos` e
+# `cat .env` passavam sem pergunta (25/12/2026). Também não abre processo. Prova: tests/test-disco-cheio.sh.
+# shellcheck disable=SC2206  # quebrar por linha é o que se quer; o -f segura o `*`
+linhas() { local IFS=$'\n'; set -f; LINHAS=($1); set +f; }
 desaspa() { local a="$1"; a="${a#[\"\']}"; a="${a%[\"\']}"; printf '%s' "$a"; }
 
 # rm recursivo (0.48.0): o `acceptEdits` aprova `rm` dentro do projeto sem perguntar, e o
@@ -313,11 +320,11 @@ alvo_fora_do_projeto() { # 0 = pergunta; 1 = dentro do projeto, cache/temporári
   alvo_cache_ou_tmp "$a" && return 1
   case "$a" in */.git) return 0 ;; esac
   raizes_projeto
-  while IFS= read -r r; do
-    [ -n "$r" ] || continue
+  linhas "$RAIZES"
+  for r in ${LINHAS[@]+"${LINHAS[@]}"}; do
     [ "$a" = "$r" ] && return 0
     case "$a" in "$r"/*) dentro=1 ;; esac
-  done <<< "$RAIZES"
+  done
   [ "$dentro" = 1 ] && return 1
   return 0
 }
@@ -383,8 +390,8 @@ APAGA='(^|[^A-Za-z0-9_-])(rm|remove-item|ri|del|erase|rd|rmdir)([[:space:]]|$)'
 shopt -s nocasematch
 if [[ $c_hd =~ $APAGA ]]; then
 shopt -u nocasematch
-while IFS= read -r seg; do
-  [ -z "$seg" ] && continue
+linhas "$segs"
+for seg in ${LINHAS[@]+"${LINHAS[@]}"}; do
   case "$seg" in *[![:space:]]*) ;; *) continue ;; esac
   if [ "$so_grave" = 1 ]; then
     seg_cd="${seg#"${seg%%[![:space:]]*}"}"
@@ -407,10 +414,8 @@ while IFS= read -r seg; do
   fi
   pula=0; fim_opcoes=0; alvos=0; ruim=""
   if [ "$so_grave" = 1 ]; then
-    while IFS= read -r w; do
-      [ -n "$w" ] || continue
-      rm_passo "$w" || break
-    done <<< "$(tokens "$resto")"
+    linhas "$(tokens "$resto")"
+    for w in ${LINHAS[@]+"${LINHAS[@]}"}; do rm_passo "$w" || break; done
   else
     for w in $resto; do rm_passo "$w" || break; done
   fi
@@ -419,7 +424,7 @@ while IFS= read -r seg; do
   elif [ -n "$ruim" ]; then
     ask "[cuidado] apagar pasta inteira (rm -r / Remove-Item -Recurse) fora das descartáveis (node_modules, .next, dist, build…): $ruim. O git não devolve arquivo ignorado. Confirme o alvo."
   fi
-done <<< "$segs"
+done
 fi
 shopt -u nocasematch
 
@@ -444,7 +449,8 @@ hotfix=0
 # command, nice, time, timeout N): é o que fica antes do `git` sem mudar o que ele faz.
 segs_cmd=$(printf '%s\n' "$segs" | sed -E 's/^[[:space:]]*(\(|\$\()?[[:space:]]*//; s/^([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+|(rtk|sudo|command|nice|time)[[:space:]]+|timeout[[:space:]]+[0-9]+[smhd]?[[:space:]]+)*//')
 here="${cwd:-.}"
-while IFS= read -r seg; do
+linhas "$segs_cmd"
+for seg in ${LINHAS[@]+"${LINHAS[@]}"}; do
   case "$seg" in
     cd|'cd '|cd$'\t') here="$HOME"; continue ;;
     'cd '*')'*) continue ;;   # `(cd x)`: o cd morre com o subshell
@@ -490,7 +496,7 @@ while IFS= read -r seg; do
   if [ "${#refs[@]}" = 0 ]; then alvo_main "$(branch_de "$dir")" && main=1; fi
   [ "$hotfix" = 1 ] && main=0
   [ "$main" = 1 ] && ask "[cuidado] git push sem destino explícito com a branch atual na main/master: vai direto na main. O fluxo do kit é branch + PR. Confirme."
-done <<< "$segs_cmd"
+done
 ;; esac
 
 # SQL destrutivo: só quando há EXECUTOR. Corpo de heredoc cuja linha de abertura não tem
@@ -612,7 +618,8 @@ barra_env() { # barra_env <trecho> [y]: 0 = o trecho lê ou manda um .env. y: co
 }
 if [[ $c_hd =~ $SEGREDO ]]; then
 barra=0
-while IFS= read -r seg; do barra_env "$seg" && { barra=1; break; }; done <<< "$segs"
+linhas "$segs"
+for seg in ${LINHAS[@]+"${LINHAS[@]}"}; do barra_env "$seg" && { barra=1; break; }; done
 if [ "$barra" = 1 ] && [ "${#c_hd}" -le 20000 ]; then   # o leitor relê o resto da linha a cada aspa: 40 KB custavam 7 s
 # A lista fechada (cabeçalho, 24/12/2026). Só chega aqui o que a regra barraria. O awk devolve os trechos que ainda têm
 # que passar pela regra, com `-` ou `y` na frente, já sem os que a lista absolve; ou V, que mantém a regra.
@@ -773,9 +780,10 @@ lista=$(printf '%s\n\034\n%s\n' "${c_hd//$'\034'/}" "${c//$'\034'/}" | LC_ALL=C 
   }' 2>/dev/null)
 case "$lista" in ''|V*) ;; *)
   barra=0
-  while IFS= read -r seg; do
+  linhas "$lista"
+  for seg in ${LINHAS[@]+"${LINHAS[@]}"}; do
     if [ "${seg:0:1}" = y ]; then barra_env "${seg:1}" y; else barra_env "${seg:1}"; fi && { barra=1; break; }
-  done <<< "$lista" ;;
+  done ;;
 esac
 fi
 if [ "$barra" = 1 ]; then
@@ -1006,11 +1014,12 @@ fi
 # (`xargs grep 'rm -rf'` só procura texto). Passam, como antes: `-delete`, `(cd ~ && find …)` e raiz guardada em variável.
 raiz_fora() { # raiz_fora <o que vem depois do find>: imprime a primeira raiz de fora do projeto
   local w
-  while IFS= read -r w; do
-    case "$w" in ''|-[HLPEXdsx]) continue ;; -*|'('|'!'|\\*) return 1 ;; esac   # acabaram as raízes
+  linhas "$(tokens "${1:0:2000}")"
+  for w in ${LINHAS[@]+"${LINHAS[@]}"}; do
+    case "$w" in -[HLPEXdsx]) continue ;; -*|'('|'!'|\\*) return 1 ;; esac   # acabaram as raízes
     alvo_descartavel "$w" && continue
     alvo_fora_do_projeto "${w%/}/_" && { printf '%s' "$w"; return 0; }
-  done <<< "$(tokens "${1:0:2000}")"
+  done
   return 1
 }
 RM_R="(sudo$E)?([^[:space:]\"']*/)?rm($E-[^[:space:]]+)*$E(-[A-Za-z]*[rR][A-Za-z]*|--recursive)([^A-Za-z-]|\$)"
@@ -1018,16 +1027,17 @@ ACHA_APAGA="$E(-exec(dir)?|-ok(dir)?|xargs($E(-[^[:space:]]+|[0-9]+|\{\}|%))*)$E
 E_FIND="^[({[:space:]]*((then|do|else|if|!|time|sudo|command)$E)*([^[:space:]\"']*/)?find$E(.*)\$"
 if [[ $c_hd == *find* && " $c_hd" =~ $ACHA_APAGA ]]; then
   rm_here="${cwd:-}"; acha=""; raizes_projeto   # aqui fora: dentro do $( ) do laço o git rodaria de novo a cada find
-  while IFS= read -r seg; do
+  linhas "$(printf '%s\n' "$c_hd" | awk '{
+    segue = /\\$/ || (/\|[ \t]*$/ && !/\|\|[ \t]*$/)
+    sub(/\\$/, " "); gsub(/\\;|\047;\047|";"/, " "); gsub(/&&|\|\||;/, "\n"); gsub(/\|/, "\n\002")
+    printf "%s%s", $0, segue ? "" : "\n" }')"
+  for seg in ${LINHAS[@]+"${LINHAS[@]}"}; do
     case "$seg" in $'\002'*) seg="${seg#?}" ;; *) acha="" ;; esac   # \002: veio por pipe do trecho anterior
     seg="${seg#"${seg%%[![:space:]]*}"}"
     case "$seg" in cd|'cd '*|cd$'\t'*) rm_here="$(segue_cd "$seg" "$rm_here")"; continue ;; esac
     [[ $seg =~ $E_FIND ]] && acha="${BASH_REMATCH[4]}"
     [ -n "$acha" ] && [[ " $seg" =~ $ACHA_APAGA ]] && ! [[ $seg =~ $ACHA_GERADA ]] || continue
     ruim="$(raiz_fora "$acha")" && ask "[cuidado] find que apaga o que acha (rm -r) a partir de uma pasta de fora do projeto: $ruim. Aí não tem git que devolva. Confirme o alvo."
-  done <<< "$(printf '%s\n' "$c_hd" | awk '{
-    segue = /\\$/ || (/\|[ \t]*$/ && !/\|\|[ \t]*$/)
-    sub(/\\$/, " "); gsub(/\\;|\047;\047|";"/, " "); gsub(/&&|\|\||;/, "\n"); gsub(/\|/, "\n\002")
-    printf "%s%s", $0, segue ? "" : "\n" }')"
+  done
 fi
 exit 0

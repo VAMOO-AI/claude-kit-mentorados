@@ -131,7 +131,15 @@ else TO=""; fi
 # da SESSÃO: `gh pr merge 75 --repo outra/org` rodado de dentro de outro projeto leria o
 # #75 do projeto errado — falso positivo, e a falha simétrica é pior: PR realmente
 # encadeado em OUTRO repo passaria batido.
-while IFS=$'\t' read -r sel repo_flag; do
+#
+# Sem heredoc nem `<<<`, aqui e na mensagem: o bash 3.2 do macOS grava os dois num arquivo temporário e, com o disco
+# cheio, o laço não rodava e o merge passava (25/12/2026). Prova: tests/test-disco-cheio.sh.
+IFS=$'\n'; set -f
+# shellcheck disable=SC2206  # quebrar por linha é o que se quer
+merges=($alvos)
+unset IFS; set +f
+for merge in "${merges[@]}"; do
+  sel="${merge%%$'\t'*}"; repo_flag="${merge#*$'\t'}"
   num=${sel#\#}
   case "$num$repo_flag" in *'$'*|*'`'*) continue ;; esac
   case "$num" in
@@ -152,8 +160,7 @@ while IFS=$'\t' read -r sel repo_flag; do
 
   case "$num" in *[!0-9]*) rotulo=$num ;; *) rotulo="#$num" ;; esac
   list=$(printf '%s' "$children" | tr '\n' ' ' | sed 's/ $//' | sed -E 's/([0-9]+)/#\1/g')
-cat >&2 <<MSG
-BLOQUEADO pelo hook: o PR $rotulo tem PR(s) encadeado(s) na sua branch ($head): $list
+  printf '%s\n' "BLOQUEADO pelo hook: o PR $rotulo tem PR(s) encadeado(s) na sua branch ($head): $list
 
 Deletar essa branch FECHA esses PRs e eles NÃO REABREM (base de PR fechado é imutável) — só recriando do zero.
 
@@ -164,10 +171,7 @@ Faça nesta ordem:
   3. gh pr edit <filho> --base main
   4. git push origin --delete $head       # agora sim
 
-Override: só com pedido explícito do usuário nesta conversa, depois de mostrar a ele os PRs que fecham — aí prefixe DELETE_BRANCH_OK=1.
-MSG
+Override: só com pedido explícito do usuário nesta conversa, depois de mostrar a ele os PRs que fecham — aí prefixe DELETE_BRANCH_OK=1." >&2
   exit 2
-done <<ALVOS
-$alvos
-ALVOS
+done
 exit 0
