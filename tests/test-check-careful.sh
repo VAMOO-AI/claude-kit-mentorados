@@ -377,7 +377,8 @@ check pass "[$M] variável refeita ou apagada antes do echo"  "$K; ./envia.sh; T
 check pass "[$M] uma chave e echo de outra variável"         "$K; echo \"\$TESTE ok\"" "$REPO_GIT" "$M"
 check pass "[$M] chave pública do front"                     'U=$(grep ^NEXT_PUBLIC_SUPABASE_URL= .env.local | cut -d= -f2-); echo "url: $U"' "$REPO_GIT" "$M"
 check pass "[$M] configuração que não é segredo"             'P=$(grep ^PORT= .env | cut -d= -f2); echo "http://localhost:$P"' "$REPO_GIT" "$M"
-check pass "[$M] nomes das chaves em variável e echo"        "K=\$(grep -oE '^[A-Z_]+' .env); echo \"\$K\"; N=\$(sed 's/=.*//' .env); echo \"\$N\"" "$REPO_GIT" "$M"
+check pass "[$M] chave que o comando não diz qual é"         'K=$1; v=$(grep "^$K=" .env | cut -d= -f2-); echo "$v"' "$REPO_GIT" "$M"
+check pass "[$M] nomes das chaves em variável e echo"       "K=\$(grep -oE '^[A-Z_]+' .env); echo \"\$K\"; N=\$(sed 's/=.*//' .env); echo \"\$N\"" "$REPO_GIT" "$M"
 check pass "[$M] valor mascarado em variável e echo"         "M=\$(sed -E 's/=.+/=***/' .env); echo \"\$M\"" "$REPO_GIT" "$M"
 check pass "[$M] modelo .env.exemplo em variável e echo"     'X=$(cat .env.exemplo); echo "$X"' "$REPO_GIT" "$M"
 # Fora do modo a regra de rede segue como estava (o pedido de 22/11 era só o modo sem

@@ -938,7 +938,10 @@ vaza=$(printf '%s\n' "$c_hd" | LC_ALL=C awk '
   # O padrão pega o arquivo inteiro ou uma chave com nome de segredo. Nome que não diz isso (PORT, DOMAIN) e chave que o
   # próprio app publica não contam.
   function chave(p,   B, n, i, nome) {
-    for (nome in val) gsub("[$][{]?" nome "[}]?", val[nome], p)   # `for k in API_KEY PORT; do grep "^$k=" .env`
+    while (match(p, /[$][{]?[A-Za-z_][A-Za-z0-9_]*[}]?/)) {   # `for k in API_KEY PORT; do grep "^$k=" .env`
+      nome = substr(p, RSTART, RLENGTH); gsub(/[${}]/, "", nome)   # valor que não se conhece vira 0: não é segredo
+      p = substr(p, 1, RSTART - 1) (val[nome] == "" ? 0 : val[nome]) substr(p, RSTART + RLENGTH)
+    }
     gsub(/["\047]/, "", p); p = toupper(p); gsub(/PUBLIC_[(][^()]*[)]/, "PUBLIC_", p); gsub(/\[[^]]*\][*+]?/, "", p)
     if (p ~ /^\^#/) return 0
     if (p !~ /[A-Z0-9$]/) return 1
