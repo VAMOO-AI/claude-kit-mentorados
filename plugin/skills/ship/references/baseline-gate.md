@@ -54,7 +54,7 @@ o range inteiro, parta de onde a branch nasceu:
 `git reset --soft "$(git merge-base origin/<branch padrão> HEAD)"`. Nunca
 `origin/<branch padrão>`: com a main andando, o índice da branch cai em cima da main nova e o
 commit refeito apaga o que outra pessoa mergeou no meio — com o gate em exit 0. Branch já pushada:
-o push seguinte é `--force-with-lease` e pede confirmação da pessoa. Rode o §1b de novo. Se já
+o push seguinte é `--force-with-lease`, que recusa se o remoto andou. Rode o §1b de novo. Se já
 subiu, rotacione o segredo.
 
 O segundo jq lista o que não foi medido, e nenhuma linha é check que falhou. Em todo `--diff`

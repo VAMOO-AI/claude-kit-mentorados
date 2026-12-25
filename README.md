@@ -416,7 +416,7 @@ a release com o bloco daquela versão do `CHANGELOG.md`. Não crie tag na mão.
   Em repositório **público** isso publica a memória: o script não adota nem liga sem
   `--repo-publico-ok`, e o `--checar` antes do commit recusa credencial escrita e repo público.
 - **Implementação grande** (vários sistemas, banco, login, infra, algo sem volta):
-  skill `grilling` + plan mode pra fechar o plano antes de codar → execução →
+  skill `grilling` pra fechar o plano na conversa antes de codar (plan mode só se você pedir) → execução →
   skill `verificacao` antes do "pronto" → `/kit-vamoo:ship` pra commit, PR e deploy.
 - **Modo aprendizado:** diga **"explica"** ou **"modo aula"** e o Claude passa a ensinar
   o porquê de cada coisa, passo a passo (definido no seu CLAUDE.md).

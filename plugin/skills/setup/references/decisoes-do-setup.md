@@ -21,7 +21,7 @@ Lido no passo 1, depois do `--dry-run`: o que o setup faz no `settings.json`, pa
   gravaram: o projeto libera o comando exato no próprio `.claude/settings.json`. Quem
   quer o manual de vez cria `~/.claude/kit-vamoo/manter-modo-manual` e o setup não
   troca mais.
-- **Modo sem perguntas (`--sem-perguntas`), só para quem pede.** A escolha fica em
+- **Modo sem perguntas (`--sem-perguntas`), só com o sim da pessoa.** A escolha fica em
   `~/.claude/kit-vamoo/sem-perguntas` e vale nos setups seguintes. O modo faz três coisas, e
   as três têm de ser ditas:
   1. **Põe `permissions.defaultMode` em `bypassPermissions`** (no app, **Ignorar
@@ -62,7 +62,8 @@ Lido no passo 1, depois do `--dry-run`: o que o setup faz no `settings.json`, pa
 
   Depois de ligado, um setup comum (o da atualização) não força o bypass de novo em quem
   trocou o modo na mão. `--com-perguntas` desliga no mesmo setup: devolve as regras e o modo
-  de permissão de antes.
+  de permissão de antes. Ele também grava `~/.claude/kit-vamoo/com-perguntas`, e com esse
+  arquivo o setup não oferece o modo de novo.
 - **O setup liga o auto-update do kit** (`extraKnownMarketplaces.vamoo-ai.autoUpdate`).
   É o que faz o kit parar de envelhecer na máquina de quem instalou: o Claude
   Code desliga a atualização automática de marketplace de terceiro por padrão, e

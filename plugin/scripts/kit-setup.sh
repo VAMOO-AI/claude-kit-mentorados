@@ -26,7 +26,7 @@
 #
 set -euo pipefail
 
-KIT_VERSION="0.122.0"
+KIT_VERSION="0.123.0"
 PLUGIN_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TPL="$PLUGIN_ROOT/templates"
 CLAUDE_DIR="$HOME/.claude"
@@ -277,6 +277,8 @@ ok "barra de status instalada (diretório, branch, ↑↓, gh, PR, contexto)"
 #   2. as regras `ask` de COMANDO do kit saem e não voltam nas atualizações: regra `ask`
 #      pergunta em qualquer modo, bypass incluso, e a união devolvia as do kit a cada setup;
 #   3. o hook check-careful, que lê o mesmo marcador, pergunta só o gravíssimo.
+# O "não" também fica registrado: o --com-perguntas grava o com-perguntas na mesma pasta, e a
+# skill não oferece o modo de novo a cada atualização.
 # As regras deny não mudam. O marcador guarda, uma chave por linha, o que o --com-perguntas
 # precisa para desfazer só o que o setup fez:
 #   modo=bypass          o setup já pôs o bypass uma vez. Marcador sem a linha é da 0.93.0 e
@@ -286,6 +288,7 @@ ok "barra de status instalada (diretório, branch, ↑↓, gh, PR, contexto)"
 #   modo_anterior=<modo> o modo que o setup trocou pelo bypass (vazio = não havia);
 #   skip_do_kit=1        foi o setup que pôs o skipDangerousModePermissionPrompt.
 SEM_PERG_MARCA="$CLAUDE_DIR/kit-vamoo/sem-perguntas"
+COM_PERG_MARCA="$CLAUDE_DIR/kit-vamoo/com-perguntas"
 marca_valor() { # <chave> → valor da linha chave=valor do marcador ("" se não há)
   local l
   [ -f "$SEM_PERG_MARCA" ] || return 0
@@ -337,13 +340,17 @@ case "$PERGUNTAS" in
     SEM_PERG=1; MODO_BYPASS=forcar
     if [ "$DRY" -eq 1 ]; then echo "  [dry-run] ligaria o modo sem perguntas (gravaria ~/.claude/kit-vamoo/sem-perguntas e poria o modo de permissão em bypassPermissions)"
     elif [ "$SEM_NODE" -eq 1 ]; then warn "sem node o modo sem perguntas não é ligado: o marcador só vale com o merge do settings.json."
-    elif [ ! -f "$SEM_PERG_MARCA" ]; then mkdir -p "$CLAUDE_DIR/kit-vamoo"; printf 'ligado em %s pelo kit-setup.sh --sem-perguntas\n' "$STAMP" > "$SEM_PERG_MARCA"; fi ;;
+    elif [ ! -f "$SEM_PERG_MARCA" ]; then mkdir -p "$CLAUDE_DIR/kit-vamoo"; printf 'ligado em %s pelo kit-setup.sh --sem-perguntas\n' "$STAMP" > "$SEM_PERG_MARCA"; fi
+    [ "$DRY" -eq 1 ] || [ "$SEM_NODE" -eq 1 ] || rm -f "$COM_PERG_MARCA" ;;
   com-perguntas)
     if marca_tem modo_anterior; then SAI_BYPASS="--sai-do-bypass=$(marca_valor modo_anterior)"; fi
     [ "$(marca_valor skip_do_kit)" = 1 ] && TIRA_SKIP=1
     SEM_PERG=0; MODO_BYPASS=""
     if [ "$DRY" -eq 1 ]; then echo "  [dry-run] desligaria o modo sem perguntas (apagaria ~/.claude/kit-vamoo/sem-perguntas e devolveria o modo de permissão de antes)"
-    else rm -f "$SEM_PERG_MARCA"; fi ;;
+    else
+      rm -f "$SEM_PERG_MARCA"; mkdir -p "$CLAUDE_DIR/kit-vamoo"
+      printf 'escolhido em %s pelo kit-setup.sh --com-perguntas\n' "$STAMP" > "$COM_PERG_MARCA"
+    fi ;;
 esac
 backup "settings.json"
 if [ "$DRY" -eq 1 ]; then

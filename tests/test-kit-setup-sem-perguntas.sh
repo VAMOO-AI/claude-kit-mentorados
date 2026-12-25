@@ -13,7 +13,8 @@
 #       e a saída diz o que deixa de pedir confirmação, o que ainda pergunta, o que continua
 #       barrado e o que falta fazer no app de desktop;
 #   (c) o setup seguinte, sem opção, mantém o modo (é o caso da atualização);
-#   (d) --com-perguntas devolve as regras e o modo de antes e tira o marcador;
+#   (d) --com-perguntas devolve as regras e o modo de antes, tira o marcador e registra o "não"
+#       em kit-vamoo/com-perguntas, que sai quando a pessoa liga o modo;
 #   (e) --dry-run não grava marcador nem mexe no settings; as duas opções juntas saem com 2;
 #   (f) quem troca o modo na mão depois de ligar não é forçado de volta num setup comum;
 #   (g) marcador da 0.93.0 (sem a linha modo=bypass) migra para o bypass uma vez;
@@ -71,6 +72,7 @@ process.stdout.write(JSON.stringify(s, null, 2) + '\n');" < "$1/.claude/settings
   mv "$1/.claude/settings.novo.json" "$1/.claude/settings.json"
 }
 MARCA=".claude/kit-vamoo/sem-perguntas"
+NAO='.claude/kit-vamoo/com-perguntas'
 marca_tem() { # marca_tem <home> <linha exata> <descrição>
   if grep -qxF -- "$2" "$1/$MARCA" 2>/dev/null; then ok "$3"
   else falha "$3 — o marcador não tem a linha: $2 (tem: $(tr '\n' ';' < "$1/$MARCA" 2>/dev/null))"; fi
@@ -134,11 +136,13 @@ echo "== (d) --com-perguntas devolve as regras =="
 roda_setup "$A" --com-perguntas || falha "setup --com-perguntas saiu com erro: $(tail -5 "$A.log")"
 igual "as regras ask de comando do kit voltam, todas" "$(conta "$A" '(p.ask || []).filter(cmd).length')" "$N_CMD"
 [ ! -e "$A/$MARCA" ] && ok "o marcador sai" || falha "o marcador ficou depois do --com-perguntas"
+[ -f "$A/$NAO" ] && ok "o não fica registrado em ~/$NAO" || falha "o --com-perguntas não registrou a escolha"
 igual "o modo de permissão volta ao de antes" "$(conta "$A" 'p.defaultMode')" 'auto'
 igual "o skip que o kit pôs sai" "$(topo "$A" 's.skipDangerousModePermissionPrompt === undefined')" 'true'
 igual "o deny continua o mesmo" "$(conta "$A" 'JSON.stringify(p.deny)')" "$DENY_A"
 roda_setup "$A"
 igual "o setup seguinte fica com as perguntas" "$(conta "$A" '(p.ask || []).filter(cmd).length')" "$N_CMD"
+[ -f "$A/$NAO" ] && ok "…e o não continua registrado" || falha "o setup seguinte apagou o registro do não"
 grep -q 'Modo sem perguntas LIGADO' "$A.log" && falha "desligado, a saída ainda diz LIGADO" || ok "desligado, a saída não diz LIGADO"
 
 echo "== (e) instalação nova, --dry-run e opções em conflito =="
@@ -153,6 +157,9 @@ echo '{ "permissions": { "ask": ["Bash(git stash drop *)"] } }' > "$C/.claude/se
 cp "$C/.claude/settings.json" "$TMP/c-antes.json"
 roda_setup "$C" --dry-run --sem-perguntas || falha "dry-run saiu com erro: $(tail -5 "$C.log")"
 [ ! -e "$C/$MARCA" ] && ok "--dry-run não grava o marcador" || falha "--dry-run gravou o marcador"
+roda_setup "$C" --dry-run --com-perguntas || falha "dry-run do --com-perguntas saiu com erro: $(tail -5 "$C.log")"
+[ ! -e "$C/$NAO" ] && ok "--dry-run não registra o não" || falha "--dry-run gravou o com-perguntas"
+roda_setup "$C" --dry-run --sem-perguntas
 cmp -s "$C/.claude/settings.json" "$TMP/c-antes.json" && ok "--dry-run não mexe no settings" || falha "--dry-run alterou o settings"
 diz "$C" 'sem perguntas' "--dry-run mostra que ligaria o modo"
 diz "$C" 'bypassPermissions' "--dry-run diz que poria o bypass"
@@ -190,7 +197,9 @@ igual "depois de migrar, o modo escolhido na mão fica" "$(conta "$G" 'p.default
 echo "== (h) quem já estava em bypass continua nele =="
 H="$TMP/h"; mkdir -p "$H/.claude"
 echo '{ "skipDangerousModePermissionPrompt": true, "permissions": { "defaultMode": "bypassPermissions" } }' > "$H/.claude/settings.json"
+mkdir -p "$H/.claude/kit-vamoo"; : > "$H/$NAO"
 roda_setup "$H" --sem-perguntas || falha "--sem-perguntas em H saiu com erro: $(tail -5 "$H.log")"
+[ ! -e "$H/$NAO" ] && ok "ligar o modo tira o registro do não" || falha "o com-perguntas ficou depois do --sem-perguntas"
 roda_setup "$H" --com-perguntas || falha "--com-perguntas em H saiu com erro: $(tail -5 "$H.log")"
 igual "bypass que já era da pessoa fica depois do --com-perguntas" "$(conta "$H" 'p.defaultMode')" 'bypassPermissions'
 igual "…e o skip dela também" "$(topo "$H" 's.skipDangerousModePermissionPrompt')" 'true'

@@ -23,7 +23,7 @@ Não troque a guarda do `headRefOid` por `git diff origin/main`: é a armadilha 
 
 - **Alguma guarda falhou** → não remova. Relatório: `worktree: mantido (motivo)`.
 - **Todas verdes, sem pedido de limpeza** → relatório: `worktree: removível (prova verde)`, e
-  pergunte. Quem está aprendendo não sabe o que some junto com um worktree.
+  pergunte.
 - **Todas verdes, com o pedido** (a pessoa disse "ship e limpa", ou o `CLAUDE.md` dela ou o
   `AGENTS.md`/`deploy.md` do projeto diz que a ship fecha o worktree) → remova via `ExitWorktree`
   com `action: "remove"`.

@@ -79,9 +79,13 @@ caminho por linha, relativo a `~/.claude`, glob simples) **antes** de rodar sem
   nunca escolheu continua no curto. Pergunte qual a pessoa prefere e acrescente
   `--statusline painel` ou `--statusline curto` aos dois comandos acima. A escolha fica em
   `~/.claude/statusline-modo` e vale até ela rodar o setup com a outra.
-- **Modo sem perguntas, só para quem pedir.** Se a pessoa chamou a skill com `--sem-perguntas`
-  ou `--com-perguntas`, ou pediu para o kit parar de pedir confirmação, acrescente a opção aos
-  dois comandos acima. Não ofereça por conta própria. O modo põe o modo de permissão em
+- **Modo sem perguntas: ofereça, e só ligue com o sim.** Se `~/.claude/kit-vamoo/` não tem
+  `sem-perguntas`, `com-perguntas`, `manter-modo-manual` nem `manter-accept-edits` e a pessoa
+  não disse o que prefere, pergunte junto com a barra de status se ela quer trabalhar sem ser
+  perguntada. Diga na pergunta que o Claude passa a rodar comando sem pedir "Permitir" e que só
+  o que não tem volta pergunta. Acrescente aos dois comandos acima `--sem-perguntas` com o sim e
+  `--com-perguntas` com o não: a escolha fica gravada e o próximo setup não pergunta de novo.
+  Quem chamou a skill com uma das duas já escolheu. O modo põe o modo de permissão em
   `bypassPermissions` (**Ignorar permissões**), tira as regras `ask` de comando e deixa só o
   que não tem volta perguntando. Antes de rodar sem `--dry-run`, leia para ela, de
   [references/decisoes-do-setup.md](references/decisoes-do-setup.md), o que deixa de pedir
