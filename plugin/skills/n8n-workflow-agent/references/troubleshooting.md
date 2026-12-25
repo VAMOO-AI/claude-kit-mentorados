@@ -16,11 +16,11 @@ Para rodar isso como suíte de regressão, com lead simulado conversando por mui
 
 ⚠️ **Campos de data no payload: use o formato do provider (ISO/string), NÃO epoch-millis numérico**. Um Switch/IF que compara o campo como `dateTime` (ex.: debounce `tempo before $now.minus(Ns)`) quebra com `Conversion error: the string '...' can't be converted to a dateTime`. É bug do **payload de teste**, não do workflow — em produção o provider manda o formato certo. Sintoma: a execução de teste passa pelo dedup/normaliza e morre num Switch de tempo.
 
-### Continuidade/saudação: derive de fonte PERSISTENTE, nunca de `staticData` volátil
+### Continuidade/saudação: derive do histórico no banco, nunca de `staticData`
 
-Bug clássico (o cliente reporta que o agente "re-saúda como se zerasse a janela"): o flag "já cumprimentei" (`saudacao_enviada`) vinha do `convState` em `$getWorkflowStaticData` (volátil — sofre race entre turnos rápidos E some em restart do n8n) + o "Resumir Histórico (OpenAI)" retornava `SEM_HISTORICO` mesmo havendo mensagens. Resultado: o agente "esquece" que já falou e se reapresenta no meio da conversa.
+Bug clássico (o cliente reporta que o agente "re-saúda como se zerasse a janela"): o flag "já cumprimentei" (`saudacao_enviada`) vinha do `convState` em `$getWorkflowStaticData` (sobrevive a restart, mas perde escrita entre turnos rápidos: ver `messaging-patterns.md` § O que o `staticData` guarda) + o "Resumir Histórico (OpenAI)" retornava `SEM_HISTORICO` mesmo havendo mensagens. Resultado: o agente "esquece" que já falou e se reapresenta no meio da conversa.
 
-**FIX:** dar ao agente um sinal de continuidade **determinístico** lido do **histórico persistente** (a tabela `<agente>_messages` via o node "Memória Antiga"): no node que monta a entrada, `var histCount = $('Memória Antiga').all().length; var jaConversou = histCount > 1;` e injete no prompt uma linha que força "se há histórico → é PROIBIDO se reapresentar". Não confie só no buffer de N turnos (some após N) nem no staticData (volátil). `<agente>_messages` grava cedo e sobrevive a restart, então `histCount` é a fonte robusta.
+**FIX:** dar ao agente um sinal de continuidade **determinístico** lido do **histórico persistente** (a tabela `<agente>_messages` via o node "Memória Antiga"): no node que monta a entrada, `var histCount = $('Memória Antiga').all().length; var jaConversou = histCount > 1;` e injete no prompt uma linha que força "se há histórico → é PROIBIDO se reapresentar". Não confie só no buffer de N turnos (some após N) nem no staticData (só grava no fim da execução, e a última a terminar vence). `<agente>_messages` grava cedo, uma linha por mensagem, então `histCount` é a fonte robusta.
 
 ⚠️ **`> 1`, NÃO `> 0` (bug real):** se o node "Log Entrada" (INSERT da msg atual em `<agente>_messages`) roda ANTES do "Memória Antiga" (`Log Entrada → Memória Antiga`), o `histCount` JÁ inclui o turno atual. Com `> 0` o `jaConversou` fica SEMPRE true → o agente **nunca se apresenta, nem ao lead novo** (1ª msg → histCount=1). Use `> 1` (existe histórico ALÉM do turno atual) — ou leia Memória Antiga ANTES do Log Entrada. O mesmo +1 contamina o gate de qualquer prepend "[conversa já em andamento]".
 
@@ -39,7 +39,7 @@ Bug clássico (o cliente reporta que o agente "re-saúda como se zerasse a janel
 | Erro | Solução |
 |---|---|
 | PUT workflow sem `name` | Sempre inclua `wf.name` |
-| `settings` com props extras | Só `{ executionOrder: 'v1' }` |
+| PUT dá 400 por chave extra em `settings`, ou apaga `timezone`/`errorWorkflow` | Filtre `wf.settings` pelas chaves aceitas, sem recriar só com `executionOrder`; ver `n8n-api.md` § PUT Payload |
 | Template literal aninhado em Code Node (crase dentro do `${}`) | Array + `join`; o simples roda |
 | Chatwoot webhook loop | `private: true` (nota interna) ou, para outgoing público, `source_id: n8n-...` + filtro no Processar Evento Chatwoot |
 | Chatwoot labels sobrescritos | GET labels → union → POST (merge semântico) |
@@ -84,7 +84,7 @@ Bug clássico (o cliente reporta que o agente "re-saúda como se zerasse a janel
 | `queryReplacement` desalinha params / messageId numa coluna timestamp / texto truncado na vírgula / **cron reenvia (flood)** | CSV split por vírgula quebra com QUALQUER texto livre. Trocar `={{a}},={{b}}` por ARRAY `={{ [a, b] }}` (mantém executeQuery) ou `operation:insert`+defineBelow |
 | Schedule trigger não dispara após PUT, mas webhook dá 404 | Schedule de workflow NOVO ativado **via API DISPARA** (≠ webhook). Use isso p/ rodar SQL/DDL ad-hoc via workflow schedule temp quando não há connection Postgres local |
 | Precisa rodar DDL/SQL mas não tem `SUPABASE_DB_URL` local | Workflow temp `Schedule(1min)→Postgres(executeQuery)` c/ a cred do n8n; multi-statement terminando em SELECT (CREATE/UPDATE 0-rows trava o encadeamento) |
-| Agente re-saúda "como se zerasse a janela" no meio da conversa | Continuidade vinha de `staticData` volátil + Resumir Histórico=SEM_HISTORICO. Derivar `jaConversou` do histórico PERSISTENTE (`$('Memória Antiga').all().length > 1` quando o Log Entrada grava antes — ver § Continuidade/saudação) e forçar no prompt |
+| Agente re-saúda "como se zerasse a janela" no meio da conversa | Continuidade vinha de `staticData` (perde escrita entre turnos rápidos) + Resumir Histórico=SEM_HISTORICO. Derivar `jaConversou` do histórico PERSISTENTE (`$('Memória Antiga').all().length > 1` quando o Log Entrada grava antes — ver § Continuidade/saudação) e forçar no prompt |
 | Testar bug do agente sem mandar msg a ninguém | Injetar payload no webhook com número DDD `00` (inválido); o agente processa, o `/send` falha, inspeciona Guard flags via `/executions?includeData`. Testar saudação exige conversa LONGA (>buffer) e espaçar > tempo de processamento (evitar race) |
 
 ---
