@@ -175,8 +175,9 @@ PENDENTE:
 
 ## 4. OrbStack
 
-`orb stop` encolhe o disco da VM; a remoção completa, com o app já desinstalado e o OK da
-pessoa, está em [references/orbstack.md](references/orbstack.md).
+Com o app em uso, o que pesa é imagem sem container e volume solto, que o `docker rm -f` deixa
+para trás; com o app já desinstalado, cabe a remoção completa. **Leia
+[references/orbstack.md](references/orbstack.md)** antes: os dois pedem o OK da pessoa.
 
 ## 5. Relatório
 
