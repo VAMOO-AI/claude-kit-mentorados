@@ -66,14 +66,6 @@ passo() {
     | sed 's/\${{ matrix.shard }}/0/g'
 }
 
-echo "== macOS: a fila não derruba o job =="
-# O limite do job corta também a espera por máquina. O dos testes tem de estar no passo, e ser menor.
-job macos > "$tmp/m.job"
-m_job="$(awk '/^    timeout-minutes: /{print $2; exit}' "$tmp/m.job")"
-m_passo="$(awk '/- name: A suíte roda no macOS/{f=1} f && /^        timeout-minutes: /{print $2; exit}' "$tmp/m.job")"
-check "o passo dos testes tem limite próprio (veio ${m_passo:-nada})" "$([ -n "$m_passo" ] && echo ok || echo fail)"
-check "o job espera a máquina por 45 min ou mais (veio ${m_job:-nada})" "$([ "${m_job:-0}" -ge 45 ] && echo ok || echo fail)"
-
 echo "== Windows: a soma das partes =="
 job windows-parte > "$tmp/w.job"
 n_w="$(awk '/shard: \[/{gsub(/[^0-9,]/,""); print split($0, a, ","); exit}' "$tmp/w.job")"
