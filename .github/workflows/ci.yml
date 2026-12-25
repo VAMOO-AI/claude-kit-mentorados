@@ -680,7 +680,6 @@ jobs:
           EVENTO: ${{ github.event_name }}
           BASE: ${{ github.base_ref }}
         run: |
-          if [ "${{ matrix.shard }}" = 1 ]; then echo "::error::quebrada de propósito"; exit 1; fi; exit 0
           # Primeiro numa variável: dentro do for, erro do script viraria parte verde sem rodar
           # nada. E for, não while read: a suíte leria o resto da lista pelo stdin.
           passadas="$(bash .github/scripts/ci-windows.sh "${{ matrix.shard }}" 3)"
