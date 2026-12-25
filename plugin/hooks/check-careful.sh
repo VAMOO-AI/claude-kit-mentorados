@@ -1009,7 +1009,7 @@ RM_R="(sudo$E)?([^[:space:]\"']*/)?rm($E-[^[:space:]]+)*$E(-[A-Za-z]*[rR][A-Za-z
 ACHA_APAGA="$E(-exec(dir)?|-ok(dir)?|xargs($E(-[^[:space:]]+|[0-9]+|\{\}|%))*)$E($RM_R|([^[:space:]\"']*/)?(ba|z|da)?sh$E-c$E[\"']$RM_R)"
 E_FIND="^[({[:space:]]*((then|do|else|if|!|time|sudo|command)$E)*([^[:space:]\"']*/)?find$E(.*)\$"
 if [[ $c_hd == *find* && " $c_hd" =~ $ACHA_APAGA ]]; then
-  rm_here="${cwd:-}"; acha=""
+  rm_here="${cwd:-}"; acha=""; raizes_projeto   # aqui fora: dentro do $( ) do laço o git rodaria de novo a cada find
   while IFS= read -r seg; do
     case "$seg" in $'\002'*) seg="${seg#?}" ;; *) acha="" ;; esac   # \002: veio por pipe do trecho anterior
     seg="${seg#"${seg%%[![:space:]]*}"}"
