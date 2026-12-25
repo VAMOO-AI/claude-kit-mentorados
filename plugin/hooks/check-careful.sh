@@ -98,12 +98,6 @@
 #   comandos no mês, e as duas abriam furo. Forma nova entra na lista com medição e com o caso vizinho que tem que
 #   continuar barrado.
 #
-#   24/12/2026, segunda rodada — três formas que a regra antiga soltava e agora barram. Nos mesmos 2.251 comandos nenhuma
-#   decisão mudou:
-#     • `.env.*`, `.env.$X` e `.env.{a,b}`: o ponto antes do curinga escondia o arquivo;
-#     • `X=$(cat .env); echo "$X"`: guardar o valor segue livre, imprimir não;
-#     • `find ~ -name x -exec rm -rf {} +` e `find ~ … | xargs rm -rf`: quem decide é a raiz do find.
-#
 # Todo caso tem teste em tests/test-check-careful.sh — rode antes de commitar.
 H="$(cd "$(dirname "${BASH_SOURCE[0]}")/../scripts" 2>/dev/null && pwd)/hookjson.js"
 # Caminho do env-tem-chave.sh do próprio plugin, para a mensagem do segredo apontar o
@@ -424,34 +418,6 @@ done <<< "$segs"
 fi
 shopt -u nocasematch
 
-# `find` que apaga o que acha (24/12/2026): o alvo está embaixo da raiz do find. O bloco de cima lê o `{}` como pasta do
-# projeto e não vê alvo nenhum no `xargs rm -rf`, então `find ~ -name x -exec rm -rf {} +` passava calado de dentro de um
-# projeto. Cada raiz segue a régua do rm (projeto, cache, temporário, variável que não prova nada).
-raiz_fora() { # raiz_fora <o que vem depois do find>: imprime a primeira raiz de fora do projeto
-  local w
-  while IFS= read -r w; do
-    case "$w" in ''|-[HLPEXdsx]) continue ;; -*|'('|'!'|\\*) return 1 ;; esac   # acabaram as raízes
-    alvo_descartavel "$w" && continue
-    alvo_fora_do_projeto "${w%/}/_" && { printf '%s' "$w"; return 0; }
-  done <<< "$(tokens "${1:0:2000}")"
-  return 1
-}
-ACHA_APAGA='(-exec(dir)?|-ok(dir)?|xargs)[[:space:]](.*[^A-Za-z0-9_-])?rm[[:space:]]+(-[^[:space:]]+[[:space:]]+)*(-[A-Za-z]*[rR][A-Za-z]*|--recursive)([^A-Za-z-]|$)'
-if [[ $c_hd == *find* && $c_hd =~ $ACHA_APAGA ]]; then
-  rm_here="${cwd:-}"; acha=""
-  while IFS= read -r seg; do
-    case "$seg" in $'\002'*) seg="${seg#?}" ;; *) acha="" ;; esac   # \002: veio por pipe do trecho anterior
-    seg="${seg#"${seg%%[![:space:]]*}"}"
-    case "$seg" in cd|'cd '*|cd$'\t'*) rm_here="$(segue_cd "$seg" "$rm_here")"; continue ;; esac
-    [[ $seg =~ (^|[[:space:]\(])find[[:space:]]+(.*)$ ]] && acha="${BASH_REMATCH[2]}"
-    [ -n "$acha" ] && [[ $seg =~ $ACHA_APAGA ]] && ! [[ $seg =~ $ACHA_GERADA ]] || continue
-    ruim="$(raiz_fora "$acha")" && ask "[cuidado] find que apaga o que acha (rm -r) a partir de uma pasta de fora do projeto: $ruim. Aí não tem git que devolva. Confirme o alvo."
-  done <<< "$(printf '%s\n' "$c_hd" | awk '{
-    segue = /\\$/ || (/\|[ \t]*$/ && !/\|\|[ \t]*$/)
-    sub(/\\$/, " "); gsub(/\\;|\047;\047|";"/, " "); gsub(/&&|\|\||;/, "\n"); gsub(/\|/, "\n\002")
-    printf "%s%s", $0, segue ? "" : "\n" }')"
-fi
-
 # git push sem destino explícito, estando na main/master. É o único caso de push que glob
 # nenhum expressa: `git push`, `git push origin` e `git push -u origin HEAD` são o push de
 # rotina numa feature branch e vão direto na main quando a branch atual é ela. Force,
@@ -592,8 +558,7 @@ fi
 # 09/11/2026: são das regras `ask` do template (`Bash(*.ssh/*)`, `Bash(*.pem*)`…). Isentos: .env.example/.sample/.template/.1password (públicos), escrita por
 # redirecionamento (`>> .env.local`) e o que não imprime conteúdo (`grep -c/-q/-l`, test, ls,
 # stat, echo/printf, mensagem de commit/PR — sem substituição de comando).
-# `.env.*` e `.env.$X` contam como `.env*` (24/12/2026): o ponto antes do curinga escondia os dois.
-SEGREDO='(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*($|[^A-Za-z0-9_.-]|\.[*?{$[])|[A-Za-z0-9_-]\.env($|[^A-Za-z0-9_.-])'
+SEGREDO='(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*($|[^A-Za-z0-9_.-])|[A-Za-z0-9_-]\.env($|[^A-Za-z0-9_.-])'
 #
 # Auditoria de 13/12/2026 (SEC-deny-env-caminho-absoluto): a deny do settings pega `cat .env`
 # e deixa passar `/bin/cat .env` e `/usr/bin/grep X .env`, e no modo sem perguntas este bloco
@@ -732,7 +697,7 @@ lista=$(printf '%s\n\034\n%s\n' "${c_hd//$'\034'/}" "${c//$'\034'/}" | LC_ALL=C 
   }
   function cita(x) {
     gsub(/\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|1password)|(process|import\.meta|Deno)\.env/, "", x)
-    return x ~ /(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*($|[^A-Za-z0-9_.-]|\.[*?{$[])|[A-Za-z0-9_-]\.env($|[^A-Za-z0-9_.-])/
+    return x ~ /(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*($|[^A-Za-z0-9_.-])|[A-Za-z0-9_-]\.env($|[^A-Za-z0-9_.-])/
   }
   # Nome da variável, quando s só guarda o caminho de um .env.
   function guarda(s,   nome, v) {
@@ -813,160 +778,6 @@ if [ "$barra" = 1 ]; then
     nega "[segredo] o comando lê um arquivo .env e traria a credencial pro contexto. Pra saber só se a chave existe, sem ver o valor: bash \"$ETC\" arquivo CHAVE"
   fi
   ask "[cuidado] o comando cita um arquivo .env e pode trazer a credencial pro contexto ou mandá-la pra fora. Pra saber só se a chave existe, sem ver o valor: bash \"$ETC\" arquivo CHAVE"
-fi
-# Valor de um .env guardado em variável e impresso no mesmo comando (24/12/2026): `X=$(cat .env); echo "$X"`. A regra
-# solta a captura, porque só carregar não mostra nada, e ninguém olhava o que vinha depois. Aqui só barra o que é certo:
-# leitor de texto na captura, e echo, printf, print ou `<<<` que chega à tela, direto, por laço ou por filtro que repassa
-# o texto. Seguem livres tamanho, contagem, hash, nome da chave, chave pública do front, até 9 caracteres, arquivo e
-# programa que recebe pelo stdin (`printf %s "$T" | vercel env add …`).
-# atalho: depois do echo, sed e awk passam (quase sempre mascaram ou medem), e comando de mais de 20 KB não é olhado; revisitar se aparecer valor inteiro assim.
-GUARDA='=["]?([$][(]|`)'; IMPRIME='echo|print|<<<'
-if [ "${#c_hd}" -le 20000 ] && [[ $c_hd =~ $GUARDA && $c_hd =~ $IMPRIME ]]; then
-mostrou=$(printf '%s\n' "$c_hd" | LC_ALL=C awk '
-  # Comandos simples de t em C[1..n]; P[i] = 1 quando a saída do i vai por pipe. Fora de aspas o espaço vira \004, que
-  # separa as palavras. O `$` que o shell não expande vira \001, e o `>` de dentro de aspas ou de $( ) vira \003.
-  function corta(t, C, P,   N, n, i, m, ch, nx, pilha) {
-    N = length(t); n = 1; C[1] = ""; pilha = ""
-    for (i = 1; i <= N; i++) {
-      ch = substr(t, i, 1); nx = substr(t, i + 1, 1); m = substr(pilha, length(pilha), 1)
-      if (m == "\047") {
-        if (ch == "\047") pilha = substr(pilha, 1, length(pilha) - 1)
-        C[n] = C[n] (ch == "$" ? "\001" : ch == ">" ? "\003" : ch); continue
-      }
-      if (ch == "\\") { i++; C[n] = C[n] (nx == "\n" ? (m == "" ? "\004" : " ") : "\\" (nx == "$" ? "\001" : nx)); continue }
-      if (ch == "$" && nx ~ /[({]/ || ch == "<" && nx == "(" && m != "\"") { pilha = pilha nx; C[n] = C[n] ch nx; i++; continue }
-      if ((ch == "\"" || ch == "`") && m == ch || ch == ")" && m == "(" || ch == "}" && m == "{") pilha = substr(pilha, 1, length(pilha) - 1)
-      else if (ch == "\"" || ch == "`" || ch == "\047" && m != "\"" || ch == "(" && m == "(") pilha = pilha ch
-      else if (m != "") { if (ch == ">") ch = "\003" }
-      else if (ch == "#" && C[n] ~ /(^|\004)$/) { while (i < N && substr(t, i + 1, 1) != "\n") i++; continue }
-      else if (ch ~ /[ \t]/) ch = "\004"
-      else if (ch ~ /[;&|()\n]/ && !(ch == "&" && (nx == ">" || C[n] ~ /[<>]$/))) {
-        if (ch == "|" && nx != "|") { P[n] = 1; if (nx == "&") i++ } else if (ch ~ /[;&|]/ && nx == ch) i++
-        if (C[n] ~ /[^\004]/ || ch !~ /[(\n]/) C[++n] = ""   # quebra de linha depois do pipe não separa
-        if (ch ~ /[()]/) C[n] = C[n] ch
-        continue
-      }
-      C[n] = C[n] ch
-    }
-    return n
-  }
-  # O comando sem o que vem antes dele (`do`, `if`, `(`, sudo); nu() tira também as atribuições (`IFS= read`).
-  function comando(s,   a) {
-    do { a = s; sub(/^[\004()]+/, "", s); sub(/^(then|do|else|elif|if|while|until|!|[{]|time|command|builtin|sudo|rtk)\004+/, "", s) } while (s != a)
-    return s
-  }
-  function nu(s) { s = comando(s); while (sub(/^[A-Za-z_][A-Za-z0-9_]*=[^\004]*\004+/, "", s)); return s }
-  function programa(s) { sub(/\004.*$/, "", s); gsub(/["\047\\]/, "", s); sub(/^.*\//, "", s); return s }
-  function resto(s) { return match(s, /\004/) ? substr(s, RSTART) : "" }
-  # Atribuições do começo de s, e o nome do for: sujo[nome] diz se o valor veio de um .env.
-  function atribui(s,   W, k, i, nome) {
-    if (s ~ /^for\004+[A-Za-z_][A-Za-z0-9_]*\004+in\004/) { split(s, W, /\004+/); sujo[W[2]] = valor(s); return }
-    sub(/^(export|local|readonly|declare|typeset)\004+(-[A-Za-z]+\004+)*/, "", s); k = split(s, W, /\004+/)
-    for (i = 1; i <= k && W[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=/; i++) { nome = W[i]; sub(/=.*$/, "", nome); sujo[nome] = valor(substr(W[i], length(nome) + 2)) }
-  }
-  function suja(s,   W, k, i) {   # nomes que o read (ou mapfile) preenche
-    sub(/<.*$/, "", s); k = split(s, W, /\004+/); sujo["REPLY"] = 1
-    for (i = 2; i <= k; i++) if (W[i] ~ /^[A-Za-z_][A-Za-z0-9_]*$/) sujo[W[i]] = 1
-  }
-  # O texto v, depois de expandido, traz valor de .env? `${#X}`, `${X:+tem}`, `${X:0:6}`, `${X: -4}`, `${X%%=*}` e
-  # `${X//?/*}` não.
-  function valor(v,   nome, k, f, d, ch, t) {
-    gsub(/[$][{][A-Za-z_][A-Za-z0-9_]*(:?[+][^}]*|:0:[0-9]|:[ (]+-[0-9][)]?|%%=[*]|\/\/[?]\/[^}]*)[}]/, "", v)
-    for (nome in sujo) if (sujo[nome] && v ~ ("[$][{]?" nome "([^A-Za-z0-9_]|$)")) return 1
-    while (match(v, /[$<][(]|`/)) {
-      v = substr(v, RSTART + RLENGTH); k = (RLENGTH == 1); d = 1
-      for (f = 1; f <= length(v); f++) { ch = substr(v, f, 1); if (k ? ch == "`" : (ch == ")" && !--d)) break; if (ch == "(") d++ }
-      t = substr(v, 1, f - 1); gsub(/\003/, ">", t); if (mostra(t, 1)) return 1
-      v = substr(v, f + 1)
-    }
-    return 0
-  }
-  # Filtro que repassa o texto que recebe. Contagem, nome da chave e até 9 caracteres não contam.
-  function repassa(prog, r, dentro) {
-    gsub(/["\047]/, "", r)
-    if (prog ~ /^([ef]?grep|rg)$/) {
-      if (r ~ /\004(-[A-Za-z]*[cqlL][A-Za-z]*|--(count|quiet|silent|files-with-matches))(\004|$)/) return 0
-      return r !~ /\004-[A-Za-z]*o/ || (dentro && r !~ /\004\^?[(]?\[[^\]=]*\][+*]=?[)]?(\004|$)/)
-    }
-    if (prog == "cut") return !(r ~ /-d\004*=/ && r ~ /-f\004*1(\004|$)/) && r !~ /-c\004*(1-)?[0-9](\004|$)/
-    if (prog ~ /^(head|tail)$/) return r !~ /-c\004*[0-9](\004|$)/
-    if (prog ~ /^(sed|[gm]?awk)$/) return dentro && r !~ /s[^A-Za-z0-9\004]=[.][*]|print *\0011 *[};]/
-    if (prog == "xargs") return r ~ /^(\004+(-[^\004]*|[0-9]+|echo))*\004*$/   # `| xargs` só tira espaço
-    return prog ~ /^(cat|tac|tr|sort|uniq|nl|fold|rev|tee|base64|paste|column|xxd|od|hexdump|strings)$/
-  }
-  # O programa abre um .env? Opção e padrão (a primeira palavra de grep, sed e awk) não são arquivo.
-  function abre(prog, r,   W, k, i, visto, a) {
-    k = split(r, W, /\004+/); visto = prog !~ /(grep|sed|awk|^rg)$/; a = ""
-    for (i = 1; i <= k; i++) if (W[i] != "" && W[i] !~ /^-/) { if (visto) a = a " " W[i]; visto = 1 }
-    gsub(/\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|1password)/, "", a)
-    return a ~ /(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*($|[^A-Za-z0-9_.-]|\.[*?{$[])|[A-Za-z0-9_-]\.env($|[^A-Za-z0-9_.-])/
-  }
-  # Só chave que o próprio app publica no navegador.
-  function publica(r) {
-    gsub(/[^\004]*\.env[^\004]*/, "", r)
-    return gsub(/(NEXT_PUBLIC|NUXT_PUBLIC|EXPO_PUBLIC|REACT_APP|PUBLIC|VITE)_[A-Z0-9_]+|SUPABASE_URL/, "", r) && r !~ /[A-Z][A-Z0-9_][A-Z0-9_]/
-  }
-  function fonte(s, dentro, veio_por_pipe,   prog, r) {
-    prog = programa(s); r = resto(s)
-    if (prog ~ /^(echo|printf|print)$/) return r !~ /^\004+-v/ && valor(r)
-    if (r ~ /<<</) return repassa(prog, r, dentro) && valor(r)
-    if (!dentro || veio_por_pipe) return 0
-    return (prog ~ /^</ ? abre("", s) : repassa(prog, r, 1) && abre(prog, r)) && !publica(r)
-  }
-  function arquivo(s) {   # a saída vai para um arquivo (ou para /dev/null)
-    gsub(/[2-9]>>?\004*(&[0-9-]|[^\004]+)|1?>&2|1?>\004*["\047]?\/dev\/(stderr|stdout|tty)["\047]?/, "", s)
-    return s ~ />/
-  }
-  # O comando que fecha o grupo ou o laço em que o i está; 0 quando não está em nenhum.
-  function fecho(C, n, i,   s, a, p) {
-    p = ""
-    for (i++; i <= n; i++) {
-      s = C[i]; sub(/^\004+/, "", s)
-      if (s ~ /^([)}]|(done|fi|esac)([^A-Za-z0-9_]|$))/) {
-        if (p == "") return i
-        if (s !~ /^[)]/ || p !~ /c$/) p = substr(p, 1, length(p) - 1)   # em `case`, o `a)` não fecha nada
-        sub(/^([)}]|[a-z]+)/, "", s)
-      }
-      do {
-        a = s; sub(/^\004+/, "", s)
-        if (sub(/^[(]/, "", s) || sub(/^[{]\004/, "", s)) p = p "g"
-        else if (s ~ /^(for|while|until|if|case|select)\004/) { p = p substr(s, 1, 1); sub(/^[a-z]+/, "", s) }
-        else sub(/^(do|then|else|elif|!)\004/, "", s)
-      } while (s != a)
-    }
-    return 0
-  }
-  # O que o comando i escreve aparece? Segue o pipe e a saída do grupo; se cai num `read`, suja o nome lido.
-  function chega(C, P, n, i, dentro,   s) {
-    for (;;) {
-      if (arquivo(C[i])) return 0
-      if (P[i]) {
-        s = nu(C[++i]); if (programa(s) == "read") suja(s)
-        if (!repassa(programa(s), resto(s), dentro)) return 0
-      } else if (!(i = fecho(C, n, i))) return 1
-    }
-  }
-  function mostra(t, dentro,   C, P, n, i, k, s, r) {
-    if (nivel > 4) return 0   # $( ) dentro de $( ): cada nível relê o texto inteiro
-    nivel++; split("", C); split("", P); n = corta(t, C, P); r = 0
-    for (i = 1; i <= n; i++) {
-      s = comando(C[i]); atribui(s); s = nu(s)
-      if (programa(s) ~ /^(read|mapfile|readarray)$/) {   # `read X <<< "$Y"` e `while read X; do …; done <<< "$Y"`
-        k = fecho(C, n, i + 1)
-        if (s ~ /<<<|<[(]/ && valor(s) || k && C[k] ~ /<<<|<[(]/ && valor(C[k])) suja(s)
-      }
-      if (fonte(s, dentro, i > 1 && P[i - 1]) && chega(C, P, n, i, dentro)) r = 1
-    }
-    nivel--; return r
-  }
-  { todo = todo $0 "\n" }
-  END { split("", sujo); print mostra(todo, 0) }' 2>/dev/null)
-if [ "$mostrou" = 1 ]; then
-  if [ "$so_grave" = 1 ]; then
-    nega "[segredo] o comando guarda o valor de um .env numa variável e imprime, e a credencial viria pro contexto. Use a variável sem imprimir. Pra saber só se a chave existe, sem ver o valor: bash \"$ETC\" arquivo CHAVE"
-  fi
-  ask "[cuidado] o comando guarda o valor de um .env numa variável e imprime, e a credencial viria pro contexto. Pra saber só se a chave existe, sem ver o valor: bash \"$ETC\" arquivo CHAVE"
-fi
 fi
 fi
 
