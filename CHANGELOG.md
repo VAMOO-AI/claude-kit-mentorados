@@ -10,6 +10,17 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.124.0] — 2026-12-25
+
+### Corrigido
+
+- `n8n-workflow-agent`: o exemplo de PUT preserva `timezone`, `errorWorkflow` e as outras chaves de `settings`, e explica o que muda entre o n8n 1.122 e o 1.123.
+- `n8n-workflow-agent`: o monitor de exemplo só avisa na segunda leitura ruim seguida, como manda a `monitoramento-infra`.
+- `n8n-workflow-agent`: as referências concordam sobre o `staticData`: sobrevive a restart, não grava em execução manual e perde escrita em execuções simultâneas.
+- `n8n-workflow-agent`: o exemplo de debounce guarda as mensagens no Redis. No `staticData`, duas mensagens seguidas não se viam e o agente respondia duas vezes.
+- `check-careful`: `.env.*`, `.env.$X` e `.env.{a,b}` contam como arquivo `.env`. O ponto antes do curinga escondia o arquivo.
+- `check-careful`: `find` com raiz fora do projeto que apaga o que acha (`-exec rm -r` ou `| xargs rm -r`) pergunta antes.
+
 ## [0.123.0] — 2026-12-24
 
 ### Adicionado
