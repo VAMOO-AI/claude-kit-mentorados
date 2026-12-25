@@ -10,6 +10,14 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.124.1] — 2026-12-25
+
+### Corrigido
+
+- `check-careful` e `block-delete-branch-with-children`: com o disco cheio no macOS, decidem igual. O bash 3.2 grava `<<<` e heredoc em arquivo temporário; sem espaço, o laço não rodava e `rm -rf` fora do projeto, leitura de `.env`, push na main e merge que apaga branch com PR filho passavam sem pergunta.
+- `check-careful` e `path-rules`: gravação de log que falha não quebra mais o JSON da resposta.
+- `path-rules` e `pre-prompt`: a regra do arquivo e o aviso do prompt chegam também com o disco cheio.
+
 ## [0.124.0] — 2026-12-25
 
 ### Corrigido

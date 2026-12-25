@@ -7,6 +7,7 @@
 # linha torta antes do release é o tests/test-versao-changelog.sh (2 ou 3 campos).
 # Podar as linhas de baixo é seguro: quem vem de uma versão mais velha que a última linha
 # que sobrou recebe o pedido de rodar o setup, porque a linha podada podia ser `setup`.
+0.124.1|Com o disco do Mac cheio, o guard volta a perguntar antes de apagar pasta de fora do projeto, ler o `.env` ou mandar para a main; antes ele deixava passar calado
 0.124.0|Atualizar um workflow do n8n pela API não apaga mais o fuso horário nem o workflow de erro, e o monitor de exemplo só avisa depois de duas falhas seguidas; O guard agora também barra a leitura de vários `.env` por curinga (`cat .env.*`) e pergunta antes de um `find` que apaga pastas fora do projeto
 0.123.0|O setup agora oferece o modo sem perguntas, em que só o que não tem volta pede confirmação: rode /kit-vamoo:setup para escolher; O kit para de barrar comando que só cita o `.env`, como o `env-tem-chave.sh` dentro de um `for`, e não trava mais em comando longo|setup
 0.122.0|As skills ficaram mais curtas e ocupam menos contexto, e a secscan passa a dar o relatório direto; peça "modo pedagógico" se quiser a explicação de cada achado|setup
@@ -18,7 +19,6 @@
 0.117.0|A limpeza do Mac agora avisa que as conversas do app desktop só são apagadas se você configurar `desktopSessionCleanupPeriodDays`
 0.116.0|O lint e os guards erram menos em worktree, o `find-polluter` funciona no Mac e tem um check novo para skill de terceiro antes de instalar
 0.115.0|A secscan ficou 45% menor: saiu o checklist que um pedido simples já cobria, e ficaram as travas e o relatório que diz o que não foi medido; A baseline parou de acusar falta de MFA nas edges de projeto que só citava aal2 na marca de exceção
-0.114.0|A limpeza-mac agora tira relatório de crash, cache de app Electron, o `_npx` do npm, atualização já baixada e log velho sem derrubar app aberto nem MCP rodando, e aponta snapshots do Time Machine e instaladores esquecidos em Downloads
 
 
 
