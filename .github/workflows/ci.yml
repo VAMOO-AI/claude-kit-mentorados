@@ -647,9 +647,9 @@ jobs:
   windows-parte:
     runs-on: windows-latest
     # Em série a lista levava 16,4 min, e em 25/12/2026 uma máquina lenta passou dos 20 do teto
-    # no meio dela. Em 3 partes (.github/scripts/ci-windows.sh) a mais longa leva uns 6,5 min.
-    # Máquinas separadas, e não suítes juntas na mesma, para uma não mudar o tempo nem o
-    # resultado da outra.
+    # no meio dela. Em 3 partes (.github/scripts/ci-windows.sh) a mais longa levou 8,4 min no
+    # #461, num run em que as três somavam 21. Máquinas separadas, e não suítes juntas na mesma,
+    # para uma não mudar o tempo nem o resultado da outra.
     timeout-minutes: 20
     strategy:
       fail-fast: false
