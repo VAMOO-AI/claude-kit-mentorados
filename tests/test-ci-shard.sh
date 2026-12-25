@@ -83,9 +83,11 @@ done
 check "o script sai 0 em todas as partes" "$([ "$rc" = 0 ] && echo ok || echo fail)"
 check "a soma das partes é a lista inteira, sem repetir ($(wc -l < "$tmp/w.todos" | tr -d ' ') passadas)" \
   "$([ -s "$tmp/w.todos" ] && [ "$(LC_ALL=C sort "$tmp/w.uniao")" = "$(LC_ALL=C sort -u "$tmp/w.todos")" ] && echo ok || echo fail)"
+# O "--code[x]" e o printf lá embaixo são de propósito: com o texto inteiro entre aspas aqui, o laço
+# do job macos tomaria esta suíte por suíte com modo --codex e a rodaria duas vezes.
 sem=""
 for t in $(grep -v -- ' --codex$' "$tmp/w.todos"); do
-  grep -q -- '"--codex"' "$RAIZ/tests/$t.sh" || continue
+  grep -q -- '"--code[x]"' "$RAIZ/tests/$t.sh" || continue
   grep -qxF -- "$t --codex" "$tmp/w.todos" || sem="$sem $t"
 done
 check "suíte com modo --codex sai nas duas passadas${sem:+ (faltou:$sem)}" "$([ -z "$sem" ] && echo ok || echo fail)"
@@ -96,7 +98,7 @@ check "índice fora da faixa (3 de 3) sai 2" "$([ "$rc" = 2 ] && echo ok || echo
 echo "== Windows: o que entra no PR =="
 r="$tmp/r"; mkdir -p "$r/tests"
 for t in $(sed 's/ --codex$//' "$tmp/w.todos" | LC_ALL=C sort -u); do echo "# $t" > "$r/tests/$t.sh"; done
-echo '# hooks/check-careful.sh "--codex"' >> "$r/tests/test-check-careful.sh"
+printf '# hooks/check-careful.sh "--%s"\n' codex >> "$r/tests/test-check-careful.sh"
 g() { git -C "$r" -c user.email=t@example.com -c user.name=t -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
 g init -q; g add .; g commit -qm base; g update-ref refs/remotes/origin/main HEAD
 muda() { # muda <arquivo>: um PR que só mexe nele; imprime o que o Windows roda

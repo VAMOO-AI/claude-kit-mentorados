@@ -616,6 +616,9 @@ jobs:
     # fail-fast desligado: um shard vermelho não cancela os outros, e o log mostra tudo o
     # que falhou de uma vez. O tests/test-ci-shard.sh prova que a união dos shards é a lista
     # inteira e confere que o total abaixo bate com a matriz.
+    # Shard cancelado aos 15 min com 0 passos não é este limite: é o GitHub desistindo por falta
+    # de máquina arm64 ("not acquired by Runner"). Com 60 aqui ele caiu igual, e o macos-26-intel
+    # pega máquina, mas leva o dobro do tempo (#461). Rode de novo: gh run rerun <run> --failed.
     timeout-minutes: 15
     strategy:
       fail-fast: false
