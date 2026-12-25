@@ -190,20 +190,23 @@ Verificar **depois** de gravar o inbound: key existe → grava e não responde. 
 
 ### Debounce + Concatenação
 
-```js
-// Save
-staticData['debounce_' + phone] = messageId;
-var msgs = staticData['concat_' + phone] ? JSON.parse(staticData['concat_' + phone]) : [];
-msgs.push(data.message);
-if (msgs.length > 5) msgs.shift();
-staticData['concat_' + phone] = JSON.stringify(msgs);
+Tudo no Redis. Em `staticData` não funciona: durante o Wait, uma execução não vê a mensagem que a outra guardou (§ O que o `staticData` guarda).
 
-// Wait 2-4s, then Verify
-if (staticData['debounce_' + phone] !== messageId) {
-  return [{ json: { isValidMessage: false, reason: 'debounce' } }];
-}
-var combined = JSON.parse(staticData['concat_' + phone] || '[]').join(' ').trim();
-delete staticData['concat_' + phone];
+```
+Redis Push    lista CONCAT_{AGENTE}_{phone} ← texto, com Tail ligado (ordem de chegada)
+Redis Set     DEBOUNCE_{AGENTE}_{phone} = messageId, com Expire de 60s
+Wait 2-4s
+Redis Get     DEBOUNCE_{AGENTE}_{phone}
+IF valor = messageId desta execução?
+  não → fim: a mensagem mais nova responde por todas
+  sim → Redis Get CONCAT_{AGENTE}_{phone} (Key Type: List, Name: lista) → Redis Delete da mesma chave → Junta
+```
+
+```js
+// Junta. Lista vazia: outra execução apagou a chave logo depois deste Push, então vale a mensagem desta.
+var lista = $('Lê a lista').first().json.lista || [];
+if (!lista.length) lista = [$('Normaliza').first().json.message];
+return [{ json: { mensagem: lista.slice(-5).join(' ').trim() } }];
 ```
 
 ---
