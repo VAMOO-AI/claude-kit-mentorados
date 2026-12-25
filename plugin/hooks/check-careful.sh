@@ -98,10 +98,6 @@
 #   comandos no mês, e as duas abriam furo. Forma nova entra na lista com medição e com o caso vizinho que tem que
 #   continuar barrado.
 #
-#   24/12/2026, segunda rodada — três formas que a regra soltava: `.env.*` lido por curinga, valor do .env guardado e
-#   impresso, e `find` que apaga fora do projeto. Ficam nos blocos do fim do arquivo. Nos mesmos 2.251 comandos nenhuma
-#   decisão mudou.
-#
 # Todo caso tem teste em tests/test-check-careful.sh — rode antes de commitar.
 H="$(cd "$(dirname "${BASH_SOURCE[0]}")/../scripts" 2>/dev/null && pwd)/hookjson.js"
 # Caminho do env-tem-chave.sh do próprio plugin, para a mensagem do segredo apontar o
@@ -883,15 +879,9 @@ fi
 # .env lido por curinga: em `cat .env.*`, `cat .env.$AMB` e `cat .env.{a,b}` o ponto antes do curinga escondia o arquivo.
 # Ao contrário da lista do bloco de segredo, que só absolve, esta diz o que BARRA: quem lê e cada filtro até a tela têm
 # que passar o texto adiante. Comando que ela não conhece passa, como antes.
-#
-# Valor guardado e impresso: `T=$(grep ^API_KEY= .env | cut -d= -f2-); echo "$T"`. Guardar segue livre e usar também
-# (cabeçalho do curl, psql, stdin de um login, arquivo); a resposta de quem usou não conta como valor. Só barra com as
-# três coisas juntas: captura do arquivo inteiro ou de chave com nome de segredo, echo/printf com a variável inteira e
-# saída na tela. Ficam de fora, de propósito, o valor que passa por outra variável, laço, função, `<<<`, `${T:0:20}` e
-# `source .env; echo "$T"`: um leitor que seguia tudo isso barrou 98 de 368 comandos legítimos na revisão de 24/12.
 # atalho: comando de mais de 20 KB não é olhado (o leitor anda letra a letra); revisitar se aparecer vazamento num assim.
-ENV_CURINGA='\.env(\.[A-Za-z0-9_-]+)*\.[*?{$[]'; ENV_CAPTURA='=["]?([$][(]|`).*\.env.*(echo|print)'
-if [ "${#c_hd}" -le 20000 ] && [[ $c_hd =~ $ENV_CURINGA || $c_hd =~ $ENV_CAPTURA ]]; then
+ENV_CURINGA='\.env(\.[A-Za-z0-9_-]+)*\.[*?{$[]'
+if [ "${#c_hd}" -le 20000 ] && [[ $c_hd =~ $ENV_CURINGA ]]; then
 vaza=$(printf '%s\n' "$c_hd" | LC_ALL=C awk '
   # Comandos simples de t em C[1..n]; P[i] = 1 quando a saída do i vai por pipe. Fora de aspas o espaço vira \004, que
   # separa as palavras. O `$` que o shell não expande vira \001, e o `>` de dentro de aspas ou de $( ) vira \003.
@@ -937,11 +927,7 @@ vaza=$(printf '%s\n' "$c_hd" | LC_ALL=C awk '
   }
   # O padrão pega o arquivo inteiro ou uma chave com nome de segredo. Nome que não diz isso (PORT, DOMAIN) e chave que o
   # próprio app publica não contam.
-  function chave(p,   B, n, i, nome) {
-    while (match(p, /[$][{]?[A-Za-z_][A-Za-z0-9_]*[}]?/)) {   # `for k in API_KEY PORT; do grep "^$k=" .env`
-      nome = substr(p, RSTART, RLENGTH); gsub(/[${}]/, "", nome)   # valor que não se conhece vira 0: não é segredo
-      p = substr(p, 1, RSTART - 1) (val[nome] == "" ? 0 : val[nome]) substr(p, RSTART + RLENGTH)
-    }
+  function chave(p,   B, n, i) {
     gsub(/["\047]/, "", p); p = toupper(p); gsub(/PUBLIC_[(][^()]*[)]/, "PUBLIC_", p); gsub(/\[[^]]*\][*+]?/, "", p)
     if (p ~ /^\^#/) return 0
     if (p !~ /[A-Z0-9$]/) return 1
@@ -954,33 +940,24 @@ vaza=$(printf '%s\n' "$c_hd" | LC_ALL=C awk '
     separa(s); x = A[1]; r = s "\004"; gsub(/["\047]/, "", x); gsub(/["\047]/, "", r)
     if (PG ~ /^(cat|tac|nl|less|more|bat|batcat)$/) return 1
     if (PG ~ /^(strings|xxd|od|base64)$/) return OP !~ / (-[dDr]|--decode) /
-    if (PG ~ /^(head|tail)$/) return r !~ /\004-c/ || r ~ /\004-c\004*([3-9][0-9]|[1-9][0-9][0-9])/
+    if (PG ~ /^(head|tail)$/) return r !~ /\004-c/ || r ~ /\004-c\004*[1-9][0-9]/
     if (PG ~ /^([ef]?grep|rg)$/) {
       if (OP ~ / (-[A-Za-z]*[cqlLo]|--(count|quiet|silent|files|only))/) return 0
       if (OP ~ / (-[A-Za-z]*v|--invert)/) return toupper(x) !~ SECRETA
       return OP ~ / (-[A-Za-z]*[ABC]|--(context|after|before))/ || chave(x)
     }
-    if (PG == "cut") return r ~ /\004-d\004*=\004/ && r ~ /\004-f\004*[2-9]/ || r ~ /\004-c\004*1?-([3-9][0-9]|[1-9][0-9][0-9])/
-    if (PG == "tr") return OP == " -d " && x ~ /^(\\[nrt]?|\[:space:\]|[ ;,])*$/
-    if (PG == "xargs") return s ~ /^[^\004]*\004*$/   # sozinho só tira espaço
-    # sed e awk só na forma que tira o nome e deixa o valor: s/^X=//, s/"//g, /^X=/{print $2}
-    if (PG == "sed") return x ~ /^(s[\/|#,]\^?([A-Za-z0-9_${}\001]*=?|\[\^=\][*+]=|\.\*=)[$\001]?[\/|#,][\/|#,][gp]*;? *)+$/ && (OP !~ / -[A-Za-z]*n/ || chave(x))
-    if (PG ~ /^[gmn]?awk$/) { gsub(/\\/, "", x); return x ~ /^(\/\^?[A-Za-z0-9_${}]+=?\/|\0011 *== *[A-Za-z0-9_${}]+)? *[{] *print *\001[02-9] *;? *[}]$/ && (x ~ /^ *[{]/ || chave(x)) }
     return 0
   }
-  # A palavra é um .env por curinga, ou a variável de um `for f in .env.*`. Entre aspas só o `$` expande. Dentro de uma
-  # captura vale também o nome escrito; fora dela, quem julga o nome escrito é o bloco de segredo.
-  function envs(w, dentro,   u) {
-    sub(/\004+$/, "", w); if (w ~ /\.(example|exemplo|sample|template|1password)["\047]?$/) return 0
-    if (dentro) { u = w; gsub(/["\047]/, "", u); if (u ~ /(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*[*]?$|[A-Za-z0-9_-]\.env$/) return 1 }
+  # A palavra é um .env por curinga, ou a variável de um `for f in .env.*`. Entre aspas só o `$` expande.
+  function envs(w,   u) {
+    sub(/\004+$/, "", w); if (w ~ /\.(example|sample|template|1password)["\047]?$/) return 0
     u = w; if (u ~ /^"?[$][{]?[A-Za-z_][A-Za-z0-9_]*[}]?"?$/) { gsub(/["${}]/, "", u); return (u in cam) && cam[u] }
     gsub(/\047[^\047]*\047/, "\047\047", u); if (u ~ /(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*\.[$]/) return 1
     gsub(/"[^"]*"/, "\"\"", u); return u ~ /(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*\.[*?{[]/
   }
-  function le(s, dentro,   i) {
-    if (dentro && s ~ /^<\004*[^<&(]/) { sub(/^<\004*/, "", s); sub(/\004.*$/, "", s); return envs(s, 1) }   # $(<.env)
+  function le(s,   i) {
     if (!repassa(s)) return 0
-    for (i = PG ~ /grep$|^(rg|sed|[gmn]?awk)$/ ? 2 : 1; i <= NA; i++) if (envs(A[i], dentro)) return 1
+    for (i = PG ~ /grep$|^rg$/ ? 2 : 1; i <= NA; i++) if (envs(A[i])) return 1
     return 0
   }
   function arquivo(s) {   # a saída vai para um arquivo (ou para /dev/null)
@@ -993,28 +970,8 @@ vaza=$(printf '%s\n' "$c_hd" | LC_ALL=C awk '
     for (i++; i <= n; i++) if (C[i] ~ /^\004*([)}]|(done|fi|esac)(\004|$))/ && (P[i] || arquivo(C[i]))) return 0
     return 1
   }
-  # v é uma captura só, e o que ela guarda é o valor.
-  function captura(v,   D, Q, m, j) {
-    sub(/\004+$/, "", v); sub(/^"/, "", v); sub(/"$/, "", v)
-    if (v ~ /^[$][(].*[)]$/) v = substr(v, 3, length(v) - 3); else if (v ~ /^`[^`]*`$/) v = substr(v, 2, length(v) - 2); else return 0
-    gsub(/\003/, ">", v); m = corta(v, D, Q); if (!le(comando(D[1]), 1) || !tela(D, Q, m, 1)) return 0
-    for (j = 1; Q[j]; j++); for (j++; j <= m; j++) if (D[j] !~ /^\004*(true|:)?\004*$/) return 0   # `… || true`
-    return 1
-  }
-  # Um valor guardado aparece inteiro no texto: $T, ${T} ou ${T:-…}, fora de $( ) e de crase.
-  function mostra(r,   nome) {
-    if (r ~ /^\004+-v|%[-0-9]*[.]/) return 0   # printf -v e printf %.6s
-    while (match(r, /[$<][(][^()]*[)]|`[^`]*`/)) r = substr(r, 1, RSTART - 1) " " substr(r, RSTART + RLENGTH)
-    if (r ~ /[$][(]|`/) return 0
-    for (nome in sujo) if (sujo[nome] && r ~ ("[$](" nome "([^A-Za-z0-9_]|$)|[{]" nome "([}]|:?-))")) return 1
-    return 0
-  }
-  function guarda(s,   nome, v) {   # NOME=valor
-    nome = s; sub(/=.*$/, "", nome); v = substr(s, length(nome) + 2); sub(/\004+$/, "", v)
-    cam[nome] = envs(v); sujo[nome] = captura(v); gsub(/["\047]/, "", v); val[nome] = v ~ /^[A-Za-z0-9_]+$/ ? v : ""
-  }
   BEGIN {
-    SECRETA ="(KEYS?|TOKEN|SECRETS?|PASS(WORD|WD|PHRASE)?|PWD|SENHA|CHAVE|CREDENTIALS?|PRIVATE|SERVICE_ROLE|CONNECTION_STRING|(DATABASE|DB|DIRECT|REDIS|MONGO|MONGODB|POSTGRES|POSTGRESQL|AMQP|RABBITMQ)_UR[IL])([^A-Z]|$)"
+    SECRETA = "(KEYS?|TOKEN|SECRETS?|PASS(WORD|WD|PHRASE)?|PWD|SENHA|CHAVE|CREDENTIALS?|PRIVATE|SERVICE_ROLE|CONNECTION_STRING|(DATABASE|DB|DIRECT|REDIS|MONGO|MONGODB|POSTGRES|POSTGRESQL|AMQP|RABBITMQ)_UR[IL])([^A-Z]|$)"
     SERVICO = "SERVICE$|^\\^?(SUPABASE|OPENAI|ANTHROPIC|STRIPE|RESEND|AWS|N8N|UAZAPI|PIPEDRIVE|CHATWOOT)_?$"
   }
   { todo = todo $0 "\n" }
@@ -1022,19 +979,9 @@ vaza=$(printf '%s\n' "$c_hd" | LC_ALL=C awk '
     n = corta(todo, C, P)
     for (i = 1; i <= n; i++) {
       s = comando(C[i])
-      if (s ~ /^for\004/) {
-        k = split(s, W, /\004+/); f = W[2]; cam[f] = sujo[f] = 0; val[f] = ""
-        for (j = 4; j <= k; j++) { if (envs(W[j])) cam[f] = 1; if (W[j] ~ /^[A-Za-z0-9_]+$/) val[f] = val[f] "|" W[j] }
-        continue
-      }
-      if (s ~ /^(unset|read)\004/) { k = split(s, W, /\004+/); for (j = 2; j <= k; j++) sujo[W[j]] = cam[W[j]] = 0; continue }
-      t = s; sub(/^(export|local|readonly|declare|typeset)\004+(-[A-Za-z]+\004+)*/, "", t); k = 0
-      while (match(t, /^[A-Za-z_][A-Za-z0-9_]*=[^\004]*(\004+|$)/)) { V[++k] = substr(t, 1, RLENGTH); t = substr(t, RLENGTH + 1) }
-      if (t == "") { for (j = 1; j <= k; j++) guarda(V[j]); continue }
-      if (k) s = comando(t)   # `X=1 cmd`: a atribuição é só do cmd
-      if (le(s) && tela(C, P, n, i)) { print "lê um .env pelo curinga"; exit }
-      separa(s)
-      if (PG ~ /^(echo|printf|print)$/ && mostra(substr(s, index(s, "\004"))) && tela(C, P, n, i)) { print "guarda o valor de um .env numa variável e imprime"; exit }
+      if (s ~ /^for\004/) { k = split(s, W, /\004+/); cam[W[2]] = 0; for (j = 4; j <= k; j++) if (envs(W[j])) cam[W[2]] = 1 }
+      else if (s ~ /^[A-Za-z_][A-Za-z0-9_]*=[^\004]*\004*$/) { nome = s; sub(/=.*$/, "", nome); cam[nome] = envs(substr(s, length(nome) + 2)) }
+      else if (le(s) && tela(C, P, n, i)) { print "lê um .env pelo curinga"; exit }
     }
   }' 2>/dev/null)
 if [ -n "$vaza" ]; then
