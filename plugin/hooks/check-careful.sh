@@ -990,4 +990,36 @@ if [ -n "$vaza" ]; then
   ask "[cuidado] $vaza"
 fi
 fi
+
+# `find` que apaga o que acha: o alvo está embaixo da raiz do find. O bloco do rm lê o `{}` como pasta do projeto e não vê
+# alvo nenhum no `xargs rm -rf`, então `find ~ -name x -exec rm -rf {} +` passava calado de dentro de um projeto. Cada
+# raiz segue a régua do rm (projeto, cache, temporário, variável que não prova nada). Só conta o find que é o próprio
+# comando (`docker exec app find …` apaga no contêiner) e o rm que é o próprio programa do -exec ou do xargs
+# (`xargs grep 'rm -rf'` só procura texto).
+raiz_fora() { # raiz_fora <o que vem depois do find>: imprime a primeira raiz de fora do projeto
+  local w
+  while IFS= read -r w; do
+    case "$w" in ''|-[HLPEXdsx]) continue ;; -*|'('|'!'|\\*) return 1 ;; esac   # acabaram as raízes
+    alvo_descartavel "$w" && continue
+    alvo_fora_do_projeto "${w%/}/_" && { printf '%s' "$w"; return 0; }
+  done <<< "$(tokens "${1:0:2000}")"
+  return 1
+}
+RM_R="(sudo$E)?([^[:space:]\"']*/)?rm($E-[^[:space:]]+)*$E(-[A-Za-z]*[rR][A-Za-z]*|--recursive)([^A-Za-z-]|\$)"
+ACHA_APAGA="$E(-exec(dir)?|-ok(dir)?|xargs($E(-[^[:space:]]+|[0-9]+|\{\}|%))*)$E($RM_R|([^[:space:]\"']*/)?(ba|z|da)?sh$E-c$E[\"']$RM_R)"
+E_FIND="^[({[:space:]]*((then|do|else|if|!|time|sudo|command)$E)*([^[:space:]\"']*/)?find$E(.*)\$"
+if [[ $c_hd == *find* && " $c_hd" =~ $ACHA_APAGA ]]; then
+  rm_here="${cwd:-}"; acha=""
+  while IFS= read -r seg; do
+    case "$seg" in $'\002'*) seg="${seg#?}" ;; *) acha="" ;; esac   # \002: veio por pipe do trecho anterior
+    seg="${seg#"${seg%%[![:space:]]*}"}"
+    case "$seg" in cd|'cd '*|cd$'\t'*) rm_here="$(segue_cd "$seg" "$rm_here")"; continue ;; esac
+    [[ $seg =~ $E_FIND ]] && acha="${BASH_REMATCH[4]}"
+    [ -n "$acha" ] && [[ " $seg" =~ $ACHA_APAGA ]] && ! [[ $seg =~ $ACHA_GERADA ]] || continue
+    ruim="$(raiz_fora "$acha")" && ask "[cuidado] find que apaga o que acha (rm -r) a partir de uma pasta de fora do projeto: $ruim. Aí não tem git que devolva. Confirme o alvo."
+  done <<< "$(printf '%s\n' "$c_hd" | awk '{
+    segue = /\\$/ || (/\|[ \t]*$/ && !/\|\|[ \t]*$/)
+    sub(/\\$/, " "); gsub(/\\;|\047;\047|";"/, " "); gsub(/&&|\|\||;/, "\n"); gsub(/\|/, "\n\002")
+    printf "%s%s", $0, segue ? "" : "\n" }')"
+fi
 exit 0
