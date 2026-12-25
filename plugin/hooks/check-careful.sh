@@ -872,4 +872,122 @@ if [ -n "$net_seg" ] \
    && ! printf '%s' "$net_seg" | grep -qiE '(supabase\.(co|com)|SUPABASE_URL|api\.github\.com|githubusercontent|api\.anthropic\.com|/rest/v1/|/auth/v1/|/functions/v1/|n8n|localhost|127\.0\.0\.1)'; then
   ask "[cuidado] comando de rede junto com arquivo/variável de credencial: isso pode estar MANDANDO segredo pra fora. Confirme o destino."
 fi
+
+# ── Formas que as regras de cima soltam (24/12/2026). Ficam no fim de propósito: só decidem sobre quem passou por tudo,
+# e assim nada que já era negado vira pergunta.
+#
+# .env lido por curinga: em `cat .env.*`, `cat .env.$AMB` e `cat .env.{a,b}` o ponto antes do curinga escondia o arquivo.
+# Ao contrário da lista do bloco de segredo, que só absolve, esta diz o que BARRA: quem lê e cada filtro até a tela têm
+# que passar o texto adiante. Comando que ela não conhece passa, como antes.
+# atalho: comando de mais de 20 KB não é olhado (o leitor anda letra a letra); revisitar se aparecer vazamento num assim.
+ENV_CURINGA='\.env(\.[A-Za-z0-9_-]+)*\.[*?{$[]'
+if [ "${#c_hd}" -le 20000 ] && [[ $c_hd =~ $ENV_CURINGA ]]; then
+vaza=$(printf '%s\n' "$c_hd" | LC_ALL=C awk '
+  # Comandos simples de t em C[1..n]; P[i] = 1 quando a saída do i vai por pipe. Fora de aspas o espaço vira \004, que
+  # separa as palavras. O `$` que o shell não expande vira \001, e o `>` de dentro de aspas ou de $( ) vira \003.
+  function corta(t, C, P,   N, n, i, m, ch, nx, pilha) {
+    N = length(t); n = 1; C[1] = ""; pilha = ""
+    for (i = 1; i <= N; i++) {
+      ch = substr(t, i, 1); nx = substr(t, i + 1, 1); m = substr(pilha, length(pilha), 1)
+      if (m == "\047") {
+        if (ch == "\047") pilha = substr(pilha, 1, length(pilha) - 1)
+        C[n] = C[n] (ch == "$" ? "\001" : ch == ">" ? "\003" : ch); continue
+      }
+      if (ch == "\\") { i++; C[n] = C[n] (nx == "\n" ? (m == "" ? "\004" : " ") : "\\" (nx == "$" ? "\001" : nx)); continue }
+      if (ch == "$" && nx ~ /[({]/ || ch == "<" && nx == "(" && m != "\"") { pilha = pilha nx; C[n] = C[n] ch nx; i++; continue }
+      if ((ch == "\"" || ch == "`") && m == ch || ch == ")" && m == "(" || ch == "}" && m == "{") pilha = substr(pilha, 1, length(pilha) - 1)
+      else if (ch == "\"" || ch == "`" || ch == "\047" && m != "\"" || ch == "(" && m == "(") pilha = pilha ch
+      else if (m != "") { if (ch == ">") ch = "\003" }
+      else if (ch == "#" && C[n] ~ /(^|\004)$/) { while (i < N && substr(t, i + 1, 1) != "\n") i++; continue }
+      else if (ch ~ /[ \t]/) ch = "\004"
+      else if (ch ~ /[;&|()\n]/ && !(ch == "&" && (nx == ">" || C[n] ~ /[<>]$/))) {
+        if (ch == "|" && nx != "|") { P[n] = 1; if (nx == "&") i++ } else if (ch ~ /[;&|]/ && nx == ch) i++
+        if (C[n] ~ /[^\004]/ || ch !~ /[(\n]/) C[++n] = ""   # quebra de linha depois do pipe não separa
+        if (ch ~ /[()]/) C[n] = C[n] ch
+        continue
+      }
+      C[n] = C[n] ch
+    }
+    return n
+  }
+  # O comando sem o que vem antes dele: `do`, `if`, `(`, sudo, `>&2`.
+  function comando(s,   a) {
+    do { a = s; sub(/^[\004()]+/, "", s); sub(/^(then|do|else|elif|if|while|until|!|[{]|time|command|builtin|sudo|rtk|1?>&2)\004+/, "", s) } while (s != a)
+    return s
+  }
+  # s em programa (PG), opções (OP) e as outras palavras (A[1..NA]), sem redirecionamento nem valor de opção.
+  function separa(s,   W, k, i, pega) {
+    gsub(/\004[0-9&]*>+\004*[^\004]*/, "", s); k = split(s, W, /\004+/); split("", A); NA = 0; OP = " "
+    PG = W[1]; gsub(/["\047\\]/, "", PG); sub(/^.*\//, "", PG)
+    pega = PG ~ /^([ef]?grep|rg)$/ ? "^-[mABC]$" : PG ~ /^(head|tail)$/ ? "^-[nc]$" : "^-[Fvdfc]$"
+    for (i = 2; i <= k; i++) {
+      if (W[i] ~ /^-/) { OP = OP W[i] " "; gsub(/["\047]/, "", OP) }
+      else if (W[i] !~ /^<?$/ && W[i - 1] !~ pega) A[++NA] = W[i]
+    }
+  }
+  # O padrão pega o arquivo inteiro ou uma chave com nome de segredo. Nome que não diz isso (PORT, DOMAIN) e chave que o
+  # próprio app publica não contam.
+  function chave(p,   B, n, i) {
+    gsub(/["\047]/, "", p); p = toupper(p); gsub(/PUBLIC_[(][^()]*[)]/, "PUBLIC_", p); gsub(/\[[^]]*\][*+]?/, "", p)
+    if (p ~ /^\^#/) return 0
+    if (p !~ /[A-Z0-9$]/) return 1
+    n = split(p, B, "|")
+    for (i = 1; i <= n; i++) if (B[i] !~ /PUBLIC|PUBLISHABLE|ANON|VITE_|REACT_APP_/ && (B[i] ~ SECRETA || B[i] ~ SERVICO)) return 1
+    return 0
+  }
+  # O comando passa adiante, inteiro, o texto que lê. `cut -f1`, `grep -o`, `cut -c1-6`, `wc` e máscara ficam de fora.
+  function repassa(s,   r, x) {
+    separa(s); x = A[1]; r = s "\004"; gsub(/["\047]/, "", x); gsub(/["\047]/, "", r)
+    if (PG ~ /^(cat|tac|nl|less|more|bat|batcat)$/) return 1
+    if (PG ~ /^(strings|xxd|od|base64)$/) return OP !~ / (-[dDr]|--decode) /
+    if (PG ~ /^(head|tail)$/) return r !~ /\004-c/ || r ~ /\004-c\004*[1-9][0-9]/
+    if (PG ~ /^([ef]?grep|rg)$/) {
+      if (OP ~ / (-[A-Za-z]*[cqlLo]|--(count|quiet|silent|files|only))/) return 0
+      if (OP ~ / (-[A-Za-z]*v|--invert)/) return toupper(x) !~ SECRETA
+      return OP ~ / (-[A-Za-z]*[ABC]|--(context|after|before))/ || chave(x)
+    }
+    return 0
+  }
+  # A palavra é um .env por curinga, ou a variável de um `for f in .env.*`. Entre aspas só o `$` expande.
+  function envs(w,   u) {
+    sub(/\004+$/, "", w); if (w ~ /\.(example|sample|template|1password)["\047]?$/) return 0
+    u = w; if (u ~ /^"?[$][{]?[A-Za-z_][A-Za-z0-9_]*[}]?"?$/) { gsub(/["${}]/, "", u); return (u in cam) && cam[u] }
+    gsub(/\047[^\047]*\047/, "\047\047", u); if (u ~ /(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*\.[$]/) return 1
+    gsub(/"[^"]*"/, "\"\"", u); return u ~ /(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*\.[*?{[]/
+  }
+  function le(s,   i) {
+    if (!repassa(s)) return 0
+    for (i = PG ~ /grep$|^rg$/ ? 2 : 1; i <= NA; i++) if (envs(A[i])) return 1
+    return 0
+  }
+  function arquivo(s) {   # a saída vai para um arquivo (ou para /dev/null)
+    gsub(/[2-9]>>?\004*(&[0-9-]|[^\004]+)|1?>&2|1?>\004*["\047]?\/dev\/(stderr|stdout|tty)["\047]?/, "", s)
+    return s ~ />/
+  }
+  # O que o comando i escreve chega à tela. Grupo ou laço que fecha com `>` ou pipe não dá certeza.
+  function tela(C, P, n, i) {
+    for (; ; i++) { if (arquivo(C[i])) return 0; if (!P[i]) break; if (!repassa(comando(C[i + 1]))) return 0 }
+    for (i++; i <= n; i++) if (C[i] ~ /^\004*([)}]|(done|fi|esac)(\004|$))/ && (P[i] || arquivo(C[i]))) return 0
+    return 1
+  }
+  BEGIN {
+    SECRETA = "(KEYS?|TOKEN|SECRETS?|PASS(WORD|WD|PHRASE)?|PWD|SENHA|CHAVE|CREDENTIALS?|PRIVATE|SERVICE_ROLE|CONNECTION_STRING|(DATABASE|DB|DIRECT|REDIS|MONGO|MONGODB|POSTGRES|POSTGRESQL|AMQP|RABBITMQ)_UR[IL])([^A-Z]|$)"
+    SERVICO = "SERVICE$|^\\^?(SUPABASE|OPENAI|ANTHROPIC|STRIPE|RESEND|AWS|N8N|UAZAPI|PIPEDRIVE|CHATWOOT)_?$"
+  }
+  { todo = todo $0 "\n" }
+  END {
+    n = corta(todo, C, P)
+    for (i = 1; i <= n; i++) {
+      s = comando(C[i])
+      if (s ~ /^for\004/) { k = split(s, W, /\004+/); cam[W[2]] = 0; for (j = 4; j <= k; j++) if (envs(W[j])) cam[W[2]] = 1 }
+      else if (s ~ /^[A-Za-z_][A-Za-z0-9_]*=[^\004]*\004*$/) { nome = s; sub(/=.*$/, "", nome); cam[nome] = envs(substr(s, length(nome) + 2)) }
+      else if (le(s) && tela(C, P, n, i)) { print "lê um .env pelo curinga"; exit }
+    }
+  }' 2>/dev/null)
+if [ -n "$vaza" ]; then
+  vaza="o comando $vaza, e a credencial viria pro contexto. Pra saber só se a chave existe, sem ver o valor: bash \"$ETC\" arquivo CHAVE"
+  [ "$so_grave" = 1 ] && nega "[segredo] $vaza"
+  ask "[cuidado] $vaza"
+fi
+fi
 exit 0
