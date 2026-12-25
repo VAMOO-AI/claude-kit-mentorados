@@ -329,7 +329,16 @@ return [{ json: input }];
 
 **Por que count=3 dispara goodbye:** o usuário quer "máximo 2 agradecimentos". A 3ª seria a "uma a mais" — a gente força essa 3ª virar o goodbye final em vez de mais um "obrigado".
 
-**Counter scope:** `staticData['thanksLoop_' + phone]` é por workflow + por phone. Persistido entre execuções via N8N static data. Sobrevive a re-deploys do workflow.
+**Counter scope:** `staticData['thanksLoop_' + phone]` é por workflow + por phone.
+
+### O que o `staticData` guarda
+
+`$getWorkflowStaticData` fica no banco do n8n, na linha do workflow: sobrevive a restart e a PUT que não mande o campo `staticData`.
+
+- **Grava só no fim da execução**, se algo mudou. Execução que morre no meio (restart, crash) perde o que escreveu.
+- **Execução manual não grava.** Teste pelo gatilho de produção, com o workflow publicado.
+- **Execução com erro:** a documentação só promete gravar quando dá certo; no código (1.70, 2.0.0 e 3.7.6) grava também com erro. Não dependa de nenhum dos dois.
+- **Concorrência:** cada execução carrega uma cópia no início e grava o objeto inteiro no fim. Em execuções simultâneas a última a terminar vence, mesmo entre telefones diferentes. Estado que não pode se perder vai para Postgres ou Redis.
 
 ---
 
