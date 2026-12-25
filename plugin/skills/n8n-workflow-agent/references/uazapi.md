@@ -268,7 +268,7 @@ n8n monitor   ── Schedule 5min ──┐
                                  ↓
                   Postgres do monitor: read last_state
                                  ↓
-                       Decide: queda / lembrete / recovery / probe_falha
+            Decide: suspeita / queda / lembrete / recovery / probe_falha
                                  ↓ fan-out paralelo 3 canais
                 ┌────────────────┼────────────────┐
                 ↓                ↓                ↓
@@ -280,18 +280,19 @@ n8n monitor   ── Schedule 5min ──┐
 
 ### State machine + dedup (Postgres, não Redis)
 
-Tabela `monitor_alertas` em Postgres centraliza estado. Função `ultimo_alerta(alvo)` retorna o último registro. State machine no Code node "Decide Action":
+Tabela `monitor_alertas` em Postgres centraliza estado. Função `ultimo_alerta(alvo)` retorna o último registro. State machine no Code node "Decide Action". Leitura **ruim** é `disconnected` ou probe com HTTP 5xx/timeout, e só a **segunda seguida** avisa (regra da `monitoramento-infra`):
 
-| last_status | current_status | age_min | evento | shouldFanout |
+| último evento | leitura | age_min | evento | shouldFanout |
 |---|---|---|---|---|
-| `null` | `connected` | — | `baseline` | false (1ª vez já online) |
-| `null` | `disconnected` | — | `queda` | true (1ª vez já offline — alerta imediato) |
-| `connected` | `connected` | — | `baseline` | false (sem mudança) |
-| `connected` | `disconnected` | — | `queda` | true (transição) |
-| `disconnected` | `disconnected` | <30 | `lembrete` | false (dedup) |
-| `disconnected` | `disconnected` | ≥30 | `lembrete` | true (re-alerta a cada 30min) |
-| qualquer | `connected` (vindo de !connected) | — | `recovery` | true |
-| probe HTTP 5xx/timeout | — | — | `probe_falha` | true (dedup 30min igual) |
+| nenhum, `baseline` ou `recovery` | `connected` | — | `baseline` | false |
+| nenhum, `baseline` ou `recovery` | ruim | — | `suspeita` | false (1ª leitura ruim) |
+| `suspeita` | ruim | — | `queda` (`disconnected`) ou `probe_falha` (5xx/timeout) | true (2ª seguida) |
+| `suspeita` | `connected` | — | `baseline` | false (ninguém foi avisado, não há "voltou") |
+| `queda`, `probe_falha` ou `lembrete` | ruim | <30 | `lembrete` | false (dedup) |
+| `queda`, `probe_falha` ou `lembrete` | ruim | ≥30 | `lembrete` | true (re-alerta a cada 30min) |
+| `queda`, `probe_falha` ou `lembrete` | `connected` | — | `recovery` | true |
+
+**O que gravar:** a leitura `connected` também passa pelo Decide. `suspeita` e `baseline` são gravados mesmo sem fan-out; sem isso, a segunda leitura ruim nunca é reconhecida, ou duas falhas separadas contam como seguidas. O `lembrete` com `shouldFanout = false` **não** é gravado: ele renovaria `disparado_em`, e `age_min` nunca chegaria a 30.
 
 Dedup em Postgres (lookup do último row) é mais simples e visível que Redis TTL pra esse caso — também sobrevive a restart do n8n.
 
@@ -321,7 +322,7 @@ CREATE TABLE monitor_alertas (
   uazapi_url      TEXT NOT NULL,
   status_atual    TEXT NOT NULL,
   status_anterior TEXT,
-  evento          TEXT NOT NULL CHECK (evento IN ('baseline','queda','lembrete','recovery','probe_falha')),
+  evento          TEXT NOT NULL CHECK (evento IN ('baseline','suspeita','queda','lembrete','recovery','probe_falha')),
   disparado_em    TIMESTAMPTZ NOT NULL DEFAULT now(),
   canais_ok       TEXT[] NOT NULL DEFAULT '{}',
   canais_falha    TEXT[] NOT NULL DEFAULT '{}',
@@ -329,6 +330,8 @@ CREATE TABLE monitor_alertas (
 );
 CREATE INDEX idx_monitor_alertas_cliente_recente ON monitor_alertas(cliente, disparado_em DESC);
 ```
+
+Tabela criada antes do evento `suspeita`: recrie o `CHECK` de `evento` com ele, senão o INSERT da primeira leitura ruim falha.
 
 Função wrapper pra usar com o pattern de `WITH ult AS (...)` (ver PostgreSQL Pitfalls "0 rows breaks downstream"):
 ```sql

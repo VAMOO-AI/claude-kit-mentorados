@@ -51,8 +51,10 @@ const nodes = [
 const connections = { /* node-name keyed */ };
 
 fs.writeFileSync(path.join(ROOT, 'wf-<feature>.json'),
-  JSON.stringify({ name: '...', nodes, connections, settings: { executionOrder: 'v1' }, staticData: null }, null, 2) + '\n');
+  JSON.stringify({ name: '...', nodes, connections, settings: { executionOrder: 'v1' } }, null, 2) + '\n');
 ```
+
+Esse `settings` serve para criar o workflow. Para atualizar um que já existe, monte o corpo como em § PUT Payload.
 
 ### JS module dual-mode (testável + n8n-compatível)
 
@@ -107,15 +109,30 @@ GET    /api/v1/executions/{execId}
 ### PUT Payload (unica fonte de bugs recorrentes)
 
 ```js
-{
+// Chaves de settings aceitas em todas as versões conferidas (1.70 a 3.7.6)
+var ACEITAS = ['executionOrder', 'timezone', 'errorWorkflow', 'executionTimeout',
+  'saveExecutionProgress', 'saveManualExecutions', 'saveDataErrorExecution', 'saveDataSuccessExecution'];
+// n8n 1.119 a 1.122: acrescente 'callerPolicy', 'callerIds', 'timeSavedPerExecution', 'availableInMCP'
+var atuais = wf.settings || {};
+var settings = {};
+ACEITAS.forEach(function(k) { if (atuais[k] != null) settings[k] = atuais[k]; });
+console.log('settings fora do PUT:', Object.keys(atuais).filter(function(k) { return !(k in settings); }));
+
+var payload = {
   name: wf.name,           // OBRIGATORIO — sem isso da 400
   nodes: wf.nodes,
   connections: wf.connections,
-  settings: { executionOrder: 'v1' }  // SO ISSO — nada de binaryMode, availableInMCP
-}
+  settings: settings       // OBRIGATORIO — parta do que já existe, nunca só { executionOrder: 'v1' }
+  // staticData fica de fora: omitido, o n8n mantém o do banco; null apaga
+};
 ```
 
-**Armadilha:** Se copiar `wf.settings` direto do GET, inclui props extras que causam erro silencioso. Sempre recrie manualmente.
+**O que o PUT faz com `settings` depende da versão** (código do n8n, conferido até a 3.7.6):
+
+- **Até a 1.122:** substitui o objeto inteiro. Mandar só `executionOrder` apaga `timezone`, `errorWorkflow` e o resto.
+- **Da 1.123.0 em diante:** mescla com o que está salvo. Chave omitida fica como estava; para mudar, mande o valor novo.
+
+**Armadilha:** chave fora do schema devolve **400**, e a lista aceita cresce a cada versão. Por isso `wf.settings` copiado direto do GET pode falhar (`binaryMode`, por exemplo, ainda não era aceito na 2.30). O erro parece silencioso porque o `apiCall` abaixo não olha o `statusCode`: confira se a resposta traz `id`. Antes da 1.119, `callerPolicy`, `callerIds`, `timeSavedPerExecution` e `availableInMCP` dão 400 se enviadas e somem se omitidas: se aparecerem no log acima, refaça no editor depois do PUT.
 
 ### Script Pattern (Node.js puro, sem deps)
 
@@ -185,7 +202,7 @@ await apiCall('POST', '/api/v1/workflows/' + WORKFLOW_ID + '/activate');
 
 ### Webhook Trigger NÃO REGISTRA via API (n8n self-hosted em queue mode)
 
-> ⚠️ **REGRA DURA OPERACIONAL (workflow LIVE em horário de atendimento):** `PUT /workflows/{id}` **derruba o webhook (404) na hora** e o ciclo `deactivate→activate` via API **NÃO recupera** — só o **Publish manual no editor** re-registra. Logo: NUNCA PUTe um agente em produção sem antes (a) avisar o dono/operador que vai precisar publicar no editor em seguida, e (b) ter o editor aberto pronto pra publicar. Quem tem acesso ao editor é quem publica. Backup do LIVE + preservar `staticData` no body do PUT antes de tocar. (Caso real: confiar no `deactivate→activate` pós-PUT deixou o webhook 404 e o agente fora do ar até o Publish manual — `active:true` é mentira, o webhook continua morto.)
+> ⚠️ **REGRA DURA OPERACIONAL (workflow LIVE em horário de atendimento):** `PUT /workflows/{id}` **derruba o webhook (404) na hora** e o ciclo `deactivate→activate` via API **NÃO recupera** — só o **Publish manual no editor** re-registra. Logo: NUNCA PUTe um agente em produção sem antes (a) avisar o dono/operador que vai precisar publicar no editor em seguida, e (b) ter o editor aberto pronto pra publicar. Quem tem acesso ao editor é quem publica. Faça backup do LIVE antes de tocar e deixe `staticData` fora do body do PUT (omitido, o n8n mantém o do banco). (Caso real: confiar no `deactivate→activate` pós-PUT deixou o webhook 404 e o agente fora do ar até o Publish manual — `active:true` é mentira, o webhook continua morto.)
 >
 > **Não é universal:** num n8n 2.x em queue mode, criar via API registrou o webhook na hora e o PUT em workflow ativo o manteve respondendo 200. O comportamento varia por versão e deploy. Antes de planejar o deploy num n8n que você não conhece, teste com um workflow-sonda: crie via API um Webhook que devolve 200, chame, faça um PUT trivial e chame de novo. Até a sonda provar o contrário, a cautela acima vale para agente em produção.
 

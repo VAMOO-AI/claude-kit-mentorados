@@ -57,8 +57,8 @@ crescente.
 
 ## Antes de aplicar JSON preparado: puxe o baseline e olhe o diff
 
-PUT de workflow **substitui o workflow inteiro**. Não faz merge, não avisa que o
-live mudou, não deixa rastro do que apagou. Um JSON gerado ontem sobrescreve, em
+PUT de workflow **substitui `nodes` e `connections` inteiros** (e `settings`, até o n8n
+1.122; depois mescla). Não avisa que o live mudou nem o que apagou. Um JSON gerado ontem sobrescreve, em
 silêncio, quem editou hoje pelo editor.
 
 **A regra:** logo antes de qualquer PUT em lote, puxe o estado ao vivo para o
