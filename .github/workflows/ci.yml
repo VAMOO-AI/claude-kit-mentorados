@@ -405,7 +405,7 @@ jobs:
         # Porte do kit do time (F5 do #241).
         run: bash tests/test-medir-sessao.sh
 
-      - name: Todo teste roda em algum shard do macOS, e em um só
+      - name: Todo teste roda em um shard do macOS, e toda passada do Windows em uma parte
         run: bash tests/test-ci-shard.sh
 
       - name: O release-trem junta os PRs, sobe a versão nos cinco lugares e monta CHANGELOG e novidades sem push
@@ -644,11 +644,17 @@ jobs:
   # lá que um hook quebrado falha aberto sem ninguém ver: o guard sai 0 e nada protege. Este
   # job roda o boot dos hooks e as suítes dos guard-rails no bash do Git para Windows, com o
   # node do runner, como na máquina de quem instala.
-  windows:
+  windows-parte:
     runs-on: windows-latest
-    # Era 15. Medido em 23/11/2026 (gh run view, main): 13min02 no release 0.99.0 e 12min43 em
-    # 20/11, contra 8min41 no run anterior; com a suíte crescendo 15 min não sobra folga.
+    # Em série a lista levava 16,4 min, e em 25/12/2026 uma máquina lenta passou dos 20 do teto
+    # no meio dela. Em 3 partes (.github/scripts/ci-windows.sh) a mais longa leva uns 6,5 min.
+    # Máquinas separadas, e não suítes juntas na mesma, para uma não mudar o tempo nem o
+    # resultado da outra.
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     defaults:
       run:
         shell: bash
@@ -668,44 +674,45 @@ jobs:
       # programa nativo (node, python) por variável ou argumento vira C:/.../Temp/..., e o
       # escrito dentro do código não vira nada; `ln -s` copia o .exe, e a cópia não
       # carrega longe da msys-2.0.dll. E python não é pré-requisito do kit, node é.
-      # No PR roda um subconjunto: sempre o boot dos hooks e o pre-bash, mais a suíte cujo
-      # arquivo o PR mudou ou que cita um arquivo de plugin/ que o PR mudou (a suíte nomeia o
-      # hook que testa). No push da main roda a lista inteira: o que escapar do PR aparece lá.
-      - name: Boot dos hooks e guard-rails no Git Bash
+      # O que cada parte roda, e o subconjunto do PR, estão no ci-windows.sh.
+      - name: Boot dos hooks e guard-rails no Git Bash (parte ${{ matrix.shard }} de 3)
         env:
           EVENTO: ${{ github.event_name }}
           BASE: ${{ github.base_ref }}
         run: |
-          lista="test-hooks-boot test-pre-bash test-block-main-commit
-                 test-check-careful
-                 test-block-delete-branch test-block-cd-leitura-relativa
-                 test-pre-prompt test-path-rules test-session-start
-                 test-merge-settings test-warn-sem-node test-check-dev-server"
-          sel="$lista"
-          if [ "$EVENTO" = pull_request ]; then
-            mudou="$(git diff --name-only "origin/$BASE...HEAD")"
-            sel="test-hooks-boot test-pre-bash"
-            for t in $lista; do
-              case " $sel " in *" $t "*) continue ;; esac
-              for f in $mudou; do
-                case "$f" in
-                  "tests/$t.sh") sel="$sel $t"; break ;;
-                  plugin/*) grep -qF -- "${f#plugin/}" "tests/$t.sh" && { sel="$sel $t"; break; } ;;
-                esac
-              done
-            done
-            echo "PR: subconjunto do Windows: $sel"
+          # Primeiro numa variável: dentro do for, erro do script viraria parte verde sem rodar
+          # nada. E for, não while read: a suíte leria o resto da lista pelo stdin.
+          passadas="$(bash .github/scripts/ci-windows.sh "${{ matrix.shard }}" 3)"
+          if [ -z "$passadas" ]; then
+            if [ "$EVENTO" = pull_request ]; then echo "nada para esta parte neste PR"; exit 0; fi
+            echo "::error::parte sem nenhuma suíte fora de PR"; exit 1
           fi
           falhas=""
-          for t in $sel; do
-            echo "::group::$t"
-            if bash "tests/$t.sh"; then echo "ok $t"; else falhas="$falhas $t"; fi
-            if grep -q -- '"--codex"' "tests/$t.sh"; then
-              if bash "tests/$t.sh" --codex; then echo "ok $t --codex"; else falhas="$falhas $t--codex"; fi
-            fi
+          IFS=$'\n' # uma passada por linha: "test-x" ou "test-x --codex"
+          for p in $passadas; do
+            t="${p% --codex}"; codex="${p#"$t"}"
+            echo "::group::$p"
+            if bash "tests/$t.sh" ${codex:+--codex}; then echo "ok $p"; else falhas="$falhas [$p]"; fi
             echo "::endgroup::"
           done
           if [ -n "$falhas" ]; then echo "::error::falharam no Windows:$falhas"; exit 1; fi
+
+  # O nome deste job é contrato: a regra do GitHub que protege o stable exige um check chamado
+  # `windows`, e sem ele nenhuma promoção passa. As partes têm outro nome, e este job responde
+  # por elas. Sem o always(), parte vermelha o deixaria pulado, e o GitHub conta pulado como
+  # verde. A comparação é com success porque parte que passa do teto sai como cancelled.
+  windows:
+    needs: windows-parte
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: As três partes do Windows passaram
+        env:
+          RESULTADO: ${{ needs.windows-parte.result }}
+        run: |
+          echo "windows-parte: $RESULTADO"
+          [ "$RESULTADO" = success ]
 
   # O ffmpeg vinha do apt, que trava de forma intermitente no espelho do runner: em 22 e
   # 23/10/2026 o passo consumiu o teto (até 10 min com retry) e às vezes estourou o job.
