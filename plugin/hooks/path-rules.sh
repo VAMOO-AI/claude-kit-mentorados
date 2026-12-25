@@ -28,9 +28,13 @@ CONF="${CLAUDE_PLUGIN_ROOT:-$HOME/.claude}/hooks/path-rules.conf"
 [ -f "$CONF" ] || exit 0
 
 # Um node só para os quatro campos, um por linha (e nenhum outro na chamada). O último sai cru e poderia ter quebra
-# de linha, mas caminho de arquivo não tem.
-info="$(node "$H" session_id cwd tool_input.file_path tool_input.notebook_path)"
-{ IFS= read -r sessao; IFS= read -r cwd; IFS= read -r caminho; IFS= read -r notebook; } <<<"$info"
+# de linha, mas caminho de arquivo não tem. As quebras do fim repõem as que o $( ) tira: sem elas, campo vazio no fim
+# repetiria o anterior. Sem `<<<`: o bash 3.2 do macOS o grava em arquivo, e com o disco cheio a regra não chegava.
+info="$(node "$H" session_id cwd tool_input.file_path tool_input.notebook_path)"$'\n\n\n\n'
+sessao="${info%%$'\n'*}";  info="${info#*$'\n'}"
+cwd="${info%%$'\n'*}";     info="${info#*$'\n'}"
+caminho="${info%%$'\n'*}"; info="${info#*$'\n'}"
+notebook="${info%%$'\n'*}"
 [ -n "$caminho" ] || caminho="$notebook"
 [ -n "$caminho" ] || exit 0
 
@@ -101,7 +105,8 @@ while [ "$i" -lt "${#padroes[@]}" ]; do
   esac
   grep -qxF -- "$padrao" "$marcas" 2>/dev/null && continue
 
-  printf '%s\n' "$padrao" >> "$marcas"
+  # No subshell: com o disco cheio, o texto que o printf não gravou sairia na frente do JSON.
+  ( printf '%s\n' "$padrao" ) 2>/dev/null >> "$marcas"
   regras="${regras}- ${texto}"$'\n'
 done
 

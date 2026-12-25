@@ -257,6 +257,11 @@ jobs:
       - name: O dispatcher do UserPromptSubmit devolve o que os dois hooks devolviam
         run: bash tests/test-pre-prompt.sh
 
+      - name: Com o disco cheio, os guards decidem igual e nenhum hook lê por here-string
+        # O defeito é do bash 3.2 do macOS, então quem o pega inteiro é o job macos. Aqui, com o
+        # bash novo, valem a busca por here-string e o caso do comando comprido.
+        run: bash tests/test-disco-cheio.sh
+
       - name: O dispatcher do SessionStart chama os quatro avisos na ordem, com um node só
         run: bash tests/test-session-start.sh
 
