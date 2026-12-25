@@ -98,6 +98,11 @@
 #   comandos no mês, e as duas abriam furo. Forma nova entra na lista com medição e com o caso vizinho que tem que
 #   continuar barrado.
 #
+#   24/12/2026, segunda rodada — duas formas que a regra soltava: `.env.*` lido por curinga e `find` que apaga fora do
+#   projeto. Ficam nos blocos do fim do arquivo. Nos mesmos 2.251 comandos nenhuma decisão mudou. A terceira,
+#   `X=$(cat .env); echo "$X"`, foi escrita duas vezes e saiu nas duas: para ver o valor atrás da variável ela barrava
+#   uso comum do token (98 de 368 comandos legítimos na primeira; host do banco e chave vazia na segunda).
+#
 # Todo caso tem teste em tests/test-check-careful.sh — rode antes de commitar.
 H="$(cd "$(dirname "${BASH_SOURCE[0]}")/../scripts" 2>/dev/null && pwd)/hookjson.js"
 # Caminho do env-tem-chave.sh do próprio plugin, para a mensagem do segredo apontar o
@@ -878,7 +883,8 @@ fi
 #
 # .env lido por curinga: em `cat .env.*`, `cat .env.$AMB` e `cat .env.{a,b}` o ponto antes do curinga escondia o arquivo.
 # Ao contrário da lista do bloco de segredo, que só absolve, esta diz o que BARRA: quem lê e cada filtro até a tela têm
-# que passar o texto adiante. Comando que ela não conhece passa, como antes.
+# que passar o texto adiante. Comando que ela não conhece passa, como antes, e grupo ou laço que vem depois e fecha com
+# pipe ou `>` também solta a leitura.
 # atalho: comando de mais de 20 KB não é olhado (o leitor anda letra a letra); revisitar se aparecer vazamento num assim.
 ENV_CURINGA='\.env(\.[A-Za-z0-9_-]+)*\.[*?{$[]'
 if [ "${#c_hd}" -le 20000 ] && [[ $c_hd =~ $ENV_CURINGA ]]; then
@@ -928,11 +934,12 @@ vaza=$(printf '%s\n' "$c_hd" | LC_ALL=C awk '
   # O padrão pega o arquivo inteiro ou uma chave com nome de segredo. Nome que não diz isso (PORT, DOMAIN) e chave que o
   # próprio app publica não contam.
   function chave(p,   B, n, i) {
-    gsub(/["\047]/, "", p); p = toupper(p); gsub(/PUBLIC_[(][^()]*[)]/, "PUBLIC_", p); gsub(/\[[^]]*\][*+]?/, "", p)
-    if (p ~ /^\^#/) return 0
+    gsub(/["\047]/, "", p); gsub(/(\[\[:(space|blank):\]\]|\\s| )[*+?]?/, "", p)
+    p = toupper(p); gsub(/PUBLIC_[(][^()]*[)]/, "PUBLIC_", p); gsub(/\[[^]]*\][*+]?/, "", p)
+    if (p ~ /^\^#/ || p !~ /[|]/ && p ~ /=([(][)][?])?[$\001]$/) return 0   # comentário e chave vazia (`=$`)
     if (p !~ /[A-Z0-9$]/) return 1
     n = split(p, B, "|")
-    for (i = 1; i <= n; i++) if (B[i] !~ /PUBLIC|PUBLISHABLE|ANON|VITE_|REACT_APP_/ && (B[i] ~ SECRETA || B[i] ~ SERVICO)) return 1
+    for (i = 1; i <= n; i++) if (B[i] !~ ISENTA && (B[i] ~ SECRETA || B[i] ~ SERVICO)) return 1
     return 0
   }
   # O comando passa adiante, inteiro, o texto que lê. `cut -f1`, `grep -o`, `cut -c1-6`, `wc` e máscara ficam de fora.
@@ -943,14 +950,14 @@ vaza=$(printf '%s\n' "$c_hd" | LC_ALL=C awk '
     if (PG ~ /^(head|tail)$/) return r !~ /\004-c/ || r ~ /\004-c\004*[1-9][0-9]/
     if (PG ~ /^([ef]?grep|rg)$/) {
       if (OP ~ / (-[A-Za-z]*[cqlLo]|--(count|quiet|silent|files|only))/) return 0
-      if (OP ~ / (-[A-Za-z]*v|--invert)/) return toupper(x) !~ SECRETA
+      if (OP ~ / (-[A-Za-z]*v|--invert)/) return toupper(x) !~ SECRETA && x !~ /^=$|(^|[]^(|])\[[^]]*\][*+]=([^$\001]|$)/
       return OP ~ / (-[A-Za-z]*[ABC]|--(context|after|before))/ || chave(x)
     }
     return 0
   }
   # A palavra é um .env por curinga, ou a variável de um `for f in .env.*`. Entre aspas só o `$` expande.
   function envs(w,   u) {
-    sub(/\004+$/, "", w); if (w ~ /\.(example|sample|template|1password)["\047]?$/) return 0
+    sub(/\004+$/, "", w); if (w ~ /\.(example|exemplo|sample|template|1password|[{]([A-Za-z0-9_.-]*(example|exemplo|sample|template),?)+[}])["\047]?$/) return 0
     u = w; if (u ~ /^"?[$][{]?[A-Za-z_][A-Za-z0-9_]*[}]?"?$/) { gsub(/["${}]/, "", u); return (u in cam) && cam[u] }
     gsub(/\047[^\047]*\047/, "\047\047", u); if (u ~ /(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*\.[$]/) return 1
     gsub(/"[^"]*"/, "\"\"", u); return u ~ /(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*\.[*?{[]/
@@ -971,6 +978,7 @@ vaza=$(printf '%s\n' "$c_hd" | LC_ALL=C awk '
     return 1
   }
   BEGIN {
+    ISENTA = "PUBLIC|PUBLISHABLE|ANON|VITE_|REACT_APP_|SITE_KEY|APPLICATION_CREDENTIALS|BYPASS|_(PATH|FILE|DIR|TTL|EXPIR[A-Z_]*|LENGTH|PREFIX|NAME|HEADER|ID)([^A-Z_]|$)"
     SECRETA = "(KEYS?|TOKEN|SECRETS?|PASS(WORD|WD|PHRASE)?|PWD|SENHA|CHAVE|CREDENTIALS?|PRIVATE|SERVICE_ROLE|CONNECTION_STRING|(DATABASE|DB|DIRECT|REDIS|MONGO|MONGODB|POSTGRES|POSTGRESQL|AMQP|RABBITMQ)_UR[IL])([^A-Z]|$)"
     SERVICO = "SERVICE$|^\\^?(SUPABASE|OPENAI|ANTHROPIC|STRIPE|RESEND|AWS|N8N|UAZAPI|PIPEDRIVE|CHATWOOT)_?$"
   }
@@ -995,7 +1003,7 @@ fi
 # alvo nenhum no `xargs rm -rf`, então `find ~ -name x -exec rm -rf {} +` passava calado de dentro de um projeto. Cada
 # raiz segue a régua do rm (projeto, cache, temporário, variável que não prova nada). Só conta o find que é o próprio
 # comando (`docker exec app find …` apaga no contêiner) e o rm que é o próprio programa do -exec ou do xargs
-# (`xargs grep 'rm -rf'` só procura texto).
+# (`xargs grep 'rm -rf'` só procura texto). Passam, como antes: `-delete`, `(cd ~ && find …)` e raiz guardada em variável.
 raiz_fora() { # raiz_fora <o que vem depois do find>: imprime a primeira raiz de fora do projeto
   local w
   while IFS= read -r w; do
