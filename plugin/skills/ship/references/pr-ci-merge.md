@@ -8,6 +8,10 @@ Corpo em arquivo, não em `--body "$(cat <<EOF …)"`: dentro de worktree o Clau
 comando (o `(escopo)` do título vira subshell, e o heredoc dentro de `$(…)` também). Ponha o
 `gh pr create` num `.sh` no scratchpad, chamado pelo caminho literal (`bash /caminho/abs/pr.sh`).
 
+**Em aberto**: as decisões que você tomou sem a pessoa, os Riscos do executor e o Não julguei do
+revisor, uma linha cada, no corpo do PR. Nada em aberto, a seção não entra. Falha de segurança
+ainda não corrigida fica fora do corpo: vai só no relatório.
+
 ### 2-base. A `main` andou desde que você branchou?
 
 Não é gate, é leitura. O squash do GitHub **não** apaga o que entrou no meio (é merge de três
@@ -39,9 +43,9 @@ não sobe inteira: vira duas ou três.
 
 **Antes de tudo: o PR é rascunho?** CI que pula rascunho
 (`if: ${{ !github.event.pull_request.draft }}` com `ready_for_review` nos `types`) deixa os jobs
-`SKIPPED`. Aí o `gh pr checks` sai 0, o que parece verde, ou responde `no checks reported` e o
-watch espera algo que nunca vem. `SKIPPED` de rascunho não é verde. Tire do rascunho antes do
-watch:
+`SKIPPED`. Aí o `gh pr checks` sai 0, o que parece verde, ou responde `no checks reported` e a
+espera fica por algo que nunca vem. `SKIPPED` de rascunho não é verde. Tire do rascunho antes de
+esperar:
 
 ```bash
 gh pr view <n> --json isDraft --jq .isDraft     # true = rascunho
@@ -51,8 +55,8 @@ gh run list --branch "$(git branch --show-current)" --event pull_request --limit
 ```
 
 O `gh pr ready` dispara um run novo no mesmo SHA, que leva alguns segundos para aparecer. Até lá o
-`gh pr checks` ainda mostra os `SKIPPED` do rascunho, e um watch disparado na hora sai como se
-tivesse terminado. Só siga para o watch com o run novo (`createdAt` depois do `ready`) na lista.
+`gh pr checks` ainda mostra os `SKIPPED` do rascunho, e uma espera disparada na hora sai como se
+tivesse terminado. Só siga para a espera com o run novo (`createdAt` depois do `ready`) na lista.
 Em repo que não pula rascunho, o `ready` não dispara run: os checks do último push valem.
 
 **Nunca use `gh run watch --exit-status` no CI do PR.** Ele espera **todos** os jobs: o de lint
@@ -70,23 +74,20 @@ gh pr view <n> --json mergeStateStatus,statusCheckRollup \
   espera em background (`run_in_background`) e siga:
 
 ```bash
-gh pr checks <n> --watch --fail-fast > /tmp/ci-<n>.log 2>&1
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/espera-ci.sh" <n> > /tmp/ci-<n>.log 2>&1
 ```
 
-Em background você recebe **uma** notificação, no fim, e o `--fail-fast` aborta no primeiro check
-obrigatório vermelho. **Nunca ponha `--watch` num monitor de stream (`Monitor`):** o watch
-redesenha a tabela inteira a cada poucos segundos, e cada redesenho acorda a sessão e faz reler a
-conversa toda — dezenas de despertares sem uma linha de informação nova. Monitor é para stream de
-uma linha por acontecimento (`tail -f | grep --line-buffered`).
+Em background você recebe **uma** notificação, no fim. Sai 0 com tudo verde; 1 no primeiro
+vermelho, sem esperar o resto; 2 sem veredito (push novo, cancelado à mão, commit sem CI, GitHub
+fora do ar, fim do prazo), e a última linha do log diz qual. Job que o GitHub cancelou sem achar
+máquina ele refaz sozinho (`gh run rerun --failed`), e isso gasta minutos de Actions do repo.
+**Nunca ponha a espera num monitor de stream (`Monitor`):** ele é para stream de uma linha por
+acontecimento (`tail -f | grep --line-buffered`).
 
-**Não pendure nada atrás do watch.** Com `; echo "exit=$?"` no fim, a notificação mostra o exit
-do `echo` (sempre 0) e esconde o do watch.
+**Não pendure nada atrás da espera.** Com `; echo "exit=$?"` no fim, a notificação mostra o exit
+do `echo` (sempre 0) e esconde o dela.
 
-**Logo depois do push os checks podem ainda não existir.** O watch sai 1 em segundos com
-`no checks reported on the '<branch>' branch`. Isso não é verde nem vermelho: rode o watch de
-novo, ou acompanhe a execução com `gh run list --branch <branch>` e `gh run watch <id>`.
-
-**O gate do merge é a metadata do PR, não o exit do watch.** Com o watch terminado:
+**O gate do merge é a metadata do PR, não o exit da espera.** Com ela terminada:
 
 ```bash
 gh pr view <n> --json mergeStateStatus,headRefOid,statusCheckRollup \
@@ -101,7 +102,7 @@ queda de rede com a execução verde. Na dúvida entre o exit e a metadata, vale
 ### 2c. O verde é de um SHA — e `--admin` não é um atalho para ele
 
 "CI verde basta" quer dizer verde **do commit que vai para a main**, não do anterior. Empurrou
-qualquer coisa depois do último `gh pr checks`? O gate reabre, mesmo que o diff novo seja um
+qualquer coisa depois da última espera? O gate reabre, mesmo que o diff novo seja um
 comentário: a garantia é sobre o SHA que rodou, não sobre a sua leitura do diff.
 
 E `gh pr merge --admin` não substitui a espera: ele existe para check obrigatório quebrado ou

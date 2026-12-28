@@ -8,7 +8,7 @@ marque N/A no relatório.
 Os valores (project-ref, nome da variável do token, arquivo onde ela mora, comando de migration)
 vêm do `.context/docs/deploy.md` do projeto. Sem ele, derive o project-ref de
 `supabase/.temp/project-ref` ou do host do `.env.local` (`SUPABASE_URL` → `<ref>.supabase.co`), e
-pergunte o resto.
+liste o que faltar em `Pendente:`.
 
 ## 3a. Token do `functions deploy` (só com TOCA_EDGE_FUNCTIONS; nunca imprima segredo)
 
@@ -32,7 +32,8 @@ Deploy respondeu 403: **PARE** e diga qual variável falta. Não diga "shipped".
 
 ## 3b. Migrations (novas nesta ship)
 
-Migration contra produção é destrutiva: o comando é o do `deploy.md` e, sem ele, pergunte antes.
+Migration contra produção é destrutiva: o comando é o do `deploy.md`; sem ele, não rode:
+`Pendente:` com o SQL e o comando.
 O padrão que funciona tem dois tempos:
 
 1. **Valide em transação:** execute o arquivo dentro de `BEGIN; … ROLLBACK;` contra o banco (o

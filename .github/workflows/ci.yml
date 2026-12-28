@@ -362,6 +362,9 @@ jobs:
       - name: A ship tira o PR do rascunho antes do watch, e PR que ainda vai receber push nasce rascunho
         run: bash tests/test-ship-rascunho.sh
 
+      - name: O espera-ci só diz verde com tudo verde e só refaz job que o GitHub cancelou sem máquina
+        run: bash tests/test-espera-ci.sh
+
       - name: O pilar 02 da baseline diz quais pastas de migration mediu, e os blocos da skill rodam linha a linha
         run: bash tests/test-baseline-banco.sh
 
