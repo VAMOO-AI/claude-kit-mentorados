@@ -58,7 +58,7 @@ root = os.path.join(repo, "plugin")
 allow_path = sys.argv[2] if len(sys.argv) > 2 else ""
 home_real = os.path.realpath(os.path.expanduser("~"))
 
-ALVOS = ("skills/*/SKILL.md", "skills/*/references/*.md", "templates/CLAUDE*.md", "templates/subagentes.md")
+ALVOS = ("skills/*/SKILL.md", "skills/*/references/*.md", "templates/CLAUDE*.md", "templates/subagentes.md", "templates/*.md.exemplo")
 PREF_KIT = ("skills/", "references/", "hooks/", "templates/", "agents/", "commands/", "workflows/")
 PREF_AMBIGUO = ("scripts/", "docs/")
 # ~/.claude/… que o kit não instala mas é da máquina ou do próprio Claude Code: não reprova.

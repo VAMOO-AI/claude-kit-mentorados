@@ -2,3 +2,4 @@
 #   <regra> :: <arquivo> :: <trecho literal da linha> :: <motivo>
 # Entrada que não casa com nada reprova. Tire a linha quando o texto mudar.
 R3 :: plugin/skills/handoff/SKILL.md :: Ingestão de NF voltou a rodar :: exemplo de item de handoff (estado do sistema da pessoa), não versão do kit
+R1 :: plugin/templates/AGENTS-projeto.md.exemplo :: Histórico e doc vão para `docs/` :: pasta do projeto da pessoa, não do kit
