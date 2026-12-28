@@ -21,6 +21,10 @@
 #       HOME descartável e reprova ~/.claude/agents.md em qualquer caixa (o Mac não
 #       diferencia, e o Claude Code lê como AGENTS.md em toda sessão), ~/AGENTS.md,
 #       ~/CLAUDE.md e um ~/.claude/CLAUDE.md que não seja o plugin/templates/CLAUDE-global.md.
+#   R5  o zero pergunta do CLAUDE.md e do subagentes.md instalados. Reprova frase que manda
+#       parar e perguntar ("confirme antes", "peça confirmação", "pergunte"…) fora de linha
+#       que fala do modo Manual, e reprova o CLAUDE-global.md que perde o zero pergunta, o
+#       "fica fora" do irreversível não pedido ou a regra dos modos Manual e Accept edits.
 #
 # `scripts/…` e `docs/…` soltos são ambíguos: o texto das skills cita o `scripts/db-query.sh`
 # e o `docs/security-audit/` DO PROJETO do mentorado. Por isso eles só reprovam quando a
@@ -65,6 +69,10 @@ PLUGIN_ROOT = re.compile(r"^\$\{?CLAUDE_PLUGIN_ROOT\}?/")
 R3 = re.compile(r"voltou a|voltaram a|não existe mais|agora (é|usa|mede|exige|faz)"
                 r"|desde (a )?0\.[0-9]+|a partir da 0\.[0-9]+|(antes|antigamente) (era|fazia)", re.I)
 VERBO = r"(chame|chama|chamar|acione|aciona|acionar|use|usa|usar|invoque|invoca|invocar|carregue|carrega|carregar|dispare|dispara|disparar)"
+
+PERGUNTA = re.compile(r"peça confirmação|confirme antes|confirme com|uma pergunta objetiva|1 pergunta"
+                      r"|(?<!não )pergunte|apresenta (com|e).*espera", re.I)
+ZERO = ("zero pergunta", "que o pedido não cobre fica fora", "em manual e accept edits")
 
 achados = []  # (regra, arquivo relativo ao repo, linha, texto da linha, mensagem)
 
@@ -145,8 +153,16 @@ for f in alvos:
     rel_repo = "plugin/" + rel
     sd = pasta_skill(rel)
     cerca = False
+    if rel.startswith("templates/"):
+        inteiro = open(f, encoding="utf-8").read().lower()
+        if rel == "templates/CLAUDE-global.md":
+            for frase in ZERO:
+                if frase not in inteiro:
+                    achados.append(("R5", rel_repo, 0, "", f"sem a regra do zero pergunta: falta \"{frase}\""))
     for n, linha in enumerate(open(f, encoding="utf-8"), 1):
         texto = linha.rstrip("\n")
+        if rel.startswith("templates/") and "Manual" not in texto and PERGUNTA.search(texto):
+            achados.append(("R5", rel_repo, n, texto, "manda parar e perguntar: " + PERGUNTA.search(texto).group(0)))
         if R3.search(texto):
             achados.append(("R3", rel_repo, n, texto, "frase relativa a versão ou tempo: " + R3.search(texto).group(0)))
         for nome in so_slash:
@@ -233,6 +249,8 @@ falhas=0
 ok()    { printf '  ok    %s\n' "$1"; }
 falha() { printf '  FALHA %s\n' "$1"; falhas=$((falhas+1)); }
 
+ZERO_OK="Zero pergunta; o que o pedido não cobre fica fora. Em Manual e Accept edits, confirme a lista."
+
 # kit <nome>: repo mínimo com plugin/, uma skill `base` e um kit-setup.sh que instala o
 # template; a fixture põe o que precisar em cima.
 kit() {
@@ -240,7 +258,7 @@ kit() {
   mkdir -p "$p/skills/base/references" "$p/scripts" "$p/templates"
   printf -- '---\nname: base\ndescription: skill de fixture\n---\n\nVeja `references/ok.md`.\n' > "$p/skills/base/SKILL.md"
   echo "# ok" > "$p/skills/base/references/ok.md"
-  echo "# comum" > "$p/templates/CLAUDE-global.md"
+  echo "$ZERO_OK" > "$p/templates/CLAUDE-global.md"
   : > "$p/scripts/ok.sh"
   instalador "$k" ''
   printf '%s' "$k"
@@ -328,6 +346,20 @@ k="$(kit r4-sim-exit)"; instalador "$k" 'exit 3'
 dispara "kit-setup.sh que sai com erro" "$k" "" R4
 k="$(kit r4-nao)"; instalador "$k" 'echo "# sub" > "$HOME/.claude/subagentes.md"'
 nao_dispara "CLAUDE.md do template e subagentes.md em ~/.claude" "$k"
+
+echo "== R5 zero pergunta nos templates =="
+k="$(kit r5-sim)"
+printf 'Peça confirmação só antes de operação sem volta.\n' >> "$k/plugin/templates/CLAUDE-global.md"
+dispara "\"peça confirmação só antes de\"" "$k" "" R5
+k="$(kit r5-sim-sub)"
+printf 'Decisão você pergunte um a um.\n' > "$k/plugin/templates/subagentes.md"
+dispara "\"pergunte\" no subagentes.md" "$k" "" R5
+k="$(kit r5-sim-falta)"
+echo "# diretivas sem a regra" > "$k/plugin/templates/CLAUDE-global.md"
+dispara "CLAUDE-global.md sem o zero pergunta" "$k" "" R5
+k="$(kit r5-nao)"
+printf 'Em Manual e Accept edits, confirme antes as ações da lista.\n' >> "$k/plugin/templates/CLAUDE-global.md"
+nao_dispara "confirmação presa ao modo Manual" "$k"
 
 echo "== allowlist =="
 k="$(kit allow)"
