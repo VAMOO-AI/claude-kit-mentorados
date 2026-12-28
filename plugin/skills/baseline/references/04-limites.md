@@ -162,8 +162,8 @@ const res = await openai.chat.completions.create({
 // 2) teto por usuário/janela via rate_limit_take acima — impede mil chamadas
 ```
 
-O 1500 é teto para modelo sem thinking. No Claude Opus 5.5 o thinking não desliga e conta
-dentro do `max_tokens`, mesmo sem aparecer na resposta: um teto dimensionado para modelo sem
+O 1500 é teto para modelo sem thinking. No Opus 5.5, no Opus 5.6 e no Sonnet 5.6 o thinking não
+desliga e conta dentro do `max_tokens`, mesmo sem aparecer na resposta: um teto dimensionado para modelo sem
 thinking corta a resposta no meio (`stop_reason: "max_tokens"`). Para turno longo, comece em
 64K, com streaming (acima de ~16K a chamada sem streaming estoura o timeout HTTP do SDK), e
 ajuste pelo `usage.output_tokens` medido. Para gastar menos, baixe o `effort`, não o
