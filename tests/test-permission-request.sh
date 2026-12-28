@@ -97,7 +97,7 @@ got=$(payload auto Bash ls | CAREFUL_ON=1 HOME="$SEM" bash "$HOOK")
 echo "== a mensagem de cada negação =="
 msg() { payload "$1" Bash "$2" | HOME="$SEM" bash "$HOOK"; }
 case "$(msg auto ls)" in *"não peça confirmação: siga sem isso e diga no fim o que ficou de fora"*) ok "auto: diz para seguir sem isso" ;; *) falha "auto: $(msg auto ls)" ;; esac
-case "$(msg acceptEdits 'rm -rf "$D"')" in *"refaça com o caminho literal, sem variável nem curinga"*) ok "rm recursivo: diz como refazer" ;; *) falha "rm: $(msg acceptEdits 'rm -rf x')" ;; esac
+case "$(msg acceptEdits 'rm -rf "$D"')" in *"refaça com o caminho literal, sem variável nem curinga; se já era literal, não repita: siga sem apagar e diga no fim"*) ok "rm recursivo: diz como refazer" ;; *) falha "rm: $(msg acceptEdits 'rm -rf x')" ;; esac
 
 echo "== fail-open: payload ilegível ou sem node =="
 out=$(printf 'isto não é json' | HOME="$SEM" bash "$HOOK" 2>&1); rc=$?

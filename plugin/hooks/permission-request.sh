@@ -71,5 +71,5 @@ rm_recursivo() {
   shopt -u nocasematch; set +f
   return 1
 }
-rm_recursivo && responde deny "refaça com o caminho literal, sem variável nem curinga"
+rm_recursivo && responde deny "refaça com o caminho literal, sem variável nem curinga; se já era literal, não repita: siga sem apagar e diga no fim"
 responde allow
