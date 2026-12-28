@@ -406,7 +406,7 @@ if (saiDoBypass !== null && meuModo === 'bypassPermissions' && saiDoBypass !== '
 const modoKit = modoBypass ? 'bypassPermissions' : kitPerms.defaultMode;
 const paraBypass = modoKit === 'bypassPermissions';
 const anunciaBypass = (de) => {
-  console.log(`  modo de permissão: ${de} → "bypassPermissions" (Ignorar permissões / Bypass permissions): no modo sem perguntas o Claude Code roda os comandos sem pedir "Permitir". Só as regras deny, as ask que sobraram e os hooks do kit ainda param alguma coisa.`);
+  console.log(`  modo de permissão: ${de} → "bypassPermissions" (Ignorar permissões / Bypass permissions): no modo sem perguntas o Claude Code roda os comandos sem pedir "Permitir". Só as regras deny e os hooks do kit ainda param alguma coisa.`);
   console.log('  no app de desktop o arquivo não basta: ligue Settings > Code > "Allow bypass permissions mode" e, no seletor de modo ao lado do botão de enviar, escolha "Ignorar permissões" em cada pasta onde já tinha escolhido outro modo (o seletor é lembrado por pasta e vence o settings.json). Em plano Team ou Enterprise quem libera o bypass é a organização.');
 };
 if (modoDaPessoa && meuModo) {
@@ -677,7 +677,7 @@ if (allowsTirados.length) {
 }
 if (tiraAsk) {
   console.log(`  ${semAskDeComando ? 'modo sem perguntas' : 'zero pergunta'}: ${asksDoKitFora} regra(s) ask de comando do kit ficam de fora (${asksTirados} tirada(s) do seu settings.json agora).`);
-  console.log(`  O que essas regras cobriam (force push, descartar alteração local, trocar segredo, citar chave…) deixa de pedir confirmação, ${semAskDeComando ? 'em qualquer modo de permissão' : 'em Auto e em Ignorar permissões'}. As regras deny, as ask de conector e as ask que você escreveu continuam.`);
+  console.log(`  O que essas regras cobriam (force push, descartar alteração local, trocar segredo, citar chave…) deixa de pedir confirmação, ${semAskDeComando ? 'em qualquer modo de permissão' : 'em Auto e em Ignorar permissões'}. As regras deny continuam. As ask de conector e as que você escreveu ficam no arquivo, mas em Auto (recusa) e em Ignorar permissões (aprova) o kit responde por você.`);
 }
 if (skipTirado) console.log('  removido: skipDangerousModePermissionPrompt (o modo sem perguntas tinha posto; fora do bypass ele não faz nada)');
 if (!novas.length && !legados && !doOverlay && !alheios && !tiradosDoKit.length && !allowsTirados.length && !asksTirados && !skipTirado) console.log('  já estava tudo lá — nada mudou');

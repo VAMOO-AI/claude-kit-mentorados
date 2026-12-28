@@ -185,7 +185,8 @@ recusar um comando.
   as ferramentas do desktop-commander e `rm -rf` em `/` e na pasta de usuário (regras `deny`); ler ou
   imprimir `.env` e mandar credencial para fora pela rede (hook, com a saída `CAREFUL_OFF=1`
   quando você pediu exatamente aquilo); commit direto na main. No Auto, o que o Claude Code
-  fosse perguntar é recusado, e o Claude segue sem aquilo e diz no fim.
+  fosse perguntar é recusado, e o Claude segue sem aquilo e diz no fim; no bypass é aprovado,
+  inclusive o que tem regra `ask` sua ou de conector, menos `rm` recursivo.
 - **Quer voltar a ser perguntado?** `/kit-vamoo:setup --com-perguntas` (no terminal,
   `bash kit-setup.sh --com-perguntas`) devolve as regras e as perguntas dos hooks.
   `CAREFUL_ON=1` no `env` do `settings.json` religa só as dos hooks. Se você respondeu "não" ao

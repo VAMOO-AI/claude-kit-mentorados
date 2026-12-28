@@ -27,7 +27,7 @@ Lido no passo 1, depois do `--dry-run`: o que o setup faz no `settings.json`, pa
 - **As regras `ask` de comando saem do `settings.json`**, inclusive de quem já as tinha (regra
   `ask` pergunta em qualquer modo, bypass incluso). Quem termina o setup em Manual, Accept
   edits ou Plan **mantém** as regras: ali nada muda e o kit continua perguntando. As `ask` de
-  conector e as que a pessoa escreveu ficam. Uma regra de comando dela com o texto idêntico ao
+  conector e as que a pessoa escreveu ficam no arquivo, mas não param nem em Auto nem em bypass. Uma regra de comando dela com o texto idêntico ao
   de uma do kit sai junto: o setup não tem como distinguir. Quem instalou em Auto e depois troca
   para Manual no seletor do app fica sem as regras: rode o setup com `--com-perguntas`.
 - **O que é negado, sem perguntar:** pelas regras `deny`, force push na main, `supabase db
@@ -37,7 +37,8 @@ Lido no passo 1, depois do `--dry-run`: o que o setup faz no `settings.json`, pa
   fora pela rede e commit direto na main. Se a pessoa pediu exatamente a leitura do `.env` ou o
   envio da credencial, a mensagem do bloqueio diz como repetir (`CAREFUL_OFF=1`). No Auto, o
   que o Claude Code fosse perguntar (inclusive regra `ask` de conector ou da pessoa) é
-  recusado, e o Claude segue sem aquilo e diz no fim. A pergunta de múltipla escolha também é
+  recusado, e o Claude segue sem aquilo e diz no fim; no bypass é aprovado, menos `rm`
+  recursivo, recusado com o jeito de refazer. A pergunta de múltipla escolha também é
   recusada: o Claude decide e registra.
 - **Como voltar a ser perguntado:** `--com-perguntas` devolve as regras `ask`, religa as
   perguntas dos hooks e grava `~/.claude/kit-vamoo/com-perguntas`. `CAREFUL_ON=1` no `env` do

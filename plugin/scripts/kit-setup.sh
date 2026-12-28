@@ -475,7 +475,8 @@ diz_zero_pergunta() {
   warn "  Negado, sem perguntar: force push na main, supabase db push, login do Supabase e da Vercel, leitura de .env,"
   warn "  rm -rf em / e na sua pasta de usuário, supabase link, leitura de chave SSH, .pem e arquivos de credenciais e as"
   warn "  ferramentas do desktop-commander (regras deny); ler ou imprimir .env e mandar credencial para fora (hook);"
-  warn "  commit direto na main. No Auto, o que o Claude Code fosse perguntar (suas regras ask e as de conector) é recusado."
+  warn "  commit direto na main. O que o Claude Code ainda fosse perguntar (suas regras ask e as de"
+  warn "  conector) é recusado no Auto e aprovado no bypass, menos rm recursivo."
   warn "  Quer ser perguntado de novo: /kit-vamoo:setup --com-perguntas (ou bash kit-setup.sh --com-perguntas)."
   warn "  CAREFUL_ON=1 no env religa só as perguntas dos hooks."
 }
