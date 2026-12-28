@@ -23,6 +23,7 @@ Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTIN
 ### Mudado
 
 - **`check-careful`**: em `auto`, `bypassPermissions`, `dontAsk` e com `sem-perguntas`, nada pergunta; só `.env` para a conversa e credencial para fora são negados. O que passa fica no `decisoes.tsv` como `passou`.
+- **Regra `ask` sua ou de conector**: em Auto é recusada e em Ignorar permissões é aprovada, sem parar a sessão. `rm` recursivo que o Claude Code ainda fosse perguntar é recusado, com o jeito de refazer. `--com-perguntas` devolve as perguntas.
 - **Aviso do modo sem perguntas**: uma linha no primeiro prompt da sessão.
 - **`session-start`**: o fetch do aviso de branch roda em segundo plano (o aviso pode chegar uma sessão depois).
 - **`session-size-guard`**: avisos em 300K e 500K.
