@@ -17,6 +17,8 @@ MERGE="${1:-$(cd "$(dirname "$0")/.." && pwd)/plugin/scripts/merge-settings.js}"
 command -v node >/dev/null 2>&1 || { echo "sem node — pulando"; exit 0; }
 
 TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+# O merge olha a ANTHROPIC_BASE_URL do shell: a de quem roda o teste não entra.
+unset ANTHROPIC_BASE_URL
 falhas=0
 
 cat > "$TMP/kit.json" <<'JSON'
@@ -1127,6 +1129,17 @@ saida_tem "ANTHROPIC_BASE_URL ilegível também avisa" "$TMP/rc.txt" "Remote Con
 for caso in '{"ANTHROPIC_BASE_URL":"https://api.anthropic.com"}' '{"ANTHROPIC_BASE_URL":""}'; do
   if aviso_rc "$caso"; then echo "  FALHA avisou sem motivo: $caso"; falhas=$((falhas+1)); else echo "  ok    cala: $caso"; fi
 done
+# Exportada no shell desliga o Remote Control do mesmo jeito. A chave do settings, quando existe,
+# é a que vale.
+ANTHROPIC_BASE_URL='http://gateway.shell:8787/chave-do-shell' aviso_rc '{}'
+saida_tem "ANTHROPIC_BASE_URL só no shell também avisa" "$TMP/rc.txt" "Remote Control do terminal fica desligado"
+saida_sem "…sem imprimir o host" "$TMP/rc.txt" "gateway.shell"
+saida_sem "…nem o resto do valor" "$TMP/rc.txt" "chave-do-shell"
+printf '{}\n' > "$TMP/rc.json"
+ANTHROPIC_BASE_URL='http://gateway.shell:8787' node "$MERGE" "$TMP/kit-t.json" "$TMP/rc.json" > "$TMP/rc.txt" 2>&1
+saida_tem "sem env no settings, a do shell também avisa" "$TMP/rc.txt" "Remote Control do terminal fica desligado"
+if ANTHROPIC_BASE_URL='https://api.anthropic.com' aviso_rc '{}'; then echo "  FALHA avisou com a API oficial no shell"; falhas=$((falhas+1)); else echo "  ok    cala: API oficial no shell"; fi
+if ANTHROPIC_BASE_URL='http://gateway.shell' aviso_rc '{"ANTHROPIC_BASE_URL":"https://api.anthropic.com"}'; then echo "  FALHA avisou pelo shell com a chave oficial no settings"; falhas=$((falhas+1)); else echo "  ok    cala: a chave do settings vence a do shell"; fi
 
 echo "== portado do time: settings.json inválido e vazio =="
 printf '{\n  "permissions": { "allow": ["Bash(foo:*)"], },\n  "env": { "X": "1" }\n}\n' > "$TMP/mine-quebrado.json"
@@ -1405,6 +1418,12 @@ esperado "dontAsk perde as do kit" "$(fm dontAsk)" "dontAsk|1"
 esperado "Manual mantido fica com as asks do kit" "$(fm default manter-modo-manual)" "default|4"
 fm default manter-modo-manual >/dev/null
 saida_tem "…e a saída diz por quê" "$ULTIMO_DIR/saida.txt" "mantive as regras ask de comando do kit"
+# No padrão, quem troca para Manual ou Accept edits no app continua sendo perguntado pelo kit e
+# pelo Claude Code: a saída não pode dizer "em qualquer modo".
+fm auto >/dev/null
+saida_tem "no padrão, o que deixa de pedir confirmação é em Auto e em Ignorar permissões" "$ULTIMO_DIR/saida.txt" "deixa de pedir confirmação, em Auto e em Ignorar permissões."
+saida_sem "…e não em qualquer modo" "$ULTIMO_DIR/saida.txt" "em qualquer modo"
+saida_tem "no modo sem perguntas é em qualquer modo" "$TMP/out-sa-flag.txt" "deixa de pedir confirmação, em qualquer modo de permissão."
 esperado "sem modo, mantido pelo marcador, também" "$(fm - manter-modo-manual)" "(nenhum)|4"
 esperado "Accept edits mantido fica com as asks do kit" "$(fm acceptEdits manter-accept-edits)" "acceptEdits|4"
 esperado "plan fica com as asks do kit" "$(fm plan)" "plan|4"

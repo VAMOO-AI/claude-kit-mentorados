@@ -366,6 +366,17 @@ const allowsTirados = Array.isArray(user.permissions.allow)
 if (allowsTirados.length) user.permissions.allow = user.permissions.allow.filter((p) => !ALLOWS_LEGADOS.includes(p));
 if (Array.isArray(kitPerms.allow)) kitPerms.allow = kitPerms.allow.filter((p) => !ALLOWS_LEGADOS.includes(p));
 
+// Modo de permissão (0.48.0; `auto` desde a 0.56.0). Manual (`default`) ou modo ausente
+// vira o do kit (`auto`, o padrão do próprio Claude Code desde a v2.1.283): o kit não
+// quer mentorado aprovando edição por edição, e no Auto quem revisa o comando é o
+// classificador, não um allow largo. Sem Auto disponível na conta ou no modelo, o
+// Claude Code abre em Manual. `acceptEdits` também vira `auto` (0.56.1, decisão do Ruan
+// de 19/10/2026): foi o modo que o kit impôs da 0.48.0 à 0.55.0, e na 0.56.0 ele só
+// ganhava um aviso, então o Auto não chegava a quase ninguém. Quem quer ficar no Accept
+// edits cria ~/.claude/kit-vamoo/manter-accept-edits. O manter-modo-manual também segura:
+// a promessa dele é "o setup não troca mais o seu modo". `bypassPermissions`, `plan` e
+// `dontAsk` ficam calados. Os marcadores saem de dirname(userPath) para o teste nunca
+// tocar o ~/.claude de verdade.
 const MARCADOR = path.join(path.dirname(userPath), 'kit-vamoo', 'manter-modo-manual');
 const MARCADOR_ACCEPT = path.join(path.dirname(userPath), 'kit-vamoo', 'manter-accept-edits');
 const MODOS_MANTIDOS = ['auto', 'bypassPermissions', 'plan', 'dontAsk', 'acceptEdits'];
@@ -491,17 +502,6 @@ for (const lista of ['allow', 'deny', 'ask']) {
   if (meus.length || acrescentar.length) user.permissions[lista] = [...meus, ...acrescentar];
 }
 
-// Modo de permissão (0.48.0; `auto` desde a 0.56.0). Manual (`default`) ou modo ausente
-// vira o do kit (`auto`, o padrão do próprio Claude Code desde a v2.1.283): o kit não
-// quer mentorado aprovando edição por edição, e no Auto quem revisa o comando é o
-// classificador, não um allow largo. Sem Auto disponível na conta ou no modelo, o
-// Claude Code abre em Manual. `acceptEdits` também vira `auto` (0.56.1, decisão do Ruan
-// de 19/10/2026): foi o modo que o kit impôs da 0.48.0 à 0.55.0, e na 0.56.0 ele só
-// ganhava um aviso, então o Auto não chegava a quase ninguém. Quem quer ficar no Accept
-// edits cria ~/.claude/kit-vamoo/manter-accept-edits. O manter-modo-manual também segura:
-// a promessa dele é "o setup não troca mais o seu modo". `bypassPermissions`, `plan` e
-// `dontAsk` ficam calados. Os marcadores saem de dirname(userPath) para o teste nunca
-// tocar o ~/.claude de verdade.
 // Um `ask` do kit vence o allow que a pessoa escreveu de propósito (ordem deny → ask →
 // allow). Quem tinha `Bash(git push origin main)` ou `Bash(env)` passa a ver pergunta — o
 // setup diz quais, em vez de a pessoa descobrir no meio do trabalho. Mesmo casamento da doc
@@ -624,8 +624,9 @@ if (alheiosAvisados.length) {
 // valem com qualquer valor não vazio, "0" incluso; DO_NOT_TRACK e DISABLE_GROWTHBOOK só com
 // valor verdadeiro. A doc de Remote Control separa o que bloqueia do que só desliga a conexão
 // automática.
-if (envOriginal) {
-  const val = (k) => (envOriginal[k] === undefined || envOriginal[k] === null ? '' : String(envOriginal[k]));
+{
+  const envDaPessoa = envOriginal || {};
+  const val = (k) => (envDaPessoa[k] === undefined || envDaPessoa[k] === null ? '' : String(envDaPessoa[k]));
   const naoVazio = (k) => val(k) !== '';
   const verdadeiro = (k) => ['1', 'true', 'yes', 'on'].includes(val(k).trim().toLowerCase());
   const bloqueiam = [
@@ -641,10 +642,12 @@ if (envOriginal) {
     console.log(`! ${telemetria.join(', ')} no seu env: o Remote Control segue disponível, mas a sessão não conecta sozinho por padrão (DISABLE_TELEMETRY vale até com valor 0).`);
     console.log('  Ligue "Enable Remote Control for all sessions" no /config ou use /remote-control. Com Trusted Devices na organização, ou Claude Code anterior à 2.1.283, só apagando a chave.');
   }
+  // Exportada no shell desliga do mesmo jeito; a chave do settings, quando existe, é a que vale.
   // O valor não é impresso: URL de gateway costuma levar chave no caminho ou no usuário.
-  if (val('ANTHROPIC_BASE_URL') !== '') {
+  const baseUrl = 'ANTHROPIC_BASE_URL' in envDaPessoa ? val('ANTHROPIC_BASE_URL') : process.env.ANTHROPIC_BASE_URL || '';
+  if (baseUrl !== '') {
     let host = '';
-    try { host = new URL(val('ANTHROPIC_BASE_URL')).hostname; } catch (e) {}
+    try { host = new URL(baseUrl).hostname; } catch (e) {}
     if (host !== 'api.anthropic.com') {
       console.log('! ANTHROPIC_BASE_URL no seu env aponta para outro host: o Remote Control do terminal fica desligado.');
       console.log('  Para usar o Remote Control, apague a chave do ~/.claude/settings.json (e do ambiente do shell) e reinicie a sessão.');
@@ -674,7 +677,7 @@ if (allowsTirados.length) {
 }
 if (tiraAsk) {
   console.log(`  ${semAskDeComando ? 'modo sem perguntas' : 'zero pergunta'}: ${asksDoKitFora} regra(s) ask de comando do kit ficam de fora (${asksTirados} tirada(s) do seu settings.json agora).`);
-  console.log('  O que essas regras cobriam (force push, descartar alteração local, trocar segredo, citar chave…) deixa de pedir confirmação, em qualquer modo de permissão. As regras deny, as ask de conector e as ask que você escreveu continuam.');
+  console.log(`  O que essas regras cobriam (force push, descartar alteração local, trocar segredo, citar chave…) deixa de pedir confirmação, ${semAskDeComando ? 'em qualquer modo de permissão' : 'em Auto e em Ignorar permissões'}. As regras deny, as ask de conector e as ask que você escreveu continuam.`);
 }
 if (skipTirado) console.log('  removido: skipDangerousModePermissionPrompt (o modo sem perguntas tinha posto; fora do bypass ele não faz nada)');
 if (!novas.length && !legados && !doOverlay && !alheios && !tiradosDoKit.length && !allowsTirados.length && !asksTirados && !skipTirado) console.log('  já estava tudo lá — nada mudou');

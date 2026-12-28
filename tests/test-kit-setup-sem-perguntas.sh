@@ -104,9 +104,13 @@ igual "…o deny não muda" "$(conta "$A" 'JSON.stringify(p.deny)')" "$DENY_A"
 igual "…e o modo continua auto" "$(conta "$A" 'p.defaultMode')" 'auto'
 [ ! -e "$A/$MARCA" ] && [ ! -e "$A/$NAO" ] && ok "sem a opção, nenhum marcador é gravado" || falha "o setup comum gravou marcador"
 grep -q 'Modo sem perguntas LIGADO' "$A.log" && falha "o setup comum anuncia o bypass" || ok "o setup comum não anuncia o bypass"
-for t in 'o kit não pergunta nada' 'DROP' 'fora do projeto' 'gh repo delete' 'sem aviso' 'Negado' '.env' 'db push' '--com-perguntas' 'CAREFUL_ON=1'; do
+for t in 'o kit não pergunta nada' 'DROP' 'fora do projeto' 'gh repo delete' 'sem aviso' 'Negado' '.env' 'db push' 'supabase link' 'chave SSH' '.pem' 'credenciais' 'desktop-commander' '--com-perguntas' 'CAREFUL_ON=1'; do
   diz "$A" "$t" "o setup comum diz: $t"
 done
+
+# Sem o Auto a sessão abre em Manual, já sem as asks: o allow do kit liberaria push calado.
+AVISO_SEM_AUTO='Sem o Auto na sua conta ou no modelo, rode o setup com --com-perguntas'
+diz "$A" "$AVISO_SEM_AUTO" "o setup comum diz o que fazer sem o Auto"
 
 A2="$TMP/a2"; mkdir -p "$A2/.claude/kit-vamoo"
 echo '{ "permissions": { "defaultMode": "default" } }' > "$A2/.claude/settings.json"
@@ -114,6 +118,7 @@ echo '{ "permissions": { "defaultMode": "default" } }' > "$A2/.claude/settings.j
 roda_setup "$A2" || falha "setup no Manual saiu com erro: $(tail -5 "$A2.log")"
 igual "quem fica no Manual mantém as asks do kit" "$(conta "$A2" '(p.ask || []).filter(cmd).length')" "$((N_CMD - 1))"
 diz "$A2" 'mantive as regras ask de comando do kit' "…e a saída diz por quê"
+grep -qF -- "$AVISO_SEM_AUTO" "$A2.log" && falha "com as asks mantidas, manda rodar --com-perguntas" || ok "com as asks mantidas, não manda rodar --com-perguntas"
 grep -q 'o kit não pergunta nada' "$A2.log" && ! grep -qF 'Em "default", o seu modo' "$A2.log" && falha "no Manual a saída só fala do zero pergunta" || ok "no Manual a saída diz que ali o kit pergunta"
 
 echo "== (b) --sem-perguntas: as de comando do kit saem, o resto fica =="

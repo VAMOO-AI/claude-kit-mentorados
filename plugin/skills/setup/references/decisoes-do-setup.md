@@ -10,7 +10,8 @@ Lido no passo 1, depois do `--dry-run`: o que o setup faz no `settings.json`, pa
   saída diz isso numa linha. No Auto, um segundo modelo (o classificador) revisa cada
   comando antes de rodar no lugar do "Permitir" manual. Se o Auto não estiver
   disponível para a conta ou o modelo, o Claude Code abre a sessão em Manual: não é o
-  setup que falhou. Quem quer ficar no Accept edits cria
+  setup que falhou, mas nesse caso rode o setup com `--com-perguntas`, porque sem as
+  regras `ask` o `git push`, o `find` e o `cat` do `allow` passam sem pergunta. Quem quer ficar no Accept edits cria
   `~/.claude/kit-vamoo/manter-accept-edits`, e a saída ensina isso quando troca.
   `bypassPermissions`, `plan` e `dontAsk` ficam como estão. Junto vêm allow de git local, `git push` e `gh pr create`. Runner de script (`node scripts/*`, `npx tsx`, `npm run`, `awk`)
   e `ffmpeg` não entram no allow global, e o setup tira de quem já tinha os
@@ -30,8 +31,9 @@ Lido no passo 1, depois do `--dry-run`: o que o setup faz no `settings.json`, pa
   de uma do kit sai junto: o setup não tem como distinguir. Quem instalou em Auto e depois troca
   para Manual no seletor do app fica sem as regras: rode o setup com `--com-perguntas`.
 - **O que é negado, sem perguntar:** pelas regras `deny`, force push na main, `supabase db
-  push`, login do Supabase e da Vercel, leitura de `.env`, `rm -rf` em `/` e na pasta de
-  usuário; pelos hooks, ler ou imprimir `.env` (inclusive `.env.*`), mandar credencial para
+  push`, login do Supabase e da Vercel, `supabase link`, leitura de `.env`, de chave SSH,
+  `.pem` e arquivos de credencial, as ferramentas do desktop-commander e `rm -rf` em `/` e na
+  pasta de usuário; pelos hooks, ler ou imprimir `.env` (inclusive `.env.*`), mandar credencial para
   fora pela rede e commit direto na main. Se a pessoa pediu exatamente a leitura do `.env` ou o
   envio da credencial, a mensagem do bloqueio diz como repetir (`CAREFUL_OFF=1`). No Auto, o
   que o Claude Code fosse perguntar (inclusive regra `ask` de conector ou da pessoa) é

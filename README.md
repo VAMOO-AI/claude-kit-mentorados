@@ -181,7 +181,8 @@ recusar um comando.
   perguntando. Se você trocar para Manual só no seletor do app, rode o setup com
   `--com-perguntas`.
 - **O que é negado, sem perguntar:** force push na main, `supabase db push`, login do Supabase e
-  da Vercel, leitura de `.env` e `rm -rf` em `/` e na pasta de usuário (regras `deny`); ler ou
+  da Vercel, `supabase link`, leitura de `.env`, de chave SSH, `.pem` e arquivos de credencial,
+  as ferramentas do desktop-commander e `rm -rf` em `/` e na pasta de usuário (regras `deny`); ler ou
   imprimir `.env` e mandar credencial para fora pela rede (hook, com a saída `CAREFUL_OFF=1`
   quando você pediu exatamente aquilo); commit direto na main. No Auto, o que o Claude Code
   fosse perguntar é recusado, e o Claude segue sem aquilo e diz no fim.
@@ -209,8 +210,9 @@ recusar um comando.
 - Use o Claude Code **2.1.354 ou mais novo** (`claude update`): antes disso, `cd` seguido de
   leitura relativa pode pedir "Permitir".
 - **O Auto não está disponível na sua conta ou no seu modelo?** O Claude Code abre a
-  sessão em **Manual** e pede "Permitir" a cada passo. Não é o setup que falhou. Se
-  preferir, escolha **Accept edits** no seletor de modo.
+  sessão em **Manual**. Não é o setup que falhou. Nesse caso rode o setup com
+  `--com-perguntas`: ele tinha tirado as regras `ask`, e sem elas o `git push`, o `find` e o
+  `cat` do `allow` passam sem pergunta.
 - **Quer ficar no Accept edits (`acceptEdits`)?** Até a 0.55.0 era o modo que o setup
   escolhia, e desde a 0.56.1 ele passa quem está nele para o Auto. Pra ficar, crie o
   arquivo `~/.claude/kit-vamoo/manter-accept-edits` (`mkdir -p ~/.claude/kit-vamoo && touch

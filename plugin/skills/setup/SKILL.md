@@ -110,8 +110,9 @@ linha (`grep -n 'agents\.md' ~/.claude/CLAUDE.md`) e proponha trocar o nome por
 `subagentes.md`; edite só com o OK dela. Se ele avisou que o CLAUDE.md ainda manda
 usar o dotcontext, mostre a seção (`grep -n -i 'init the context\|dotcontext'
 ~/.claude/CLAUDE.md`) e proponha trocá-la pela "Projeto: memória e instruções" do
-`CLAUDE.kit.md`; também só com o OK dela. O resto deste passo vale quando o setup
-instalou o CLAUDE.md.
+`CLAUDE.kit.md`; também só com o OK dela. Em Auto ou bypass, não pergunte nem edite:
+mostre o diff e liste as propostas (seções novas, `agents.md`, dotcontext) em `PENDENTE:`
+no fim. O resto deste passo vale quando o setup instalou o CLAUDE.md.
 
 Leia `~/.claude/CLAUDE.md`, colete o que falta **numa pergunta só** e edite o
 arquivo. Em Auto ou bypass, não pergunte: use `git config user.name` e o que o

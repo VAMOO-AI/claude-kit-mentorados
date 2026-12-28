@@ -473,7 +473,8 @@ diz_zero_pergunta() {
   warn "  forçado em branch que não é a main), DDL, git reset --hard, git add -A, gh pr merge e find que apaga."
   warn "  No Auto, o classificador do próprio Claude Code ainda pode recusar um comando."
   warn "  Negado, sem perguntar: force push na main, supabase db push, login do Supabase e da Vercel, leitura de .env,"
-  warn "  rm -rf em / e na sua pasta de usuário (regras deny); ler ou imprimir .env e mandar credencial para fora (hook);"
+  warn "  rm -rf em / e na sua pasta de usuário, supabase link, leitura de chave SSH, .pem e arquivos de credenciais e as"
+  warn "  ferramentas do desktop-commander (regras deny); ler ou imprimir .env e mandar credencial para fora (hook);"
   warn "  commit direto na main. No Auto, o que o Claude Code fosse perguntar (suas regras ask e as de conector) é recusado."
   warn "  Quer ser perguntado de novo: /kit-vamoo:setup --com-perguntas (ou bash kit-setup.sh --com-perguntas)."
   warn "  CAREFUL_ON=1 no env religa só as perguntas dos hooks."
@@ -491,6 +492,10 @@ if [ "$SEM_PERG" -eq 0 ]; then
     warn "  Para o zero pergunta em Auto e bypass, apague esse arquivo e rode o setup de novo."
   else
     diz_zero_pergunta
+    if [ "$MODO_FINAL" = auto ]; then
+      warn "  Sem o Auto na sua conta ou no modelo, rode o setup com --com-perguntas: a sessão abre em Manual, e sem as"
+      warn "  regras ask o git push, o find e o cat do allow passam sem pergunta."
+    fi
     case "$MODO_FINAL" in
       ""|default|acceptEdits|plan)
         warn "  Em \"${MODO_FINAL:-default}\", o seu modo, o kit continua perguntando e as regras ask ficaram." ;;
