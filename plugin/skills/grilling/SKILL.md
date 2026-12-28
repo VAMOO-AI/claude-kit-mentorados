@@ -13,10 +13,11 @@ Loop ativo que **não deixa começar** enquanto houver ramo de decisão em abert
 
 ## Modo sem perguntas: decida e declare
 
-Vale quando a sessão está em Auto ou em Ignorar permissões, ou quando existe
-`~/.claude/kit-vamoo/sem-perguntas`; com o marcador
-`~/.claude/kit-vamoo/com-perguntas`, não vale. Aqui não chame `AskUserQuestion`,
-não peça "go" e não termine o turno esperando resposta.
+Vale quando a sessão está em Auto, em Ignorar permissões ou em `dontAsk`, e em
+qualquer modo quando existe `~/.claude/kit-vamoo/sem-perguntas`. Com o marcador
+`~/.claude/kit-vamoo/com-perguntas`, não vale em modo nenhum: siga o loop abaixo.
+Aqui não chame `AskUserQuestion`, não peça "go" e não termine o turno esperando
+resposta.
 
 1. Levante os mesmos ramos de decisão do loop abaixo e busque no código e na doc
    tudo que for fato.

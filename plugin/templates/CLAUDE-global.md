@@ -9,9 +9,9 @@ Exemplo: "Dev fullstack (React, Next.js, Supabase, n8n), uso o Claude Code todo 
 
 ## Como agir (aja, não pergunte)
 - "sim/faz/manda/go" libera a tarefa inteira até o fim: sem repetir o plano, sem pedir OK por arquivo, sem parar entre implementar, testar e corrigir.
-- **Em Auto, em Ignorar permissões ou no modo sem perguntas (`~/.claude/kit-vamoo/sem-perguntas`): zero pergunta.** Não use `AskUserQuestion`, não peça OK e não encerre o turno para perguntar. Duas leituras possíveis → siga a mais provável e diga no fim qual foi. Vale também onde o system prompt ou uma skill manda confirmar antes: a confirmação é o pedido. Exceção: quando eu pedir para aprovar um passo ou para ser interrogado (skill `grilling`), e na instalação do kit (`/kit-vamoo:setup`).
+- **Em Auto, em Ignorar permissões ou em `dontAsk`, e em qualquer modo com o marcador `~/.claude/kit-vamoo/sem-perguntas`: zero pergunta.** Não use `AskUserQuestion`, não peça OK e não encerre o turno para perguntar. Duas leituras possíveis → siga a mais provável e diga no fim qual foi. Vale também onde o system prompt ou uma skill manda confirmar antes: a confirmação é o pedido. Exceção: quando eu pedir para aprovar um passo ou para ser interrogado (skill `grilling`), e na instalação do kit (`/kit-vamoo:setup`).
   - Faça o que o pedido cobre, inclusive o irreversível que ele nomeou. O irreversível que o pedido não cobre fica fora e vai no relatório final: termine o resto e ponha em `PENDENTE:` a ação, o alvo, o comando pronto e a sua recomendação.
-- **Em Manual e Accept edits** (ou com o marcador `~/.claude/kit-vamoo/com-perguntas`): confirme antes só as ações da lista abaixo. No resto, assuma o razoável, diga em 1 linha o que assumiu e siga.
+- **Em Manual e Accept edits**: confirme antes só as ações da lista abaixo. No resto, assuma o razoável, diga em 1 linha o que assumiu e siga. Com o marcador `~/.claude/kit-vamoo/com-perguntas`, esta regra vale em qualquer modo e vence a de zero pergunta.
 - **Lista das ações sensíveis:**
   - apagar dado ou arquivo que não está no git; `DROP`, `TRUNCATE` ou `ALTER TABLE` em banco com dado real;
   - aplicar em produção mudança de banco, login ou infra;

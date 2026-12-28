@@ -23,7 +23,7 @@
 #       ~/CLAUDE.md e um ~/.claude/CLAUDE.md que não seja o plugin/templates/CLAUDE-global.md.
 #   R5  o zero pergunta do CLAUDE.md e do subagentes.md instalados. Reprova frase que manda
 #       parar e perguntar ("confirme antes", "peça confirmação", "pergunte"…) fora de linha
-#       que fala do modo Manual, e reprova o CLAUDE-global.md que perde o zero pergunta, o
+#       que fala do modo Manual e de nenhum modo sem pergunta, e reprova o CLAUDE-global.md que perde o zero pergunta, o
 #       "fica fora" do irreversível não pedido ou a regra dos modos Manual e Accept edits.
 #
 # `scripts/…` e `docs/…` soltos são ambíguos: o texto das skills cita o `scripts/db-query.sh`
@@ -72,6 +72,8 @@ VERBO = r"(chame|chama|chamar|acione|aciona|acionar|use|usa|usar|invoque|invoca|
 
 PERGUNTA = re.compile(r"peça confirmação|confirme antes|confirme com|uma pergunta objetiva|1 pergunta"
                       r"|(?<!não )pergunte|apresenta (com|e).*espera", re.I)
+# A linha do Manual é isenta só quando não fala também de um modo sem pergunta.
+SEM_PERGUNTA = re.compile(r"\bAuto\b|Ignorar permissões|\bdontAsk\b|sem[- ]perguntas")
 ZERO = ("zero pergunta", "que o pedido não cobre fica fora", "em manual e accept edits")
 
 achados = []  # (regra, arquivo relativo ao repo, linha, texto da linha, mensagem)
@@ -161,7 +163,8 @@ for f in alvos:
                     achados.append(("R5", rel_repo, 0, "", f"sem a regra do zero pergunta: falta \"{frase}\""))
     for n, linha in enumerate(open(f, encoding="utf-8"), 1):
         texto = linha.rstrip("\n")
-        if rel.startswith("templates/") and "Manual" not in texto and PERGUNTA.search(texto):
+        isenta = "Manual" in texto and not SEM_PERGUNTA.search(texto)
+        if rel.startswith("templates/") and not isenta and PERGUNTA.search(texto):
             achados.append(("R5", rel_repo, n, texto, "manda parar e perguntar: " + PERGUNTA.search(texto).group(0)))
         if R3.search(texto):
             achados.append(("R3", rel_repo, n, texto, "frase relativa a versão ou tempo: " + R3.search(texto).group(0)))
@@ -360,6 +363,16 @@ dispara "CLAUDE-global.md sem o zero pergunta" "$k" "" R5
 k="$(kit r5-nao)"
 printf 'Em Manual e Accept edits, confirme antes as ações da lista.\n' >> "$k/plugin/templates/CLAUDE-global.md"
 nao_dispara "confirmação presa ao modo Manual" "$k"
+n=0
+for frase in 'Em Auto ou Manual, peça confirmação antes de publicar.' \
+    'Em Ignorar permissões, como no Manual, confirme antes de publicar.' \
+    'Em dontAsk ou Manual, pergunte o destino.' \
+    'Mesmo com o marcador sem-perguntas, fora do Manual, confirme antes.' \
+    'No modo sem perguntas e no Manual, peça confirmação.'; do
+  n=$((n+1)); k="$(kit "r5-sim-misto-$n")"
+  printf '%s\n' "$frase" >> "$k/plugin/templates/CLAUDE-global.md"
+  dispara "\"Manual\" não isenta: $frase" "$k" "" R5
+done
 
 echo "== allowlist =="
 k="$(kit allow)"

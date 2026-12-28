@@ -59,6 +59,10 @@ O `gh pr ready` dispara um run novo no mesmo SHA, que leva alguns segundos para 
 tivesse terminado. Só siga para a espera com o run novo (`createdAt` depois do `ready`) na lista.
 Em repo que não pula rascunho, o `ready` não dispara run: os checks do último push valem.
 
+**Repo sem GitHub Actions** (nenhum workflow em `.github/workflows/`, só check externo como o da
+Vercel): pule a espera, que sairia 2 com `nenhum CI`, e confira direto a metadata abaixo. Check
+ainda pendente → confira de novo quando ele terminar; o gate do merge é o mesmo.
+
 **Nunca use `gh run watch --exit-status` no CI do PR.** Ele espera **todos** os jobs: o de lint
 pode já estar `FAILURE` e o de testes continua 7 minutos, e você fica olhando um CI morto.
 
@@ -74,12 +78,12 @@ gh pr view <n> --json mergeStateStatus,statusCheckRollup \
   espera em background (`run_in_background`) e siga:
 
 ```bash
-bash "${CLAUDE_PLUGIN_ROOT}/scripts/espera-ci.sh" <n> > /tmp/ci-<n>.log 2>&1
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/espera-ci.sh" <n>
 ```
 
 Em background você recebe **uma** notificação, no fim. Sai 0 com tudo verde; 1 no primeiro
 vermelho, sem esperar o resto; 2 sem veredito (push novo, cancelado à mão, commit sem CI, GitHub
-fora do ar, fim do prazo), e a última linha do log diz qual. Job que o GitHub cancelou sem achar
+fora do ar, fim do prazo), e a última linha da saída diz qual. Job que o GitHub cancelou sem achar
 máquina ele refaz sozinho (`gh run rerun --failed`), e isso gasta minutos de Actions do repo.
 **Nunca ponha a espera num monitor de stream (`Monitor`):** ele é para stream de uma linha por
 acontecimento (`tail -f | grep --line-buffered`).
@@ -120,9 +124,9 @@ Os dois trocam a evidência (um run verde naquele SHA)
 por uma inferência sobre o diff. Comentário mal fechado quebra parser; `//` dentro de string muda
 comportamento; e o CI roda lint e formatação, que reprovam arquivo por causa de comentário.
 
-**Quando a espera é cara de verdade**, diga o tempo real a quem pediu e devolva a decisão. Uma
-janela com cliente é decisão de negócio dele, não uma leitura técnica que você faz sozinho sob
-pressão.
+**Quando a espera é cara de verdade**, continue esperando em background e diga o tempo real a
+quem pediu; sem veredito, o merge vai para `Pendente:`, com o comando pronto. Uma janela com
+cliente não autoriza pular o CI.
 
 ### 2a. Antes de cada merge: há PR encadeado nesta branch?
 
