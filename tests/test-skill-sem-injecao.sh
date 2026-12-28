@@ -5,7 +5,7 @@
 # dentro, escrita no CORPO de um SKILL.md, EXECUTA esse comando no carregamento da
 # skill — e escapa da cadeia inteira de PreToolUse. O `!`+crase com
 # `cd /tmp && cat rel.txt` rodou sem que nada visse: nem o
-# block-cd-leitura-relativa, nem o permissions.deny, nem o check-careful, nem a
+# block-main-commit, nem o permissions.deny, nem o check-careful, nem a
 # reescrita do rtk. A saída do comando entra no contexto como se fosse do sistema.
 #
 # Ou seja: SKILL.md não é documentação, é superfície de execução.

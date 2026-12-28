@@ -23,7 +23,7 @@
 #     systemMessage, e a cadeia continua. Até a 0.53 qualquer rc ≠ 0 encerrava, e o
 #     comando rodava sem os guards de depois;
 #   - hook que sai 0 e emite algo no stdout tem o stdout repassado e a cadeia continua
-#     (é o `ask` do check-careful, o único que fala aqui);
+#     (é o `ask` ou o `deny` do check-careful, o único que fala aqui);
 #   - hook que não está instalado é pulado.
 #
 # Os hooks moram na mesma pasta que este arquivo; PRE_BASH_HOOKS_DIR aponta para outra —
@@ -60,10 +60,7 @@ tem_gatilho() {
 # PowerShell (0.48.0): o hooks.json casa `Bash|PowerShell`, porque regra e hook de Bash não
 # veem o comando que o Claude roda pelo PowerShell (code.claude.com/docs/en/tools-reference#powershell-tool).
 # git e gh se escrevem igual nas duas shells, então commit em main, comando destrutivo e
-# merge com branch-filha valem lá também. O block-cd-leitura-relativa
-# fica de fora: ele modela `cd` + leitura relativa do bash, e PowerShell lê com Get-Content.
-powershell=0
-[[ $payload =~ \"tool_name\"[[:space:]]*:[[:space:]]*\"PowerShell\" ]] && powershell=1
+# merge com branch-filha valem lá também.
 
 # Leitura única (invariante 4 do núcleo único, #241): os campos que os guards usam saem de um
 # node só, na primeira vez que um gatilho casa, e ficam em variáveis do dispatcher. O guard,
@@ -106,16 +103,14 @@ saidas=""
 avisos=""
 # Só guards: nenhum hook desta cadeia reescreve o comando. A reescrita de saída que existia
 # aqui até a 0.90 saiu do plugin público em 09/11/2026 (decisão D2) e mora no kit do time.
-for h in block-main-commit.sh check-careful.sh block-cd-leitura-relativa.sh \
-         block-delete-branch-with-children.sh; do
+for h in block-main-commit.sh check-careful.sh block-delete-branch-with-children.sh; do
   f="$HOOKS_DIR/$h"
   [ -f "$f" ] || continue
-  [ "$powershell" = 1 ] && [ "$h" = block-cd-leitura-relativa.sh ] && continue
   tem_gatilho "$f" || continue
   kit_ler
-  # O payload traz session_id (UUID), cwd e transcript_path: "cd" num UUID abria o
-  # block-cd-leitura-relativa em ~10% das sessões (RT-6, auditoria de 09/12/2026). Com o
-  # comando lido, o gatilho é reconfirmado nele; sem node, fica a decisão do payload.
+  # O payload traz session_id (UUID), cwd e transcript_path, onde a palavra do gatilho aparece
+  # por acaso. Com o comando lido, o gatilho é reconfirmado nele; sem node, fica a decisão do
+  # payload.
   [ "$KIT_CAMPOS_LIDOS" = 1 ] && ! tem_gatilho "$f" "$KC_CMD" && continue
   out=$(printf '%s' "$payload" | ( . "$f" ))
   rc=$?

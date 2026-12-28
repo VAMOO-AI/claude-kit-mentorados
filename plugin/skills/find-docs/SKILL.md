@@ -24,7 +24,8 @@ resultado genérico) e nunca leva chave, senha, dado pessoal nem código proprie
 
 Escolha o resultado pelo nome (exato primeiro), depois por `Code Snippets`, `Source
 Reputation` e `Benchmark Score`, e diga qual ID usou. Nenhum serve: refaça a query. Só
-pergunte à pessoa quando as leituras possíveis apontam para libs diferentes de verdade.
+pergunte à pessoa quando as leituras possíveis apontam para libs diferentes de verdade (no
+modo sem perguntas, siga a mais provável e declare a premissa).
 Versão dita pela pessoa: use o ID com versão da linha `Versions` (`/org/project/versão`).
 
 ## Projeto com `package.json`: a versão instalada escolhe o ID

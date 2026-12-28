@@ -84,6 +84,8 @@ git -C "$SEED" remote add origin "$ORIGIN"; git -C "$SEED" push -q -u origin mai
 git clone -q "$ORIGIN" "$WORK" 2>/dev/null
 sha="$(git -C "$WORK" rev-parse HEAD)"
 git -C "$SEED" commit -q --allow-empty -m novo; git -C "$SEED" push -q origin main 2>/dev/null
+# O fetch do aviso roda em segundo plano: o texto sai do origin/main que já está local.
+git -C "$WORK" fetch -q origin main
 mkdir -p "$WORK/.context/docs/handoffs"
 printf '# Handoff\n\n**Base:** main @ `%s`\n' "$sha" > "$WORK/.context/docs/handoffs/2026-01-01.md"
 for i in 1 2 3; do git -C "$WORK" commit -q --allow-empty -m "c$i"; done

@@ -26,7 +26,7 @@ case "$i$n" in *[!0-9]*) echo "i e n são inteiros" >&2; exit 2 ;; esac
 
 lista="test-hooks-boot test-pre-bash test-block-main-commit
        test-check-careful
-       test-block-delete-branch test-block-cd-leitura-relativa
+       test-block-delete-branch test-permission-request test-pergunta-em-auto
        test-pre-prompt test-path-rules test-session-start
        test-merge-settings test-warn-sem-node test-check-dev-server"
 for t in $lista; do

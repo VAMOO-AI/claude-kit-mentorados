@@ -141,7 +141,8 @@ o `hookjson.js` passa, no `validate`, o corpus sintético `tests/corpus/comandos
 reescreve). A frase da mensagem não conta.
 
 - **Mudança de decisão de propósito:** explique no corpo do PR numa seção
-  `## Divergências do replay` e rode o job de novo (editar o corpo não dispara o CI).
+  `## Divergências do replay` antes de abrir o PR. Depois de aberto, edite o corpo e empurre um
+  commit: editar não dispara o CI, e rodar o job de novo relê o corpo antigo.
 - **Corpus real, só na sua máquina:** `bash scripts/replay-corpus.sh --base origin/main` lê os
   seus transcripts de `~/.claude/projects` (30 dias), que podem ter segredo. Ele nasce em
   `mktemp` e nunca vai para o repo nem para o CI. No PR, cole só as contagens.

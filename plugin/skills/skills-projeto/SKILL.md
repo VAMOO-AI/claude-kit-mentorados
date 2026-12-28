@@ -13,7 +13,7 @@ allowed-tools:
 
 # Skills do projeto — o que elas cobram, e de quem
 
-Depois de uma compactação só o começo desta skill volta ao contexto: leia o arquivo de `references/` no passo que o cita, mesmo que já tenha lido antes.
+Depois de compactar, releia a `references/` do passo.
 
 Skill de projeto vive em `.claude/skills/<nome>/SKILL.md` e vale só naquele
 repositório. O ponto que quase ninguém vê: **a `description` de toda skill

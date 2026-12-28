@@ -1,6 +1,7 @@
 # Entrevista — fecha as decisões antes do código
 
-Uma pergunta por vez, sempre com a recomendação primeiro. Pergunta cuja resposta
+Um bloco só, sempre com a recomendação primeiro; vai sozinha só a pergunta cuja resposta muda as
+seguintes. No modo sem perguntas, decida pela recomendação e registre na spec. Pergunta cuja resposta
 está no código (nome da tabela de usuários, papéis existentes, domínio de prod)
 você responde lendo o repo, não perguntando. No fim, a tabela abaixo vai para a
 spec preenchida.

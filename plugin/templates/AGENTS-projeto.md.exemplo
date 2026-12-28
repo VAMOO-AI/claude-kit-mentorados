@@ -52,13 +52,13 @@ Automático no merge — nada a rodar. <ex.: a Vercel publica a `main`; o previe
 
 Manual, depois do merge e dos gates verdes, da raiz do projeto:
 ```bash
-<ex.: bash scripts/migrar.sh>        # migration (psql + ON_ERROR_STOP=1): pergunte antes, é produção
+<ex.: bash scripts/migrar.sh>        # migration (psql + ON_ERROR_STOP=1): é produção, só se o pedido nomear a migration e o banco
                                      # `supabase db push` é negado ao agente: passo da pessoa
 <ex.: npx vercel@59.25.0 deploy --prod>
 ```
 
 ## Revisão de segurança do diff (projeto com Supabase; apague se não tem banco)
-O `/security-review` só vê o diff, não o banco. Em toda revisão de PR, pergunte também:
+O `/security-review` só vê o diff, não o banco. Em toda revisão de PR, confira também:
 - Migration com `CREATE TABLE`: tem `ENABLE ROW LEVEL SECURITY` e `revoke all ... from anon` no mesmo arquivo? (o grant padrão dá TRUNCATE a anon, e a RLS não cobre)
 - `CREATE VIEW`: roda como o dono? Então tem predicado de escopo no `WHERE` e `revoke ... from anon`. Trocar para `security_invoker` sem a policy equivalente zera o dado de todos.
 - `SECURITY DEFINER`: tem `set search_path`, o corpo chama o gate de papel (`auth.uid() is null` não é gate), e quem executa está revogado de `public, anon` (e de `authenticated`, se só o servidor chama)?

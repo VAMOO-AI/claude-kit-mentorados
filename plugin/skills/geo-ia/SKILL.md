@@ -70,7 +70,8 @@ Passo a passo no Search Console e no Bing Webmaster Tools:
   mas não rastreada" no Bing é o caso mais comum e se resolve com "Request indexing".
 - Mudou título ou texto? Peça indexação de novo. O Google guarda o que leu no último
   rastreamento, e um deploy depois dele não muda o índice sozinho.
-- Pedir indexação é envio na conta do mentorado: confirme antes de clicar.
+- Pedir indexação e enviar sitemap na conta do mentorado são envios: confirme antes de clicar (no
+  modo sem perguntas, ou se a pessoa já pediu o envio, diga em 1 linha o que vai enviar e clique).
 
 ## 3. Remedição
 

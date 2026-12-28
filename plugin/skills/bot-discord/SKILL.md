@@ -22,26 +22,28 @@ ele cair é o `/kit-vamoo:monitoramento-infra`.
 ## Como usar esta skill
 
 Bot novo: trabalhe em fases, na ordem. Bot que já existe e caiu ou não responde: comece
-pela Fase 9 e pela tabela *Quando falhar*, e pergunte só o que o diagnóstico pedir (host,
+pela Fase 9 e pela tabela *Quando falhar*, e peça só o que o diagnóstico exigir e não estiver no repo (host,
 nome do container, o sintoma exato).
 
 Antes de escrever código, leia a reference da fase:
 
 | Fase | O quê | Leia antes |
 |---|---|---|
-| 0 | Perguntar, só em bot novo (abaixo) | — |
+| 0 | Fechar os dados, só em bot novo (abaixo) | — |
 | 1 | Developer Portal: app, token, intents, convite, IDs | `references/01-portal-discord.md` |
 | 2–6 | Projeto, banco, handlers, idempotência, cron | `references/02-codigo-base.md` |
 | 7–8 | Dockerfile, VPS, deploy | `references/03-deploy-vps.md` |
 | 9 | Verificação — **está inline aqui embaixo, é o gate** | — |
 
-Os valores entre `<COLCHETES ANGULARES>` nas references são **placeholders**: pergunte ao
-usuário e substitua pelo valor real antes de rodar qualquer comando. Nunca execute um comando
-com `<IP_DA_VPS>` literal dentro.
+Os valores entre `<COLCHETES ANGULARES>` nas references são **placeholders**: procure o valor no
+repo e no `ssh -G <alias>` e substitua antes de rodar. O que faltar, peça (no modo sem perguntas,
+não rode o comando e ponha em `PENDENTE:`). Nunca execute um comando com `<IP_DA_VPS>` literal dentro.
 
-## Fase 0 — Bot novo: pergunte antes de escrever a primeira linha
+## Fase 0 — Bot novo: feche estes dados antes do código
 
-Bloco único, e espere as respostas:
+Procure antes no repo (`.env.example`, compose, README) e no `ssh -G <alias>`. O que faltar vai num
+bloco único. No modo sem perguntas não espere: escreva o código com variável de ambiente no lugar
+de token, IDs e host, e liste em `PENDENTE:` os valores que só a pessoa tem.
 
 1. **Nome do bot** e o fluxo real que ele resolve (um parágrafo, não lista de features).
 2. **Servidor (guild)**: já existe? Qual o ID?

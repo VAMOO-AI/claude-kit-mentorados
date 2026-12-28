@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Prova do plugin/hooks/session-size-guard.sh: mede o contexto real do último turno (input +
-# cache_read + cache_creation do último usage de assistente no transcript) e avisa nas
-# faixas de 150K e 300K e, dali em diante, a cada +100K (400K, 500K, …). Uma vez por faixa,
-# um aviso só num salto de várias, e a faixa avisada acompanha a queda do /compact: o aviso
-# volta quando o contexto cresce de novo até a faixa seguinte.
+# cache_read + cache_creation do último usage de assistente no transcript) e avisa uma vez a
+# partir de 300K e outra a partir de 500K. Um salto de duas faixas dá um aviso só, e a faixa
+# avisada acompanha a queda do /compact: o aviso volta quando o contexto cresce de novo.
 #
 # O aviso é para a pessoa, não para o modelo: cada linha sai com o prefixo `@usuario `, que
 # o pre-prompt.sh troca por systemMessage (o test-pre-prompt.sh cobre esse caminho). E o
@@ -51,67 +50,47 @@ sem_dinheiro() {
   else printf '  FALHA faixa %s: sem aviso ou com promessa de dinheiro (veio: %s)\n' "$1" "${2:-<vazio>}"; falhas=$((falhas+1)); fi
 }
 
-echo "== faixas de 150K e 300K =="
+echo "== abaixo de 300K: silêncio =="
 turno s1 100000; check ""                    "100K: silêncio"                               "$(run s1)"
-turno s1 160000; a150=$(run s1)
-check "tarefa atual acabou"  "160K: aviso da faixa de 150K"                                  "$a150"
-check "~160K tokens"         "…com o número real"                                            "$a150"
-check "$PARA_PESSOA"         "…com o prefixo @usuario"                                       "$a150"
-check "^@usuario 📊 "        "…e o emoji da faixa (📊)"                                       "$a150"
-turno s1 250000; check ""                    "250K: mesma faixa, silêncio"                  "$(run s1)"
+turno s1 160000; check ""                    "160K: silêncio (a faixa de 150K saiu)"        "$(run s1)"
+turno s1 299999; check ""                    "299.999: silêncio"                            "$(run s1)"
+
+echo "== um aviso a partir de 300K, outro a partir de 500K =="
 turno s1 312000; a300=$(run s1)
 check "Rode /compact agora"  "312K: aviso da faixa de 300K"                                  "$a300"
 check "~312K tokens"         "…com o número real"                                            "$a300"
 check "^@usuario ⚠️ "        "…e o emoji da faixa (⚠️)"                                        "$a300"
 check "$PARA_PESSOA"         "…com o prefixo @usuario"                                       "$a300"
-turno s1 390000; check ""                    "390K: mesma faixa, silêncio"                  "$(run s1)"
-
-echo "== fronteira exata de 150K =="
-turno b1 149999; check ""                    "149.999: silêncio"                            "$(run b1)"
-turno b1 150000; out=$(run b1)
-check "^@usuario 📊 "        "150.000: aviso da faixa de 150K"                               "$out"
-check "~150K tokens"         "…com o número real"                                            "$out"
-
-echo "== depois dos 300K, de novo a cada +100K =="
-turno s1 400000; a400=$(run s1)
-check "maratona"             "400K: avisa de novo"                                           "$a400"
-check "~400K tokens"         "…com o número real"                                            "$a400"
-check "^@usuario 🚨 "        "…e o emoji da faixa (🚨)"                                       "$a400"
-check "$PARA_PESSOA"         "…com o prefixo @usuario"                                       "$a400"
-turno s1 480000; check ""                    "480K: mesma faixa, silêncio"                  "$(run s1)"
-turno s1 512000; out2=$(run s1)
-check "~512K tokens"         "512K: avisa de novo, com o número de agora"                    "$out2"
-check "^igual$"              "…e o mesmo texto do aviso de 400K"                              "$([ "${a400//400K/N}" = "${out2//512K/N}" ] && echo igual || echo diferente)"
-
-echo "== salto de várias faixas: um aviso só =="
-turno s1 830000; out=$(run s1)
-check "^1$"                  "512K → 830K: um aviso só, não um por faixa pulada"             "$(avisos "$out")"
-check "~830K tokens"         "…com o número de agora"                                        "$out"
-turno s1 850000; check ""                    "850K: já avisou a faixa de 800K, silêncio"    "$(run s1)"
-turno s2 420000; out=$(run s2)
-check "^1$"                  "sessão que chega já com 420K: um aviso só"                      "$(avisos "$out")"
-check "maratona"             "…o da faixa de 400K"                                            "$out"
+turno s1 450000; check ""                    "450K: mesma faixa, silêncio (a de 400K saiu)" "$(run s1)"
+turno s1 512000; a500=$(run s1)
+check "maratona"             "512K: avisa de novo"                                           "$a500"
+check "~512K tokens"         "…com o número real"                                            "$a500"
+check "^@usuario 🚨 "        "…e o emoji da faixa (🚨)"                                       "$a500"
+check "$PARA_PESSOA"         "…com o prefixo @usuario"                                       "$a500"
+turno s1 830000; check ""                    "830K: não há faixa acima da de 500K, silêncio" "$(run s1)"
+turno s2 620000; out=$(run s2)
+check "^1$"                  "sessão que chega já com 620K: um aviso só"                      "$(avisos "$out")"
+check "maratona"             "…o da faixa de 500K"                                            "$out"
+turno b1 300000; check "^@usuario ⚠️ " "300.000 exatos: avisa"                                "$(run b1)"
 
 echo "== /compact: a faixa acompanha a queda =="
 linha s1 "$COMPACT"; turno s1 180000
-check ""                     "compact que derruba 850K para 180K: silêncio"                   "$(run s1)"
-turno s1 260000; check ""                    "260K: cresce dentro da faixa de 150K, silêncio" "$(run s1)"
-turno s1 300000; check "Rode /compact agora" "300K: chega na faixa seguinte, avisa"         "$(run s1)"
-turno s3 160000; run s3 >/dev/null
-turno s3 310000; linha s3 "$COMPACT"
+check ""                     "compact que derruba 830K para 180K: silêncio"                   "$(run s1)"
+turno s1 300000; check "Rode /compact agora" "cresce de novo até 300K: avisa"                "$(run s1)"
+turno s3 310000; run s3 >/dev/null
+turno s3 520000; linha s3 "$COMPACT"
 check ""                     "compact depois da última resposta: silêncio (o usage de antes é velho)" "$(run s3)"
-turno s3 180000; check ""                    "primeiro turno depois dele (180K, faixa já avisada): silêncio" "$(run s3)"
+turno s3 320000; check ""                    "primeiro turno depois dele (320K, faixa já avisada): silêncio" "$(run s3)"
 linha s3 "$COMPACT"; turno s3 105000
 check ""                     "outro compact, 105K: silêncio"                                  "$(run s3)"
-turno s3 160000; check "tarefa atual acabou" "cresce de novo até 150K: avisa de novo"      "$(run s3)"
-turno s3 305000; check "Rode /compact agora" "…e até 300K"                                  "$(run s3)"
+turno s3 305000; check "Rode /compact agora" "…e volta a avisar em 300K"                    "$(run s3)"
 
 echo "== usage que não é o contexto do turno =="
 # Com o advisor, o usage de cima soma as iterações: 410K para um contexto de 206K.
-linha s4 '{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","usage":{"input_tokens":6,"cache_creation_input_tokens":2000,"cache_read_input_tokens":408130,"output_tokens":900,"iterations":[{"type":"message","input_tokens":2,"cache_creation_input_tokens":1000,"cache_read_input_tokens":202750},{"type":"advisor_message","input_tokens":1,"cache_read_input_tokens":197715},{"type":"message","input_tokens":4,"cache_creation_input_tokens":1000,"cache_read_input_tokens":205380}]}}}'
+linha s4 '{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","usage":{"input_tokens":6,"cache_creation_input_tokens":2000,"cache_read_input_tokens":608130,"output_tokens":900,"iterations":[{"type":"message","input_tokens":2,"cache_creation_input_tokens":1000,"cache_read_input_tokens":302750},{"type":"advisor_message","input_tokens":1,"cache_read_input_tokens":297715},{"type":"message","input_tokens":4,"cache_creation_input_tokens":1000,"cache_read_input_tokens":305380}]}}}'
 out=$(run s4)
-check "~206K tokens"         "advisor: vale a última iteração message (206K), não a soma (410K)" "$out"
-check "tarefa atual acabou"  "…e a faixa é a de 150K"                                         "$out"
+check "~306K tokens"         "advisor: vale a última iteração message (306K), não a soma (610K)" "$out"
+check "Rode /compact agora"  "…e a faixa é a de 300K"                                         "$out"
 # Modelo de fallback responde numa iteração "fallback_message": ela é o contexto do turno.
 # Aqui: message 205K, advisor 190K, fallback 312K, e o usage de cima 517K.
 linha s10 '{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","usage":{"input_tokens":6,"cache_creation_input_tokens":2000,"cache_read_input_tokens":515000,"output_tokens":900,"iterations":[{"type":"message","input_tokens":2,"cache_creation_input_tokens":1000,"cache_read_input_tokens":204000},{"type":"advisor_message","input_tokens":1,"cache_read_input_tokens":190000},{"type":"fallback_message","input_tokens":4,"cache_creation_input_tokens":1000,"cache_read_input_tokens":311000}]}}}'
@@ -119,8 +98,8 @@ out=$(run s10)
 check "~312K tokens"         "fallback: vale a última iteração fallback_message (312K)"       "$out"
 check "^@usuario ⚠️ "        "…e a faixa é a de 300K"                                         "$out"
 # Iteração de compaction não é o contexto do turno, nem sendo a última.
-linha s11 '{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","usage":{"input_tokens":5002,"cache_creation_input_tokens":1000,"cache_read_input_tokens":159000,"output_tokens":300,"iterations":[{"type":"message","input_tokens":2,"cache_creation_input_tokens":1000,"cache_read_input_tokens":159000},{"type":"compaction","input_tokens":5000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}]}}}'
-check "~160K tokens"         "compaction como última iteração: vale a message (160K)"         "$(run s11)"
+linha s11 '{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","usage":{"input_tokens":5002,"cache_creation_input_tokens":1000,"cache_read_input_tokens":359000,"output_tokens":300,"iterations":[{"type":"message","input_tokens":2,"cache_creation_input_tokens":1000,"cache_read_input_tokens":359000},{"type":"compaction","input_tokens":5000,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}]}}}'
+check "~360K tokens"         "compaction como última iteração: vale a message (360K)"         "$(run s11)"
 turno s5 310000; run s5 >/dev/null
 linha s5 '{"type":"assistant","isSidechain":false,"message":{"model":"<synthetic>","content":[{"type":"text","text":"limite atingido"}],"usage":{"input_tokens":0,"output_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"iterations":null}}}'
 check ""                     "resposta <synthetic> de usage zerado: não é turno, silêncio"    "$(run s5)"
@@ -151,10 +130,10 @@ check "~320K tokens"         "usage seguido de 200 KB sem usage: avisa (dentro d
 echo "== caminho e leitura do transcript =="
 # No Windows (Git Bash) o caminho tem barra invertida, e ela tem que chegar intacta.
 BS="$TMP"'/C:\Users\pessoa'; mkdir -p "$BS"
-turno w1 160000; mv "$(tp w1)" "$BS/t.jsonl"
-check "~160K tokens"         "transcript em caminho com barra invertida: avisa"               "$(run w1 "$BS/t.jsonl")"
+turno w1 310000; mv "$(tp w1)" "$BS/t.jsonl"
+check "~310K tokens"         "transcript em caminho com barra invertida: avisa"               "$(run w1 "$BS/t.jsonl")"
 if [ "$(id -u)" != 0 ]; then
-  turno w2 160000; chmod 000 "$(tp w2)"
+  turno w2 310000; chmod 000 "$(tp w2)"
   check ""                   "transcript sem permissão de leitura (000): silêncio"            "$(run w2)"
   check ""                   "…sem erro no stderr"                                            "$(cat "$TMP/err")"
   chmod 600 "$(tp w2)"
@@ -192,8 +171,8 @@ check ""                     "session_id '..': silêncio"                       
 echo "== sem node no PATH: sai 0, calado =="
 # O guard lê payload e transcript por node. Sem node (máquina que ainda não instalou), ele
 # não pode quebrar o prompt nem imprimir erro: o UserPromptSubmit mostraria a falha a cada
-# mensagem. O transcript tem 160K de contexto, então com node haveria aviso.
-turno semnode 160000
+# mensagem. O transcript tem 310K de contexto, então com node haveria aviso.
+turno semnode 310000
 mkdir -p "$TMP/sem-node-bin"
 payload="$(SID=semnode TP="$(tp semnode)" node -e 'process.stdout.write(JSON.stringify({session_id:process.env.SID,transcript_path:process.env.TP}))')"
 saida="$(printf '%s' "$payload" | PATH="$TMP/sem-node-bin" "$BASH" "$HOOK" 2>"$TMP/err-semnode")"; rc=$?
@@ -203,9 +182,8 @@ check ""                     "…e sem stderr"                                  
 
 echo
 echo "== o aviso vai para a pessoa, em tokens =="
-sem_dinheiro 150 "$a150"
 sem_dinheiro 300 "$a300"
-sem_dinheiro 400 "$a400"
+sem_dinheiro 500 "$a500"
 
 echo
 echo "== marcador do primeiro aviso de topo (300K), nunca regravado =="
@@ -215,11 +193,11 @@ echo "== marcador do primeiro aviso de topo (300K), nunca regravado =="
 M="$CACHE/session-size"
 mtime() { [ "$1" -nt "$TMP/ref" ] && echo novo || echo antigo; }
 turno m1 160000; run m1 >/dev/null
-check "^ausente$"            "aviso de 150K não cria o marcador"                              "$([ -e "$M/m1" ] && echo presente || echo ausente)"
+check "^ausente$"            "160K não cria o marcador"                              "$([ -e "$M/m1" ] && echo presente || echo ausente)"
 turno m1 320000; run m1 >/dev/null
 check "^300000$"             "primeiro aviso de 300K cria o marcador"                          "$(cat "$M/m1" 2>/dev/null)"
 touch -t 202601010000 "$M/m1"; touch -t 202601010001 "$TMP/ref"
-turno m1 420000; check "maratona" "420K: avisa de novo"                                        "$(run m1)"
+turno m1 520000; check "maratona" "520K: avisa de novo"                                        "$(run m1)"
 check "^antigo$"             "…sem regravar o marcador"                                        "$(mtime "$M/m1")"
 linha m1 "$COMPACT"; turno m1 110000; run m1 >/dev/null
 turno m1 330000; check "Rode /compact agora" "depois do compact, volta a 300K: avisa"         "$(run m1)"

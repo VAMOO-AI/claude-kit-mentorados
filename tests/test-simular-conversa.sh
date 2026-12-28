@@ -98,6 +98,12 @@ const srv = http.createServer((req, res) => {
       const r = JSON.parse(corpo);
       fs.appendFileSync(`${dir}/llm`, JSON.stringify({ model: r.model, beta: req.headers["anthropic-beta"] || "", fallbacks: r.fallbacks ?? null, effort: r.output_config?.effort, temp: "temperature" in r }) + "\n");
       const texto = (t) => json(200, { model: r.model, stop_reason: "end_turn", content: [{ type: "thinking", thinking: "" }, { type: "text", text: t }] });
+      // $TMP/schema = quantas respostas do juiz ainda saem fora do schema (HTTP 200)
+      const fora = Number(ler("schema", "0"));
+      if (fora > 0 && r.system.includes("JUIZ")) {
+        fs.writeFileSync(`${dir}/schema`, String(fora - 1));
+        return json(200, { model: r.model, stop_reason: "schema_enforcement_failed", content: [{ type: "text", text: "{" }] });
+      }
       if (r.system.includes("JUIZ")) {
         const modo = ler("juiz", "aprova");
         if (modo === "recusa") return json(200, { model: r.model, stop_reason: "refusal", content: [] });
@@ -179,7 +185,7 @@ check "resposta de outro telefone não entra no transcript" "$(grep -rq 'RESPOST
 check "limpeza rodou com o telefone do cenário" "$(grep -q '^5500' "$TMP/limpos" && echo ok || echo fail)"
 check "sem --saida o relatório vai para qa/resultados" "$(node "$SIM" "$TMP/qa/cenarios/numero.json" >/dev/null 2>&1; ls "$TMP"/qa/resultados/numero-*.json >/dev/null 2>&1 && echo ok || echo fail)"
 check "relatório JSON gravado com veredito" "$(ls "$TMP"/saida/feliz-*.json >/dev/null 2>&1 && grep -q '"passou": true' "$TMP"/saida/feliz-*.json && echo ok || echo fail)"
-check "juiz em claude-opus-5 com fallbacks default e beta" "$(grep -q '"model":"claude-opus-5","beta":"server-side-fallback-2026-07-01","fallbacks":"default"' "$TMP/llm" && echo ok || echo fail)"
+check "juiz em claude-opus-5-6 com fallbacks default e beta" "$(grep -q '"model":"claude-opus-5-6","beta":"server-side-fallback-2026-07-01","fallbacks":"default"' "$TMP/llm" && echo ok || echo fail)"
 check "sem temperature (400 no Opus 5)" "$(grep -q '"temp":true' "$TMP/llm" && echo fail || echo ok)"
 
 echo "reprova o que deve"
@@ -193,6 +199,13 @@ echo ok > "$TMP/modo"
 check "450 da lista não reprova" "$([ "$(roda "$TMP/qa/cenarios/numero.json")" = 0 ] && echo ok || echo fail)"
 echo reprova > "$TMP/juiz"
 check "juiz reprovando reprova (exit 1)" "$([ "$(roda "$TMP/qa/cenarios/feliz.json")" = 1 ] && echo ok || echo fail)"
+
+echo "resposta fora do schema (stop_reason schema_enforcement_failed)"
+echo ok > "$TMP/modo"; echo aprova > "$TMP/juiz"; echo 1 > "$TMP/schema"
+check "uma vez: reenvia e o cenário passa" "$([ "$(roda "$TMP/qa/cenarios/feliz.json")" = 0 ] && echo ok || echo fail)"
+echo 2 > "$TMP/schema"
+check "duas vezes: erro de infra (exit 2) que diz o motivo" "$([ "$(roda "$TMP/qa/cenarios/feliz.json")" = 2 ] && grep -q 'fora do schema' "$TMP/out" && echo ok || echo fail)"
+echo 0 > "$TMP/schema"
 
 echo "opt-out"
 echo ok > "$TMP/modo"; echo aprova > "$TMP/juiz"

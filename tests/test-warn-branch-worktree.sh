@@ -19,8 +19,9 @@
 #     entrega. Numa sessão de worktree do app desktop, o $PWD do hook (e o
 #     CLAUDE_PROJECT_DIR) pode ser a raiz do clone principal.
 #
-# (D) O fetch tem teto de tempo, sem depender do `timeout` do coreutils (o macOS não traz):
-#     fetch pendurado é morto e o aviso sai com o que já está local.
+# (D) O fetch roda em segundo plano: o SessionStart segura o primeiro prompt, então o aviso sai
+#     do origin/<branch> que já está local e o fetch vale para a sessão seguinte. Ele tem teto de
+#     tempo, sem depender do `timeout` do coreutils (o macOS não traz).
 #
 # O `gh` é falso (PATH). Uso: bash tests/test-warn-branch-worktree.sh [caminho-do-script]
 set -uo pipefail
@@ -83,16 +84,22 @@ CACHE_DIR="$FAKE_HOME/.claude/.cache/warn-branch-behind"
 fetches()  { [ -f "$TMP/fetches" ] && wc -l < "$TMP/fetches" | tr -d ' ' || echo 0; }
 marcador() { /bin/ls "$CACHE_DIR"/*-main 2>/dev/null | head -n 1; }
 
+# espera até <n> décimos de segundo o comando dar certo (o fetch é em segundo plano)
+esperar() { local n=0; while [ "$n" -lt 100 ]; do eval "$1" && return 0; sleep 0.1; n=$((n+1)); done; return 1; }
+em_dia_local() { [ "$("$REAL_GIT" -C "$WORK" rev-parse origin/main)" = "$("$REAL_GIT" -C "$SEED" rev-parse main)" ]; }
 saida="$(roda_em "$WORK")"; codigo=$?
+calado "1ª execução: o fetch vai para segundo plano, e o origin/main local ainda não sabe" "$saida"
+esperar em_dia_local && sim "…e o fetch em segundo plano atualiza o origin/main" ok || sim "…e o fetch em segundo plano atualiza o origin/main" fail
+saida="$(roda_em "$WORK")"
 sim "exit 0"                                       "$([ "$codigo" -eq 0 ] && echo ok || echo fail)"
 sim "git fetch chamado 1 vez"                      "$([ "$(fetches)" = 1 ] && echo ok || echo fail)"
 sim "marcador <sha>-main criado"                   "$([ -n "$(marcador)" ] && echo ok || echo fail)"
 check "1 commit\(s\) atrás" "avisa que está 1 commit atrás" "$saida"
-saida="$(roda_em "$WORK")"
 sim "2ª execução na janela: fetch continua em 1"   "$([ "$(fetches)" = 1 ] && echo ok || echo fail)"
 check "1 commit\(s\) atrás" "…e o aviso sai do origin/main local" "$saida"
 m="$(marcador)"; [ -n "$m" ] && touch -t 202001010000 "$m"
 roda_em "$WORK" >/dev/null
+esperar '[ "$(fetches)" = 2 ]'
 sim "marcador velho (>10 min): fetch de novo (2)"  "$([ "$(fetches)" = 2 ] && echo ok || echo fail)"
 sim "marcador renovado"                            "$([ -n "$m" ] && [ -n "$(find "$m" -mmin -1 2>/dev/null)" ] && echo ok || echo fail)"
 git -C "$WORK" pull -q --ff-only 2>/dev/null
@@ -135,6 +142,7 @@ echo "== (C) o diretório vem do .cwd do payload, não do \$PWD nem do CLAUDE_PR
 # e o payload diz que a sessão está no WORK, que ficou atrás de novo.
 git -C "$SEED" commit -q --allow-empty -m mais && git -C "$SEED" push -q origin main 2>/dev/null
 rm -rf "$CACHE_DIR"
+"$REAL_GIT" -C "$WORK" fetch -q origin main
 check  "1 commit\(s\) atrás"                     "branch atrasada lida do cwd do payload, com o processo em outro repo" "$(roda_em "$WORK" "$CLONE")"
 # O inverso: o processo no repo atrasado, o payload num repo em dia.
 calado "PWD no repo atrasado, cwd do payload num repo em dia: calado"   "$(roda_em "$CLONE" "$WORK")"
@@ -148,13 +156,13 @@ check  "1 commit\(s\) atrás"                     "payload sem cwd: cai no CLAUD
 OUT="$(cd "$TMP" && payload "$TMP" | HOME="$FAKE_HOME" PATH="$BIN:$PATH" bash "$SCRIPT" 2>&1)"; rc=$?
 sim "fora de repo git: sai 0 calado" "$([ "$rc" = 0 ] && [ -z "$OUT" ] && echo ok || echo fail)"
 
-echo "== (D) fetch pendurado: o teto mata, e o aviso sai com o que já está local =="
-# Um git cujo `fetch` dorme 30 s (rede caída, remote que pede senha). Sem teto, a abertura
-# da sessão esperava o fetch inteiro. O PATH do teste não tem `timeout`: o teto é do script.
+echo "== (D) fetch pendurado: não segura a abertura, e o teto mata o que sobrou =="
+# Um git cujo `fetch` dorme 30 s (rede caída, remote que pede senha). O PATH do teste não tem
+# `timeout`: o teto é do script.
 LENTO="$TMP/bin-lento"; mkdir -p "$LENTO"
 cat > "$LENTO/git" <<EOF
 #!/usr/bin/env bash
-if [ "\$1" = fetch ]; then echo fetch >> "$TMP/fetches-lentos"; sleep 30; exit 0; fi
+if [ "\$1" = fetch ]; then echo "\$\$" >> "$TMP/fetches-lentos"; exec sleep 30; fi
 exec "$REAL_GIT" "\$@"
 EOF
 chmod +x "$LENTO/git"
@@ -162,25 +170,18 @@ printf '#!/bin/sh\necho "timeout não devia ser chamado" >&2\nexit 127\n' > "$LE
 rm -rf "$CACHE_DIR"
 payload "$WORK" > "$TMP/payload.json"
 t0=$(date +%s)
-OUT="$(cd "$WORK" && HOME="$FAKE_HOME" PATH="$LENTO:$PATH" WARN_BRANCH_FETCH_TETO=2 bash "$SCRIPT" < "$TMP/payload.json" 2>&1)"; rc=$?
+OUT="$(cd "$WORK" && HOME="$FAKE_HOME" PATH="$LENTO:$PATH" WARN_BRANCH_FETCH_TETO=8 bash "$SCRIPT" < "$TMP/payload.json" 2>&1)"; rc=$?
 dt=$(( $(date +%s) - t0 ))
 sim "com o fetch pendurado sai 0" "$([ "$rc" = 0 ] && echo ok || echo fail)"
-sim "o fetch foi tentado" "$([ -s "$TMP/fetches-lentos" ] && echo ok || echo fail)"
-if [ "$dt" -le 10 ]; then printf '  ok    %s\n' "volta em ${dt}s com teto de 2 s (o fetch dormiria 30)"
-else printf '  FALHA %s\n' "levou ${dt}s com teto de 2 s: o fetch pendurado segurou o hook"; falhas=$((falhas+1)); fi
-check "1 commit\(s\) atrás" "…e ainda avisa pelo origin/main que já está local" "$OUT"
+if [ "$dt" -lt 5 ]; then printf '  ok    %s\n' "volta em ${dt}s, sem esperar o teto de 8 s"
+else printf '  FALHA %s\n' "levou ${dt}s: o fetch pendurado segurou o hook"; falhas=$((falhas+1)); fi
+check "1 commit\(s\) atrás" "…e avisa pelo origin/main que já está local" "$OUT"
 refute "timeout não devia" "não depende do binário timeout" "$OUT"
-sim "o marcador é gravado mesmo com o fetch morto (a sessão seguinte não espera de novo)" "$([ -n "$(marcador)" ] && echo ok || echo fail)"
-
-# (D2) sem a env, o teto padrão é 2 s (RT-2 da auditoria de 09/12/2026): com 5 s a cauda da
-# abertura da sessão ficava em ~5,3 s. Abaixo de 5 s inteiros só passa com o teto novo.
-rm -rf "$CACHE_DIR"
-t0=$(date +%s)
-OUT="$(cd "$WORK" && HOME="$FAKE_HOME" PATH="$LENTO:$PATH" env -u WARN_BRANCH_FETCH_TETO bash "$SCRIPT" < "$TMP/payload.json" 2>&1)"
-dt=$(( $(date +%s) - t0 ))
-if [ "$dt" -lt 5 ]; then printf '  ok    %s\n' "teto padrão: volta em ${dt}s (padrão 2 s)"
-else printf '  FALHA %s\n' "teto padrão: levou ${dt}s (esperado o padrão de 2 s)"; falhas=$((falhas+1)); fi
-check "1 commit\(s\) atrás" "…e com o teto padrão ainda avisa" "$OUT"
+sim "o marcador é gravado antes do fetch (a sessão seguinte não repete)" "$([ -n "$(marcador)" ] && echo ok || echo fail)"
+esperar '[ -s "$TMP/fetches-lentos" ]'
+sim "o fetch foi tentado" "$([ -s "$TMP/fetches-lentos" ] && echo ok || echo fail)"
+pid="$(head -n 1 "$TMP/fetches-lentos" 2>/dev/null)"
+esperar '! kill -0 "$pid" 2>/dev/null' && sim "passado o teto, o fetch pendurado é morto" ok || sim "passado o teto, o fetch pendurado é morto" fail
 
 echo
 if [ "$falhas" -eq 0 ]; then echo "tudo verde"; else echo "$falhas falha(s)"; exit 1; fi

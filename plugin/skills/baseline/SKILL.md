@@ -19,7 +19,7 @@ allowed-tools:
 
 # baseline — Ambiente e Segurança
 
-Depois de uma compactação só o começo desta skill volta ao contexto: leia o arquivo de `references/` no passo que o cita, mesmo que já tenha lido antes.
+Depois de compactar, releia a `references/` do passo.
 
 Um padrão, dois modos. **A skill é o método; o contrato é o dado.** O método é
 genérico e mora aqui. O contrato mora no repo auditado, em

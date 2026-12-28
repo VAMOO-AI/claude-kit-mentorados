@@ -42,7 +42,7 @@ idioma e permissões **não cabem num plugin** — quem instala isso é o
 |---|---|---|
 | `plugin/skills/` | plugin | **26 skills** (busca de doc, revisão de segurança, deploy, sincronia com o GitHub, memória de projeto, custo das skills do projeto, mais as de processo). Ver [Skills incluídas](#skills-incluídas). |
 | `plugin/commands/` | plugin | `/kit-vamoo:atalhos` (lista as simplificações marcadas com `// atalho:` e aponta as que não têm gatilho de revisão). |
-| `plugin/hooks/` | plugin | **Guard-rails de git e de sessão**: bloqueia commit na `main`; segura o `gh pr merge --delete-branch` que fecharia um PR encadeado; pede confirmação no que depende de contexto (`rm -rf` fora de pasta descartável, `DROP`/DDL executado, `git push` sem destino com a branch na `main`, `git add -A` em clone, `.env` impresso), enquanto o resto do destrutivo (`push --force`, `checkout -f`, `stash drop`…) pergunta pelas regras `ask` das preferências; no fim de cada turno, roda o `eslint` (sem `--fix`) nos arquivos JS/TS que a sessão editou e, havendo erro, devolve ao Claude para ele corrigir antes de encerrar; devolve o estado do repo (branch, modificados, memória pendente) logo depois de um compact; avisa quando a branch está atrás do remoto, quando o contexto da sessão passou de 150 mil tokens (e de novo em 300 mil e a cada +100 mil), quando o próprio kit foi atualizado (o que entrou desde a sua última sessão) e quando as skills deste projeto passaram do teto de contexto. Leem tudo via **node** (não precisam de `jq`). |
+| `plugin/hooks/` | plugin | **Guard-rails de git e de sessão**: bloqueia commit na `main`; segura o `gh pr merge --delete-branch` que fecharia um PR encadeado; em Manual e Accept edits pede confirmação no que depende de contexto (`rm -rf` fora de pasta descartável, `DROP`/DDL executado, `git push` sem destino com a branch na `main`, `git add -A` em clone), e em Auto e bypass não pergunta nada ([o que é negado](#modo-de-permissão-auto-sem-perguntas)); no fim de cada turno, roda o `eslint` (sem `--fix`) nos arquivos JS/TS que a sessão editou e, havendo erro, devolve ao Claude para ele corrigir antes de encerrar; devolve o estado do repo (branch, modificados, memória pendente) logo depois de um compact; avisa quando a branch está atrás do remoto, quando o contexto da sessão passou de 150 mil tokens (e de novo em 300 mil e a cada +100 mil), quando o próprio kit foi atualizado (o que entrou desde a sua última sessão) e quando as skills deste projeto passaram do teto de contexto. Leem tudo via **node** (não precisam de `jq`). |
 | `plugin/templates/CLAUDE-global.md` | `~/.claude/CLAUDE.md` | Suas **regras globais** — valem em todo projeto. Como o Claude deve agir, verificar, commitar, proteger escopo. |
 | `plugin/templates/subagentes.md` | `~/.claude/subagentes.md` | Regras dos **sub-agentes** (quando o Claude dispara ajudantes em paralelo). |
 | `plugin/templates/settings.json` | `~/.claude/settings.json` | **Preferências**: idioma PT, tema, barra de status e uma lista de comandos liberados sem perguntar (git local, `npm test`, `npx tsc`, leitura de arquivo). É **mesclado** com o que você já tem — nada seu é perdido. |
@@ -163,59 +163,57 @@ Depois **reinicie o Claude Code**. Não é só pela barra: a sessão aberta come
 com as configurações antigas, então idioma, permissões e barra de status só
 valem no próximo start.
 
-### Modo de permissão: Auto
+### Modo de permissão: Auto, sem perguntas
 
 O setup deixa você no **Auto** (`auto`), o padrão do próprio Claude Code desde a v2.1.283,
-inclusive se você estava no Manual ou no Accept edits. No Auto, um segundo modelo (o classificador) revisa
-cada comando antes de rodar e barra o que foge do que você pediu, mexe em
-infraestrutura que ele não reconhece ou parece vir de texto que o Claude leu. O
-kit põe por cima um `ask` que pergunta sempre, em qualquer modo, o que não tem volta:
-`git push --force` (em qualquer forma), push na main,
-apagar branch remota, `git reset --hard`, `git clean`, `git branch -D`, descartar
-alteração local (`checkout -f`, `switch --discard-changes`, `restore .`, `stash drop`),
-`gh pr merge`, `gh repo delete`, trocar ou apagar segredo do Supabase
-(`supabase secrets set`/`unset`), `supabase migration repair`, `rm -r`/`Remove-Item -Recurse` fora das pastas
-descartáveis (`node_modules`, `.next`, `dist`, `build`…), `find -delete`/`-exec`, listar
-as variáveis de ambiente e qualquer comando que cite arquivo de segredo (`.env`, chave
-SSH, `.pem`, credencial de AWS/gh/npm). Vale no Bash e no PowerShell, e os bloqueios de
-login do Supabase/Vercel continuam em todo modo.
+inclusive se você estava no Manual ou no Accept edits. No Auto, um segundo modelo (o
+classificador) revisa cada comando antes de rodar.
 
-- **Quer trabalhar sem ser perguntado?** O modo sem perguntas é
-  `/kit-vamoo:setup --sem-perguntas` (no terminal, `bash kit-setup.sh --sem-perguntas`). Ele
-  faz três coisas:
-  1. põe o modo de permissão padrão em `bypassPermissions` (**Ignorar permissões**): o Claude
-     Code roda os comandos sem pedir "Permitir";
-  2. tira as regras `ask` de comando do kit e não as põe de volta nas atualizações (regra
-     `ask` pergunta em qualquer modo, inclusive no bypass);
-  3. reduz o hook de confirmação ao que não tem volta.
+**Em Auto e em Ignorar permissões (bypass), o kit não pergunta nada.** `DROP` e `TRUNCATE`,
+`rm -r` fora do projeto, `gh repo delete`, `supabase db reset`, force push em branch que não é a
+main, push direto na main, DDL, `git reset --hard`, `git clean`, `git add -A`, `gh pr merge` e
+`find` que apaga **rodam sem aviso**. No Auto, o classificador do próprio Claude Code ainda pode
+recusar um comando.
+
+- **Quem já tinha o kit** perde, ao rodar o setup de novo, as regras `ask` de comando que ele
+  tinha posto (Bash e PowerShell). As `ask` de conector e as que você escreveu ficam. Quem
+  termina o setup em **Manual**, **Accept edits** ou Plan mantém as regras, e ali o kit continua
+  perguntando. Se você trocar para Manual só no seletor do app, rode o setup com
+  `--com-perguntas`.
+- **O que é negado, sem perguntar:** force push na main, `supabase db push`, login do Supabase e
+  da Vercel, `supabase link`, leitura de `.env`, de chave SSH, `.pem` e arquivos de credencial,
+  as ferramentas do desktop-commander e `rm -rf` em `/` e na pasta de usuário (regras `deny`); ler ou
+  imprimir `.env` e mandar credencial para fora pela rede (hook, com a saída `CAREFUL_OFF=1`
+  quando você pediu exatamente aquilo); commit direto na main. No Auto, o que o Claude Code
+  fosse perguntar é recusado, e o Claude segue sem aquilo e diz no fim; no bypass é aprovado,
+  inclusive o que tem regra `ask` sua ou de conector, menos `rm` recursivo.
+- **Quer voltar a ser perguntado?** `/kit-vamoo:setup --com-perguntas` (no terminal,
+  `bash kit-setup.sh --com-perguntas`) devolve as regras e as perguntas dos hooks.
+  `CAREFUL_ON=1` no `env` do `settings.json` religa só as dos hooks. Se você respondeu "não" ao
+  modo sem perguntas numa versão anterior, o `~/.claude/kit-vamoo/com-perguntas` já existe:
+  apague e rode o setup para ficar no zero pergunta.
+- **Quer o bypass como padrão?** É opcional: `/kit-vamoo:setup --sem-perguntas`. Põe o modo de
+  permissão em `bypassPermissions` (**Ignorar permissões**), tira as regras `ask` em qualquer
+  modo e os hooks param de perguntar também em Manual. A escolha fica em
+  `~/.claude/kit-vamoo/sem-perguntas`; `--com-perguntas` desliga e devolve o modo de antes.
 
   **No app de desktop são mais dois passos, uma vez:** em **Settings > Code**, ligue
   **Allow bypass permissions mode** (em plano Team ou Enterprise quem libera é a
   organização); depois, no seletor de modo ao lado do botão de enviar, escolha **Ignorar
   permissões** em cada pasta onde você já tinha outro modo. O seletor é lembrado por pasta e
-  vence o `settings.json`: sem isso o app continua perguntando.
-
-  Deixam de pedir confirmação: force push, `--delete`, `--mirror` e `--all` em branch que não
-  é a main, push direto na main, `git reset --hard`, `git clean`, `git branch -D`,
-  `checkout -f`, `switch --discard-changes`, `restore .`, `stash drop`/`clear`, `gh pr merge`,
-  `supabase secrets set`/`unset`, `supabase migration repair`, `find -delete`/`-exec`,
-  `rm -r`/`Remove-Item -Recurse` de pasta de dentro do projeto, `git add -A`, DDL
-  (`CREATE`/`ALTER TABLE`), listar variáveis de ambiente e comando que cita `.pem`, chave SSH
-  ou credencial.
-
-  Ainda pergunta, em qualquer modo, porque não tem volta: `rm -r` fora do projeto (ou do
-  projeto inteiro e do `.git` dele), `DROP`/`TRUNCATE` sendo executado, `supabase db reset` no
-  banco remoto, `gh repo delete` e comando de rede que leva credencial para fora.
-
-  Continua barrado, porque as regras `deny` não mudam: force push na main, `supabase db push`,
-  login do Supabase/Vercel, leitura de `.env` e `rm -rf` em `/` e na pasta de usuário. O hook
-  que bloqueia commit direto na main, as regras `ask` de conector e as que você mesmo escreveu
-  também continuam. A escolha fica em `~/.claude/kit-vamoo/sem-perguntas`. Quem troca o modo
-  na mão depois (para o Auto, por exemplo) não é forçado de volta nas atualizações.
-  `/kit-vamoo:setup --com-perguntas` desliga: devolve as regras e o modo de antes.
+  vence o `settings.json`.
+- **Pelo celular (Remote Control):** o app não escolhe Bypass, então abra a sessão em bypass no
+  computador e não troque o modo pelo celular. A pasta precisa estar confiada antes, e a sua
+  pasta de usuário nunca guarda a confiança. `ANTHROPIC_BASE_URL` apontando para outro host
+  desliga o Remote Control no terminal.
+- Zero pergunta do kit não cobre confiança de pasta, aprovação de MCP de projeto, acesso do
+  computer use, rede do sandbox, senha e 2FA.
+- Use o Claude Code **2.1.354 ou mais novo** (`claude update`): antes disso, `cd` seguido de
+  leitura relativa pode pedir "Permitir".
 - **O Auto não está disponível na sua conta ou no seu modelo?** O Claude Code abre a
-  sessão em **Manual** e pede "Permitir" a cada passo. Não é o setup que falhou. Se
-  preferir, escolha **Accept edits** no seletor de modo.
+  sessão em **Manual**. Não é o setup que falhou. Nesse caso rode o setup com
+  `--com-perguntas`: ele tinha tirado as regras `ask`, e sem elas o `git push`, o `find` e o
+  `cat` do `allow` passam sem pergunta.
 - **Quer ficar no Accept edits (`acceptEdits`)?** Até a 0.55.0 era o modo que o setup
   escolhia, e desde a 0.56.1 ele passa quem está nele para o Auto. Pra ficar, crie o
   arquivo `~/.claude/kit-vamoo/manter-accept-edits` (`mkdir -p ~/.claude/kit-vamoo && touch
@@ -236,8 +234,8 @@ login do Supabase/Vercel continuam em todo modo.
 - **Windows: instale o [Git para Windows](https://git-scm.com/download/win).** Os
   guard-rails (commit na main, push forçado, `rm -r` fora das pastas descartáveis, leitura
   de `.env` e chave SSH por qualquer comando) são scripts bash chamados pelos hooks. Sem o
-  Git Bash o hook falha aberto e nenhuma guarda roda; sobram as regras `ask`/`deny` do
-  `settings.json`, que pegam menos. O `/kit-vamoo:setup` confere e avisa.
+  Git Bash o hook falha aberto e nenhuma guarda roda; sobram as regras `deny` do
+  `settings.json` (e as `ask`, onde ficaram), que pegam menos. O `/kit-vamoo:setup` confere e avisa.
 - **Runner de script e `ffmpeg` não são liberados globalmente.** Fora do Auto (Accept
   edits, por exemplo) o Claude pode escrever `scripts/x.py` e rodar em seguida, ou editar o
   `package.json` e chamar `npm run`; `ffmpeg` grava fora do projeto e manda saída para
@@ -301,9 +299,10 @@ procedência da skill `skills-projeto`: `SKILL.md` é execução de código, nã
 antes. A CLI do skills.sh tem telemetria própria, e o kit não a desliga. Para desligar só
 naquela chamada, ponha `DO_NOT_TRACK=1` na frente do comando: `DO_NOT_TRACK=1 npx skills add …`.
 Dá para deixar fixo pondo `DO_NOT_TRACK=1` e `DISABLE_TELEMETRY=1` no `env` do seu
-`~/.claude/settings.json`, mas saiba o custo: as duas também desligam a avaliação de feature
-flags do Claude Code, e com ela o **Remote Control** (a sessão para de aparecer no celular, sem
-erro nenhum na tela). O `claude doctor` acusa a causa. Por isso o kit não as liga por você.
+`~/.claude/settings.json`, mas saiba o custo: com qualquer uma delas a sessão deixa de conectar
+sozinha ao **Remote Control** (ligue em `/config` ou use `/remote-control`), e com Trusted
+Devices na organização, ou Claude Code anterior à 2.1.283, ele fica indisponível. Por isso o
+kit não as liga por você.
 
 ### Uma skill avulsa, sem o plugin (zip)
 

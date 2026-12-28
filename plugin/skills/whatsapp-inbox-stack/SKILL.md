@@ -14,7 +14,7 @@ Padrão pra montar um inbox de WhatsApp COMPLETO (mídia inclusa). Nasceu de pro
 
 O WORKFLOW n8n em si (Code Node, API, layout, outbound) é da **`/kit-vamoo:n8n-workflow-agent`**. Esta skill foca na ponta inbox: schema, render, storage, edge e os gotchas que ninguém vê até quebrar em prod.
 
-**Depois de uma compactação só o começo desta skill volta:** releia a `references/` do passo que a cita.
+Depois de compactar, releia a `references/` do passo.
 
 ## Regras duras (cada uma corrigiu um bug real)
 

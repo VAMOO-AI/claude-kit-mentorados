@@ -33,13 +33,36 @@ echo "== ship §2b: rascunho sai antes do watch =="
 grep -qF "isDraft" <<<"$S2B" && ok "§2b confere isDraft" || falha "§2b confere isDraft"
 grep -qF "gh pr ready" <<<"$S2B" && ok "§2b roda gh pr ready" || falha "§2b roda gh pr ready"
 pronto=$(grep -nF "gh pr ready" <<<"$S2B" | head -1 | cut -d: -f1)
-watch=$(grep -nF "gh pr checks <n> --watch" <<<"$S2B" | head -1 | cut -d: -f1)
+watch=$(grep -nF 'espera-ci.sh" <n>' <<<"$S2B" | head -1 | cut -d: -f1)
 [ -n "$pronto" ] && [ -n "$watch" ] && [ "$pronto" -lt "$watch" ] \
   && ok "§2b: gh pr ready vem antes do watch" || falha "§2b: gh pr ready vem antes do watch"
 grep -qF "SKIPPED" <<<"$S2B" && ok "§2b diz que SKIPPED do rascunho não é verde" \
   || falha "§2b diz que SKIPPED do rascunho não é verde"
 grep -qF "run novo" <<<"$S2B" && ok "§2b confirma que o run novo apareceu antes do watch" \
   || falha "§2b confirma que o run novo apareceu antes do watch"
+
+echo "== ship: espera pelo espera-ci.sh, sem parar para perguntar =="
+TUDO=("$SHIP" "$(dirname "$SHIP")"/references/*.md)
+grep -qE -- 'gh pr checks( <n>)? --watch' "${TUDO[@]}" \
+  && falha "a ship ainda manda gh pr checks --watch" || ok "sem gh pr checks --watch"
+grep -qF 'espera-ci.sh <n>' <<<"$S2" && ok "§2 do SKILL.md espera com espera-ci.sh" \
+  || falha "§2 do SKILL.md espera com espera-ci.sh"
+achou=$(grep -nE '(^|[^[:alpha:]])(e|ou) pergunte|pergunte (o resto|antes)|\*\*PARE\*\* e pergunte|devolv(a|e) a decisão' "${TUDO[@]}")
+[ -z "$achou" ] && ok "nenhum passo espera resposta" || falha "passo que espera resposta: $achou"
+# Sem o par no allowed-tools, cada espera abre um pedido de permissão (e em dontAsk é negada).
+FM=$(awk '/^---$/ { n++; next } n == 1' "$SHIP")
+grep -qF "'Bash(bash \"\${CLAUDE_PLUGIN_ROOT}/scripts/espera-ci.sh\" *)'" <<<"$FM" \
+  && grep -qF "'Bash(bash \${CLAUDE_PLUGIN_ROOT}/scripts/espera-ci.sh *)'" <<<"$FM" \
+  && ok "allowed-tools libera o espera-ci.sh, com e sem aspas" || falha "allowed-tools libera o espera-ci.sh, com e sem aspas"
+# O redirecionamento para fora do projeto pede permissão à parte, e o segundo plano já guarda a saída.
+grep -qE 'espera-ci\.sh"?( <[a-z]+>)? +[0-9]?>' "${TUDO[@]}" \
+  && falha "a espera redireciona a saída" || ok "a espera não redireciona a saída"
+grep -qF 'sem GitHub Actions' <<<"$S2B" && ok "§2b diz o que fazer em repo sem Actions" \
+  || falha "§2b diz o que fazer em repo sem Actions"
+grep -qF "Em aberto" <<<"$S2" && grep -qF '**Em aberto**' "$REF" \
+  && ok "o corpo do PR leva o que ficou em aberto" || falha "o corpo do PR leva o que ficou em aberto"
+grep -qF 'gh pr merge --auto' "$SHIP" && grep -qF 'todo check `SUCCESS`' "$SHIP" \
+  && ok "o portão do merge continua" || falha "o portão do merge continua"
 
 echo "== SKILL.md: a regra curta sobrevive à compactação =="
 grep -qF "SKIPPED" "$SHIP" && ok "SKILL.md diz que SKIPPED de rascunho não é verde" \

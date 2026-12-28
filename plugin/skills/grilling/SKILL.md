@@ -1,16 +1,40 @@
 ---
 name: grilling
 description: >-
-  Interroga o usuário sobre um plano até fechar cada ramo de decisão antes de
-  codar. Acione em implementação GRANDE (multi-sistema, schema/auth/infra,
+  Fecha cada ramo de decisão de um plano antes de codar: pergunta à pessoa ou,
+  no modo sem perguntas, decide e declara. Acione em implementação GRANDE (multi-sistema, schema/auth/infra,
   irreversível); não em tarefa pequena e vaga. Também em "me interroga",
   "fecha o plano".
 ---
 
 # Grilling — interrogatório de plano
 
-Transforma "instruções vagas → pergunte" (regra passiva) num loop ativo que
-**não deixa começar** enquanto houver ramo de decisão em aberto.
+Loop ativo que **não deixa começar** enquanto houver ramo de decisão em aberto.
+
+## Modo sem perguntas: decida e declare
+
+Vale quando a sessão está em Auto, em Ignorar permissões ou em `dontAsk`, e em
+qualquer modo quando existe `~/.claude/kit-vamoo/sem-perguntas`. Com o marcador
+`~/.claude/kit-vamoo/com-perguntas`, não vale em modo nenhum: siga o loop abaixo.
+Aqui não chame `AskUserQuestion`, não peça "go" e não termine o turno esperando
+resposta.
+
+1. Levante os mesmos ramos de decisão do loop abaixo e busque no código e na doc
+   tudo que for fato.
+2. Em cada ramo que sobrar, adote a sua recomendação e grave no plano a tabela
+   `decisão | escolhi | por quê | como desfazer`.
+3. Execute o que tem volta e o irreversível que o pedido nomeou (ação e alvo). O
+   resto do que não tem volta (schema, RLS, auth, dado de produção, dinheiro,
+   mensagem que chega em alguém) fica preparado e não executado: SQL ou comando
+   pronto em `PENDENTE:`, no fim, com a recomendação.
+4. O relatório final abre com a tabela de decisões, para a pessoa corrigir.
+
+Se a pessoa pediu nesta conversa para ser interrogada ("me interroga", "fecha o
+plano"), faça as perguntas em texto numerado, numa mensagem só, cada uma com a
+recomendação, e espere a resposta.
+
+Adaptado de [obra/superpowers](https://github.com/obra/superpowers)
+(`brainstorming`, MIT).
 
 ## Antes de começar: projeto com `.context/`?
 
@@ -25,7 +49,7 @@ Se o projeto tem `.context/` e o plano toca regra de negócio, automação
 
 ## O loop
 
-Interrogue o usuário até chegarem a entendimento compartilhado sobre cada
+Fora do modo sem perguntas. Interrogue o usuário até chegarem a entendimento compartilhado sobre cada
 decisão que muda o que vai ser tocado (arquivo, tabela, endpoint,
 comportamento), resolvendo as dependências entre elas uma a uma. Ramo que não
 muda isso não vira pergunta: o limite é o de "Quando parar".
@@ -57,7 +81,8 @@ Pare de interrogar quando não restar ramo de decisão que mude o que você vai
 tocar (arquivo, tabela, endpoint, comportamento). Aí feche com o plano em
 passos curtos, cada um com o check que o prova: o comando, o teste que falha
 antes e passa depois, ou o comportamento que se observa (na tela, no log, no
-banco). Passo sem check está vago demais; quebre até ter um. Peça "go".
+banco). Passo sem check está vago demais; quebre até ter um. Fora do modo sem
+perguntas, peça "go".
 
 O plano fechado leva três coisas além dos passos:
 
