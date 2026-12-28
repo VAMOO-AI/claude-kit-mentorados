@@ -14,6 +14,7 @@ DIR="$RAIZ/plugin/agents"
 [ -d "$DIR" ] || { echo "plugin/agents/ não encontrado em $RAIZ"; exit 2; }
 
 falhas=0
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/agentes.XXXXXX"); trap 'rm -rf "$TMP"' EXIT
 ok()    { printf '  ok    %s\n' "$1"; }
 falha() { printf '  FALHA %s\n' "$1"; falhas=$((falhas+1)); }
 
@@ -85,6 +86,50 @@ grep -q "label: 'judge:'.*agentType: 'kit-vamoo:auditor'" "$WF" && grep -q "phas
   && ok "audit-multidim: juiz e critic rodam no kit-vamoo:auditor" \
   || falha "audit-multidim: juiz e critic rodam no kit-vamoo:auditor"
 
+# agent() devolve null quando o subagente morre (429, skip). O retorno do workflow não pode
+# ler isso como área limpa, finding rejeitado ou cobertura completa. Harness: o script roda
+# com agent/pipeline/parallel de mentira, do jeito que o runner o embrulha.
+cat > "$TMP/wf.mjs" <<'JS'
+import fs from 'node:fs'
+const src = fs.readFileSync(process.argv[2], 'utf8').replace(/^export const meta/m, 'const meta')
+const AsyncFunction = (async () => {}).constructor
+const rodar = async (criticVivo) => {
+  const prompts = []
+  const agent = async (prompt, o = {}) => {
+    if (o.label === 'audit:morta') return null
+    if (o.label === 'audit:viva') return { findings: [
+      { file: '/a', issue: 'sem-juiz', proposal: 'p', impact: 'ALTA' },
+      { file: '/b', issue: 'refutado', proposal: 'p', impact: 'BAIXA' } ] }
+    if (o.phase === 'Verificação') return prompt.includes('sem-juiz') ? null : { verdict: 'REJEITAR', reason: 'não existe' }
+    prompts.push(prompt)
+    return criticVivo ? { gaps: [] } : null
+  }
+  const parallel = (ts) => Promise.all(ts.map((t) => t().catch(() => null)))
+  const pipeline = (itens, ...estagios) => Promise.all(itens.map((i) =>
+    estagios.reduce((p, e) => p.then(e), Promise.resolve(i)).catch(() => null)))
+  const run = new AsyncFunction('args', 'agent', 'pipeline', 'parallel', 'phase', 'log', src)
+  const r = await run({ alvo: 'x', areas: [{ key: 'morta', files: 'f' }, { key: 'viva', files: 'f' }] },
+    agent, pipeline, parallel, () => {}, () => {})
+  return { r, critic: prompts[0] || '' }
+}
+const igual = (nome, tem, quer) => console.log((JSON.stringify(tem) === JSON.stringify(quer) ? 'ok ' : 'FALHA ') + nome)
+const a = await rodar(false)
+igual('área com auditor morto sai em areasNaoMedidas', a.r.areasNaoMedidas, ['morta'])
+igual('juiz morto não conta como rejeitado', (a.r.rejeitados || []).map((f) => f.issue), ['refutado'])
+igual('juiz morto sai em semVeredito', (a.r.semVeredito || []).map((f) => f.issue), ['sem-juiz'])
+igual('critic morto devolve gaps null', a.r.gaps, null)
+igual('critic é avisado da área não medida', a.critic.includes('Áreas não medidas: morta'), true)
+const b = await rodar(true)
+igual('critic vivo sem gap devolve lista vazia', b.r.gaps, [])
+JS
+saida="$(node "$TMP/wf.mjs" "$WF" 2>&1)" || saida="FALHA harness do audit-multidim não rodou: $saida"
+while IFS= read -r linha; do
+  case "$linha" in
+    'ok '*) ok "audit-multidim: ${linha#ok }" ;;
+    *) falha "audit-multidim: ${linha#FALHA }" ;;
+  esac
+done <<< "$saida"
+
 grep -qE '`model` menor' "$ORQ" && grep -qE 'revisão adversarial fica no modelo da sessão' "$ORQ" \
   && ok "orquestracao: diz que modelo vai em cada tipo de dispatch" \
   || falha "orquestracao: diz que modelo vai em cada tipo de dispatch"
@@ -100,7 +145,7 @@ tem executor.md "git push -u origin <branch do lote>" "autoriza o push da branch
 grep -qiE 'force[ -]push' "$DIR/executor.md" && ok "plugin/agents/executor.md: force push segue proibido" \
   || falha "plugin/agents/executor.md: force push segue proibido"
 # PR que ainda vai receber push nasce rascunho, e sai do rascunho antes do watch do CI: num repo
-# que pula rascunho, o watch esperaria checks que nunca vêm (skill `ship`, "Push e PR").
+# que pula rascunho, o watch esperaria checks que nunca vêm (skill `ship`, §2).
 tem executor.md "gh pr create --draft" "abre em rascunho o PR que ainda vai receber push"
 tem executor.md "gh pr ready" "tira o PR do rascunho antes de esperar o CI"
 SUB="$RAIZ/plugin/templates/subagentes.md"
