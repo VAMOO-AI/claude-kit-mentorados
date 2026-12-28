@@ -466,6 +466,14 @@ check "lixo: fora do Darwin sai 0 sem escrever" \
 echo Darwin > "$TMP/uname-s"
 unset LIMPEZA_LSOF LIMPEZA_PS LIXO_MIN_KB
 
+echo "== no modo sem perguntas, o que não se refaz fica de fora =="
+# A lista de exceções do OK único não pode encolher: cada item aqui é apagamento sem volta.
+regra="$(awk '/^- \*\*Um OK só/{a=1} a && /^## /{exit} a' "$RAIZ/plugin/skills/limpeza-mac/SKILL.md" | tr '\n' ' ' | tr -s ' ')"
+for item in 'modo sem perguntas' 'Lixeira' 'volume do Docker' 'remover o OrbStack' '`--force`' \
+  'commit local sem push' 'resto de app desinstalado' 'não roda' 'PENDENTE:'; do
+  check "exceção do OK único cita: $item" "$(printf '%s' "$regra" | grep -qF -- "$item" && echo ok || echo fail)"
+done
+
 echo "== uname de verdade =="
 if [ "$UNAME_REAL" = Darwin ]; then
   PATH="${PATH#"$TMP/bin:"}" bash "$SCR/inventario.sh" "$TMP/plano-real" "$TMP/ws" >/dev/null 2>&1

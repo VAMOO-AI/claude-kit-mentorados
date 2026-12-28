@@ -47,8 +47,8 @@ despersonalizado: adapte nomes de tabela, papéis e tools ao projeto alvo.
      o tradeoff (token opaco que só abre a função × recorte por papel pronto da
      receita Next); o usuário decide.
    - **Sem Supabase** → diga em 1 frase que nenhuma das receitas cobre e pare.
-2. Rode a entrevista de `references/entrevista.md` (uma pergunta por vez, com
-   recomendação). Ela fecha: hierarquia, fonte do papel, quem libera o acesso,
+2. Rode a entrevista de `references/entrevista.md` (um bloco só, cada item com a
+   recomendação; no modo sem perguntas, a recomendação vira a decisão na spec). Ela fecha: hierarquia, fonte do papel, quem libera o acesso,
    dados v1, escritas, endpoint, página. Na receita edge, feche dados v1, o canal
    do código ao dono (WhatsApp, e-mail) e o domínio público; papel só entra se for
    multiusuário.

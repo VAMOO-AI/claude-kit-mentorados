@@ -20,7 +20,9 @@ escrever, o compromisso vira issue no repositório do projeto, não arquivo em
 mesmo commit. Manter as duas garante divergência silenciosa: a de fora é atualizada e a
 local não.
 
-**O modelo acerta sem ela.** Rode o cenário de pressão da skill sem a SKILL.md (ver
+**O modelo acerta sem ela.** Refaça a medição a cada troca de modelo: ganho medido num modelo
+não vale para o seguinte (o gstack, MIT, apagou `/qa` e `/design-review` no Opus 5.6 porque o
+pedido simples empatou ou ganhou por menos dinheiro). Rode o cenário de pressão da skill sem a SKILL.md (ver
 "Opcional: teste a skill sob pressão" na SKILL.md). Se a escolha certa já aparece assim,
 a skill não está segurando nada, ou o cenário é fraco. As duas leituras terminam em "não
 mantenha como está".

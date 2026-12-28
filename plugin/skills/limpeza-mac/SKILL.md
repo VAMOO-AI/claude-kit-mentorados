@@ -38,8 +38,7 @@ uma vez só, e uma limpeza que passa da meia-noite continua no mesmo ledger. O p
 O ledger vai para `~/backups`, não para o scratchpad: quando a sessão acaba, o scratchpad
 some, e o SHA iria junto.
 
-Depois de uma compactação só o começo desta skill volta ao contexto: leia o arquivo de
-`references/` no passo que o cita, mesmo que já tenha lido antes.
+Depois de compactar, releia a `references/` do passo.
 
 ## Regras duras
 
@@ -51,9 +50,15 @@ Não toque em:
   às vezes por symlink, e que custam GBs para baixar de novo;
 - `~/Downloads`.
 
+- **Um OK só, para o plano inteiro.** Mostre o plano com tamanhos e peça uma vez; onde esta skill
+  diz "com o OK", é esse. No modo sem perguntas, ter chamado a skill vale como OK para cache e
+  build que se refazem e para o que o `aplicar.sh` remove com ledger e travas. O resto, como
+  Lixeira, volume do Docker, remover o OrbStack, `--force`, repo com commit local sem push e
+  resto de app desinstalado, não roda: vai para `PENDENTE:` com tamanho e comando.
+
 ## 1. Inventário (não apaga nada)
 
-Pergunte à pessoa onde ficam os repos dela. Sem raiz na linha de comando, o inventário usa
+Se a pessoa disse onde ficam os repos, passe as pastas. Sem raiz na linha de comando, o inventário usa
 `LIMPEZA_RAIZES` (pastas separadas por `:`), e sem ela procura em `~/Developer`,
 `~/Projects`, `~/code`, `~/WORKSPACES` e `~/Documents`. Pasta que não existe é ignorada.
 

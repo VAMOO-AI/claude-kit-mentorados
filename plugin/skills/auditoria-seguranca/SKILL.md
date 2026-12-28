@@ -29,9 +29,8 @@ está nos greps, e sim em **percorrer tudo** (não amostra), **registrar o que e
 à conversa**.
 
 Cada passo tem os comandos e o critério num arquivo de `references/`. **Leia o arquivo do
-passo antes de executá-lo**, mesmo que já tenha lido antes: depois de uma compactação, só o
-começo desta skill volta ao contexto, e os comandos de lá foram calibrados contra vazamento e
-falso negativo (testes do kit rodam os blocos como estão escritos).
+passo antes de executá-lo**, e de novo depois de compactar: os comandos de lá foram calibrados
+contra vazamento e falso negativo (testes do kit rodam os blocos como estão escritos).
 
 **Não reimplemente as sondas do secscan aqui.** Em Next/React/Supabase as de banco
 estão calibradas na Fase 2 de lá, e a A1 aponta para ela; n8n o `secscan` não
@@ -79,7 +78,7 @@ cobre. Copiar grep entre as duas skills é como divergem.
 |---|---|---|
 | Fase 0 — stack, ferramentas, auditoria anterior, óbvios | [references/fase-0-stack.md](references/fase-0-stack.md) | O mecanismo de isolamento (RLS, middleware, filtro manual, nenhum) é a pergunta central da A1. Cada ferramenta vira linha em `ferramentas[]`; `gitleaks` ausente é a A4 sem histórico. Pré-voo `denominador.py --root .` antes do primeiro grep. `findings.json` anterior é insumo: cada achado antigo recebe destino relendo o código atual. |
 | A1 inquilino · A2 permissão no navegador · A3 IDOR | [references/a1-a3-inquilino-permissao-idor.md](references/a1-a3-inquilino-permissao-idor.md) | **Antes de isolar um inquilino do outro, pergunte quem vira inquilino** (`quem-entra.py`: cadastro do painel, papel do metadata, `autenticado = membro`). **Materialized view não tem RLS. Nunca.** Consulte o estado vivo, não a migration. A2 é cruzamento gate do front × handler; autenticação não é autorização; check-then-act é uma operação só no banco. A3 percorre todos os handlers (razão lidos/total) e cobre URL vinda do request (SSRF). **Função SQL exposta e ação de gateway também são handler**; o furo horizontal é a irmã que destoa na família de escrita (`familias-rpc.py`), medido com o ator de papel amplo e escopo vazio. |
-| A4 chaves expostas | [references/a4-chaves-expostas.md](references/a4-chaves-expostas.md) | Rode o bloco como está: ele sai com `arquivo:linha`, nome, tipo e só a máscara. Sem build no disco, pergunte antes de `npm run build`; sem o ok, a `cobertura[]` da A4 sai `parcial`. Default público é achado mesmo sobrescrito em produção. |
+| A4 chaves expostas | [references/a4-chaves-expostas.md](references/a4-chaves-expostas.md) | Rode o bloco como está: ele sai com `arquivo:linha`, nome, tipo e só a máscara. Sem build no disco, não rode `npm run build` sem o ok: a `cobertura[]` da A4 sai `parcial`. Default público é achado mesmo sobrescrito em produção. |
 | A5 XSS · A6 agente de IA | [references/a5-a6-xss-agente.md](references/a5-a6-xss-agente.md) | HTML fora do framework (e-mail, PDF, bot, webhook) é o ponto cego. **Prompt de guard-rail não é fronteira de segurança**: A6 é o handler da tool, com que identidade roda e o que re-checa. |
 | Corroborar — de `lido` para `corroborado` | [references/corroborar-dinamico.md](references/corroborar-dinamico.md) | IDOR diferencial em três leituras (próprio, vítima, inexistente) pela sonda, da raiz do repo: só `PROVA` sobe, com `recibo`. Matriz de RLS com `count=exact` por papel (também `recibo`); escrita só em Supabase local. `fonte` nomeia a requisição, nunca o token. |
 | Fase 5 — evidência, juiz e veredito | [references/fase-5-veredito.md](references/fase-5-veredito.md) | Quatro perguntas por achado (caminho, como sei, alguém tentou derrubar, ainda está de pé), severidade pelas âncoras do `findings-schema.md` e nunca acima do impacto demonstrado. |

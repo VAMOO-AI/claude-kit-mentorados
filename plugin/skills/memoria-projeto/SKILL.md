@@ -51,9 +51,9 @@ quem é o repo. Troque o valor pelo lugar onde ele vive (`` `DATABASE_URL` no `.
 no arquivo que o script apontou, e rode o `--adotar` de novo. Não cole o valor no chat nem no commit. Credencial válida que já
 circulou em arquivo está exposta: troque ela antes de seguir.
 
-**Se recusar por repo público, pare e pergunte.** Memória versionada num repositório público
-é memória publicada (cliente, decisão interna, caminho da máquina). `--repo-publico-ok` só se a
-pessoa disse que quer assim. Sem `gh` ou sem rede o script avisa e segue: confira você.
+**Se recusar por repo público, não adote:** diga por quê e ponha a opção `--repo-publico-ok` em
+`PENDENTE:`. Memória versionada num repositório público é memória publicada (cliente, decisão
+interna, caminho da máquina): a flag só entra se a pessoa disse que quer assim. Sem `gh` ou sem rede o script avisa e segue: confira você.
 
 ## 3. Ligar (o repo já tem a pasta, esta máquina não)
 
@@ -66,7 +66,7 @@ nunca sobrescrito**: cada aviso pede uma decisão sua.
 Ligar **não** publica, e o gate do §2 só roda na adoção. Antes de todo commit de memória:
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/memoria-link.sh" --checar --repo .`. Sai 1 com credencial
 escrita (troque pelo lugar onde ela vive, como no §2) e 3 se o repo virou público depois da
-adoção (pare e pergunte): nos dois casos, não commite.
+adoção (diga em `PENDENTE:`): nos dois casos, não commite.
 
 `git status --short .context/memoria/` com linhas: commite antes de
 fechar a sessão, **numa branch** (o hook bloqueia a `main`) — a da tarefa, se vai virar PR;

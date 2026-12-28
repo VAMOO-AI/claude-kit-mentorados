@@ -1,7 +1,8 @@
 # 01 — Developer Portal, convite e IDs
 
 Nada aqui o agente faz sozinho: é tela do Discord. **Gere a lista para o usuário executar e
-peça os valores de volta.** Enquanto os IDs não chegarem, não escreva o código do bot.
+peça os valores de volta.** Sem os IDs, o código lê tudo de variável de ambiente e o deploy não
+roda.
 
 ## 1. Criar a aplicação e pegar o token
 

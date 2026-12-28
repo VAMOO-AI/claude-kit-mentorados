@@ -186,15 +186,3 @@ Quais skills a próxima sessão deve carregar, e para quê.
 Ex.: `baseline` (auditar antes de mexer) · `ship` (deploy) ·
 `secscan` (revisão de segurança).
 ```
-
-## Está bom quando
-
-- Cabe em uma fração da conversa que o originou; spec e diff aparecem como
-  caminho, não como texto colado.
-- Alguém lê **frio**, sem a sessão original, e sabe o que fazer.
-- A pessoa que assume começa a trabalhar em vez de pedir para você re-explicar.
-- Nenhuma linha afirma estado sem dizer como aquilo foi provado.
-- Não tem chave, token, senha nem dado pessoal.
-- A memória do projeto saiu junto: o que a sessão escreveu está publicado, o que
-  ela derrubou está apagado, e o que ela descobriu de durável virou arquivo lá —
-  não só um parágrafo aqui.

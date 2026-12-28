@@ -41,7 +41,9 @@ com `<IP_DA_VPS>` literal dentro.
 
 ## Fase 0 — Bot novo: pergunte antes de escrever a primeira linha
 
-Bloco único, e espere as respostas:
+Procure antes no repo (`.env.example`, compose, README) e no `ssh -G <alias>`. O que faltar vai num
+bloco único. No modo sem perguntas não espere: escreva o código com variável de ambiente no lugar
+de token, IDs e host, e liste em `PENDENTE:` os valores que só a pessoa tem.
 
 1. **Nome do bot** e o fluxo real que ele resolve (um parágrafo, não lista de features).
 2. **Servidor (guild)**: já existe? Qual o ID?
