@@ -17,8 +17,8 @@ produção. Aponta (`arquivo:linha`) e sugere; quem corrige é o dono do projeto
 `/kit-vamoo:auditoria-seguranca`, que só a pessoa chama.
 
 Cada fase tem os comandos e o critério num arquivo de `references/`. **Leia o arquivo da fase
-antes de rodá-la**, mesmo que já tenha lido antes: depois de uma compactação, só o começo desta
-skill volta ao contexto, e os comandos daqui foram calibrados contra falso positivo.
+antes de rodá-la**, e de novo depois de compactar: os comandos daqui foram calibrados contra
+falso positivo.
 
 ## Regras de ferro (nunca quebrar)
 
@@ -36,8 +36,8 @@ skill volta ao contexto, e os comandos daqui foram calibrados contra falso posit
   quando ferramenta real e heurística concordam **ou** quando um teste do próprio projeto
   exercita o mesmo ponto; qualquer outro é `heuristic`. *(Modelo adaptado do
   `decksoftware/csreview`, MIT — crédito preservado.)*
-- **Ferramenta faltando → ofereça instalar, nunca silencioso, nunca automático.** Diga
-  (confiança menor) + o comando. Se topar: `semgrep` pelo gerenciador oficial
+- **Ferramenta faltando → siga no modo só-heurística, diga (confiança menor) e ponha o comando
+  de instalação no Handoff; nunca instale sozinho.** Se a pessoa pedir: `semgrep` pelo gerenciador oficial
   (`pipx install semgrep==1.181.0`, `uv tool install semgrep==1.181.0` ou
   `brew install semgrep`); `gitleaks`/`osv-scanner` só da página de releases oficial, com o
   **SHA-256 conferido antes de rodar**. Fora do projeto auditado, nunca com `sudo`. Não deu →
@@ -84,7 +84,7 @@ Anuncie quais fases vão rodar (um site estático pula a Fase 2, etc.).
 
 ## Fase 6 — Relatório (o mínimo que sobrevive a tudo)
 
-Arquivo `secscan-reports/<YYYY-MM-DD>-secscan.md`; peça para a pessoa pôr `secscan-reports/`
+Arquivo `secscan-reports/<YYYY-MM-DD>-secscan.md`; o Handoff lembra de pôr `secscan-reports/`
 no `.gitignore` (não edite você). Ordem: **Resumo → Disclaimer → 1. CHECKLIST → 2. ANOTAÇÕES →
 3. SUGESTÕES DE CORREÇÃO → Ferramentas executadas → Handoff.** A tabela de prova mínima por
 categoria, o formato de cada bloco e a sonda de `config.toml` estão no `relatorio.md`.

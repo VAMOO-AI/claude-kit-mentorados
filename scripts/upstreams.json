@@ -3,11 +3,19 @@
   "upstreams": [
     {
       "repo": "obra/superpowers",
-      "lido_em": "2026-12-09T09:28:51Z",
-      "lido_versao": "v7.0.2",
+      "lido_em": "2026-12-28T00:00:00Z",
+      "lido_versao": "v7.1.0",
       "tag": "^v",
       "commits_minimo": 0,
-      "que_trouxemos": "skill-pressure-test (writing-skills); gate de tamanho do SKILL.md (7.0.1). 7.0.2: na grilling, o porquê que falta vira a 1ª pergunta, aberta. Plugin e persona descartados."
+      "que_trouxemos": "skill-pressure-test (writing-skills); gate de tamanho do SKILL.md (7.0.1). 7.0.2: na grilling, o porquê que falta vira a 1ª pergunta, aberta. 7.1.0: decidir e declarar no modo sem perguntas (grilling), pendências no corpo do PR (ship) e objetivo e restrições globais no brief (orquestracao). Plugin e persona descartados: SessionStart com a regra do 1%, aprovação de design e menu no fim da branch."
+    },
+    {
+      "repo": "google/elephant-goldfish-model",
+      "lido_em": "2026-12-28T00:00:00Z",
+      "lido_versao": "v0.2.0",
+      "tag": "^v",
+      "commits_minimo": 0,
+      "que_trouxemos": "Nada ainda (Apache-2.0). Plugin fora: 5 estágios com parada em cada um."
     },
     {
       "repo": "garrytan/gstack",

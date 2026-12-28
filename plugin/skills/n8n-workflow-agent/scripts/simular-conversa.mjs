@@ -10,7 +10,7 @@ import path from "node:path";
 import { execSync } from "node:child_process";
 
 const API_CLAUDE = (process.env.ANTHROPIC_BASE_URL || "https://api.anthropic.com").replace(/\/$/, "");
-const MODELOS_COM_FALLBACK = new Set(["claude-opus-5", "claude-fable-5-1"]);
+const MODELOS_COM_FALLBACK = new Set(["claude-opus-5-6", "claude-opus-5-5", "claude-opus-5", "claude-fable-5-2", "claude-fable-5-1"]);
 const TIPOS = new Set(["proibido", "numeros_permitidos", "silencio_apos", "comando"]);
 const dorme = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -125,7 +125,7 @@ async function http(url, opts = {}) {
 }
 
 async function claude(llm, papel, system, messages, schema) {
-  const model = llm.modelo || "claude-opus-5";
+  const model = llm.modelo || "claude-opus-5-6";
   const body = {
     model, max_tokens: 16000, system, messages,
     output_config: { effort: papel === "juiz" ? llm.effort_juiz || "high" : llm.effort_lead || "low",
@@ -136,7 +136,11 @@ async function claude(llm, papel, system, messages, schema) {
     body.fallbacks = "default";
     headers["anthropic-beta"] = "server-side-fallback-2026-07-01";
   }
-  const r = await http(`${API_CLAUDE}/v1/messages`, { method: "POST", headers, body: JSON.stringify(body) });
+  const pedir = () => http(`${API_CLAUDE}/v1/messages`, { method: "POST", headers, body: JSON.stringify(body) });
+  let r = await pedir();
+  // HTTP 200 com o texto fora do json_schema: um reenvio; repetiu, é erro de infra
+  if (r.stop_reason === "schema_enforcement_failed") r = await pedir();
+  if (r.stop_reason === "schema_enforcement_failed") throw new ErroInfra(`resposta do ${papel} fora do schema`);
   if (r.stop_reason === "refusal") throw new ErroInfra(`Claude recusou o pedido do ${papel} (${r.stop_details?.category ?? "sem categoria"})`);
   if (r.stop_reason === "max_tokens") throw new ErroInfra(`resposta do ${papel} cortada em max_tokens`);
   const texto = r.content?.find((b) => b.type === "text")?.text;

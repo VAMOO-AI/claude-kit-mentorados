@@ -31,8 +31,8 @@ ferramenta, que só o `/context` mede.
 ## Passo 1 — o que a sessão carrega antes do primeiro prompt
 
 Peça ao usuário: **rode `/context` e cole o output**. Comando built-in do CLI não se
-invoca por `Bash`: peça, não simule, não estime no lugar dele. Esse é o **preload**, relido
-em toda request da sessão.
+invoca por `Bash`: peça, não simule, não estime no lugar dele. Sem o output, a linha do preload
+sai `INDISPONÍVEL` e a auditoria continua. Esse é o **preload**, relido em toda request da sessão.
 
 Leia o output com esta pergunta: **quanto do preload é arquivo meu?** O normal é a maior
 parte ser system prompt, schemas de ferramenta e MCP, e o CLAUDE.md ser uma fatia pequena:
@@ -84,7 +84,8 @@ claude mcp list
 claude mcp get <nome>   # escopo e comando de um servidor específico
 ```
 
-Cruze com o `/context` (linha *MCP tools*) e pergunte, um por um: usei este mês? MCP que
+Cruze com o `/context` (linha *MCP tools*) e ponha os MCPs no relatório como candidatos
+numerados, para a pessoa responder quais não usou no mês. MCP que
 aparece pouco pode estar configurado só num projeto e nem carregar aqui. **Conector do
 claude.ai não sai por `claude mcp remove`**: no CLI, `"disableClaudeAiConnectors": true` no
 `settings.json` desliga todos; no **app desktop** essa opção não vale, e se o `--comparar`
@@ -105,8 +106,8 @@ Skill que você só chama na mão sai da listagem com `"skillOverrides": {"minha
 
 Em ordem de impacto medido:
 
-1. **Sessão-maratona.** Sessão nova ao trocar de assunto (não `/clear`, que apaga o
-   histórico) e `/compact` por volta de 150K: em janela de 1M o auto-compact só age perto
+1. **Sessão-maratona.** Sessão nova ao trocar de assunto (no app, não `/clear`, que
+   apaga o histórico; no terminal ele volta por `/resume`) e `/compact` por volta de 300K: em janela de 1M o auto-compact só age perto
    do teto, e aí custa 100–200K tokens de uma vez.
 2. **Modelo caro como padrão.** Modelo que você não escolheu no `ccusage daily` quase
    sempre vem de subagente ou da barra de status.
@@ -117,8 +118,8 @@ Em ordem de impacto medido:
 ## Fechamento
 
 Entregue uma tabela `PROBLEMA | SINAL | GANHO ESTIMADO POR SESSÃO | RISCO`, ordenada por
-ganho, com o rótulo MEDIDO/ESTIMADO em cada número, e **não aplique nada sem o usuário
-aprovar item a item**. Se o ganho total ficar abaixo de ~5% da fatura, diga isso: o dinheiro
+ganho, com o rótulo MEDIDO/ESTIMADO em cada número, e **não aplique nada**: numere os itens,
+para a pessoa responder com os números que quer. Se o ganho total ficar abaixo de ~5% da fatura, diga isso: o dinheiro
 está no passo 4.
 
 - **Só entra o que muda a conta de forma perceptível**, pelo impacto medido; não há número

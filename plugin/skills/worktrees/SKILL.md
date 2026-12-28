@@ -46,13 +46,12 @@ allowed-tools:
 ## Quando o guard recusa o comando
 
 *"too complex to verify that it stays inside the worktree"* é do harness, não do kit. Formas
-que ele recusa: `bash "$VAR/x.sh"` (o caminho literal passa), `source <arquivo>`,
-`gh` com `VAR="$(…)"` somado a `-q`/`--jq` entre aspas, launcher antes do `git` (o `git` tem
-de ser o primeiro token) e heredoc seguido de `&&`. Contorno: `Write` o comando num `.sh` no
-scratchpad e `bash /caminho/absoluto.sh`. Segunda recusa idêntica → troque de ferramenta.
+que ele recusa: `bash "$VAR/x.sh"`, `source`, `for`, `$()`, `VAR=…`, launcher antes do `git` e
+heredoc seguido de `&&`. Contorno: caminho literal (`git -C /abs`, `cd /abs && git`) ou `Write`
+de um `.sh` no scratchpad e `bash /caminho/absoluto.sh`. Segunda recusa idêntica → troque de ferramenta.
 
 Da pasta onde a sessão abriu, `EnterWorktree path:` entra em qualquer worktree de
-`git worktree list` (fora de `<repo>/.claude/worktrees/`, pedindo permissão). De dentro de um
+`git worktree list` (fora de `<repo>/.claude/worktrees/` pede permissão, menos em bypass). De dentro de um
 worktree, só troca para outro do mesmo repo sob `.claude/worktrees/`. Precisa de outra branch
 e o trabalho anterior já está pusheado ou mergeado: `git checkout -b <nova> origin/main` no
 worktree que você já tem.

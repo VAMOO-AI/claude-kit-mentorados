@@ -193,6 +193,8 @@ e roda os scripts de instalação delas."* Sem o ok, a alternativa read-only é 
 que o domínio serve (ler produção pode). Sem nenhum dos dois, a `cobertura[]` diz que o
 bundle ficou de fora:
 `{ "categoria": "A4", "estado": "parcial", "medido": "bundle não varrido: sem build no disco e sem ok para o build" }`.
+No modo sem perguntas não pergunte nem rode: tente os `.js` que o domínio serve, declare a
+cobertura `parcial` e ponha o comando em `PENDENTE:`.
 
 **Default público é achado, mesmo com a variável sobrescrita em produção hoje.**
 `${JWT_SECRET:-supersecret}` é um segredo real esperando um deploy distraído. O

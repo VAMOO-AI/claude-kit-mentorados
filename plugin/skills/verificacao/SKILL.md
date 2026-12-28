@@ -48,7 +48,7 @@ directly to Client Components", digest constante), leia
 Bug que não se explica no primeiro olhar, regressão de desempenho ou falha intermitente: antes
 de ler código para montar teoria, tenha **um comando já rodado** que fica vermelho com o
 sintoma exato que a pessoa relatou, em segundos e com o mesmo veredito toda vez. Só então:
-reduza o caso ao mínimo, escreva 3 a 5 hipóteses que dizem o que preveem e mostre à pessoa,
+reduza o caso ao mínimo, escreva na resposta 3 a 5 hipóteses que dizem o que preveem, sem esperar,
 instrumente uma variável por vez com log marcado (`[DEBUG-a4f2]`, que sai por grep), e
 escreva o teste de regressão antes do fix. As formas de montar o loop, o caso intermitente e o
 checklist de limpeza: [`references/diagnostico-de-bug.md`](references/diagnostico-de-bug.md).

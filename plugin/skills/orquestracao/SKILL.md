@@ -13,8 +13,7 @@ A mecânica do Workflow (teto de concorrência do runner, `.filter(Boolean)`, `p
 `parallel()`, `resumeFromRunId`, effort por estágio) está na skill built-in
 `workflow-authoring`. Aqui fica o que ela não cobre.
 
-Depois de uma compactação só o começo desta skill volta ao contexto: leia o arquivo de
-`references/` no passo que o cita, mesmo que já tenha lido antes.
+Depois de compactar, releia a `references/` do passo.
 
 ## Quando fan-out (e quando NÃO)
 
@@ -24,8 +23,10 @@ Depois de uma compactação só o começo desta skill volta ao contexto: leia o 
   (`subagent_type: kit-vamoo:executor`); review → `revisor` (`kit-vamoo:revisor`). Os dois
   rodam em `effort: medium`.
 - Qual modelo: subagent de busca, leitura ou lote mecânico vai com `model` menor no dispatch
-  (`model: "sonnet"` ou `"haiku"` na chamada, que vence o frontmatter); o `executor` já fixa
-  `sonnet`; revisão adversarial fica no modelo da sessão (o `revisor` não fixa `model`).
+  (vence o frontmatter): `"haiku"` para achar e extrair, sem ler para decidir; `"sonnet"` para
+  lote mecânico, que o `executor` já fixa. Lote que toca auth, RLS, migration, dinheiro ou
+  concorrência vai com `model: "opus"`. Já a revisão adversarial fica no modelo da sessão
+  (o `revisor` não fixa `model`).
 - Quem escreve script de Workflow escolhe o agente de cada `agent()`: papel cuja evidência é
   só arquivo, transcript ou binário (auditor, juiz, critic) → `agentType: 'kit-vamoo:auditor'`,
   que nasce com ~17k de contexto em vez de ~79k; quem precisa de web, MCP ou Skill fica no
@@ -44,9 +45,6 @@ Depois de uma compactação só o começo desta skill volta ao contexto: leia o 
 `schema` de um `agent()` (`required` mínimo, raso, chaves exatas no prompt) ou um workflow
 com loop de review/fix (controle × dados, ledger de descartados, cegueira por posição,
 agente solo crítico morto → `throw`, estados terminais distintos, estacione em vez de descartar).
-
-- Os parâmetros do tool `Workflow` são `script` ou `scriptPath`, `args` e `resumeFromRunId`.
-  Não existe `run_in_background` (é do Bash): o tool rejeita a chamada.
 
 ## Ambiente sem a dependência → implemente, simule, documente o real
 
@@ -108,7 +106,8 @@ Antes de despachar N executores, marque cada lote com dois campos:
   - com browser ou QA visual, cole a regra de imagem (screenshot só quando o pixel é a
     evidência; estado/texto/erro/DOM → `read_page`/`get_page_text`; veredito em texto).
 - **O brief é autossuficiente.** O executor não viu a conversa: "igual ao lote 3" e teste
-  descrito em prosa não existem para ele. Cole o trecho, o caminho e o comando. O report abre
+  descrito em prosa não existem para ele. Cole o trecho, o caminho e o comando. O brief leva
+  também o objetivo do plano e as restrições globais, que ficam acima do lote. O report abre
   com a linha `Status:` (`FEITO`, `FEITO_COM_RESSALVAS`, `PRECISA_CONTEXTO` ou `BLOQUEADO`),
   que é o que você lê primeiro ao juntar N reports.
 

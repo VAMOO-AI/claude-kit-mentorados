@@ -12,7 +12,8 @@ Código despersonalizado em `references/code/edge/`.
 - **Schema grande, mesmo em Next.** O token do Supabase OAuth Server também vale no
   PostgREST, e a trava RESTRICTIVE (`banco.md`) entra em toda tabela aberta a
   `authenticated`. Com centenas de tabelas, ofereça esta receita como opção (token
-  opaco, que só abre a função) — a decisão é do usuário, não troca automática.
+  opaco, que só abre a função) — a decisão é do usuário, não troca automática. No
+  modo sem perguntas, fica a receita Next, e a escolha vai para a spec.
 
 Requisitos: domínio próprio do app com rewrite externo (`vercel.json` na receita
 verificada; o rewrite equivalente da Netlify ou da Cloudflare não foi testado) e

@@ -17,7 +17,9 @@ sem confirmar nada. Sem o CLI, avisa e sai sem escrever.
 
 Antes do primeiro `--force`, todo caminho de `cleanmymac-ignore-faltando.txt` entra no ignore
 list com `cleanmymac ignore add <caminho>`. É config que fica na máquina e só entra com o OK da
-pessoa. Sem esse OK, vale o bloco manual da SKILL.md. Mostre à pessoa as linhas `x` de
+pessoa. Sem esse OK, vale o bloco manual da SKILL.md. No modo sem perguntas não rode
+`cleanmymac ignore add`: com caminho em `cleanmymac-ignore-faltando.txt`, use o bloco manual e
+ponha o CLI em `PENDENTE:`. Mostre à pessoa as linhas `x` de
 `cleanmymac.tsv` e, com o OK dela, rode:
 
 ```bash

@@ -71,7 +71,7 @@ cenário que veio de outra pessoa como revisaria um script.
 | `intervalo_rajada_ms` | Intervalo entre mensagens de uma rajada do lead (padrão 1000). Precisa ser menor que o debounce, senão a rajada vira dois turnos. |
 | `intervalo_poll_s` | De quanto em quanto tempo consultar o n8n (padrão 2). A lista de execuções vem sem `runData`; o detalhe é buscado uma vez por execução nova e terminada. |
 | `limpeza` | Comandos rodados no fim, com `cwd` no diretório do `agente.json` e 60s de timeout cada. Apague leads, mensagens e as chaves Redis de debounce e pausa, com os nomes que o seu workflow usa. Sem isso, o próximo teste herda estado. Comando que falha faz a saída ser `2`; o erro mostra só o número do comando, nunca o texto com o `{{env:}}` expandido. |
-| `llm` | `modelo` (opcional: o id de um modelo Claude; sem ele vale o padrão da função `claude()` do script), `effort_lead` (padrão `low`), `effort_juiz` (padrão `high`). |
+| `llm` | `modelo` (opcional: o id de um modelo Claude; sem ele vale o padrão da função `claude()` do script, o Opus 5.6, que exige retenção de dados de 30 dias e devolve 400 em organização com zero data retention: nesse caso use `claude-opus-5-5`), `effort_lead` (padrão `low`), `effort_juiz` (padrão `high`). |
 
 `{{env:VAR}}` vale em `n8n_url`, `webhook_url`, `limpeza` e nas checagens `comando`. A chave da
 API do n8n vem de `N8N_API_KEY` (ou da variável que `n8n_api_key_env` nomear).
