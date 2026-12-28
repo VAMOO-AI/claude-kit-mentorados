@@ -180,8 +180,11 @@ jobs:
       - name: O aviso de novidades conta as versões certas e não repete o pedido de reload
         run: bash tests/test-warn-kit-updated.sh
 
-      - name: Leitura relativa depois de cd é bloqueada, e comando legítimo não
-        run: bash tests/test-block-cd-leitura-relativa.sh
+      - name: No modo sem pergunta o PermissionRequest responde no lugar da pessoa, e fora dele cala
+        run: bash tests/test-permission-request.sh
+
+      - name: No modo sem pergunta o AskUserQuestion é negado com o que fazer no lugar
+        run: bash tests/test-pergunta-em-auto.sh
 
       - name: O merge com --delete-branch não fecha PR encadeado
         run: bash tests/test-block-delete-branch.sh

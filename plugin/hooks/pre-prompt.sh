@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # pre-prompt.sh — dispatcher do UserPromptSubmit: lê o payload UMA vez e o entrega, em
-# ordem, aos hooks que até a 0.25.0 eram entries separados no hooks.json. Hoje são dois: o
-# aviso de node ausente (primeiro: sem node os outros guards saem calados) e o
-# session-size-guard. O repo-session saiu em 09/11/2026 com o block-parallel-clone-switch,
+# ordem, aos hooks que até a 0.25.0 eram entries separados no hooks.json. Hoje são três: o
+# aviso de node ausente (primeiro: sem node os outros guards saem calados), o
+# session-size-guard e o aviso do modo sem perguntas (aqui, e não no SessionStart, porque só
+# este payload traz o permission_mode; por último, para um bloqueio antes dele não gastar o
+# aviso único da sessão). O repo-session saiu em 09/11/2026 com o block-parallel-clone-switch,
 # o único leitor dos markers dele. O warn-sem-jq do kit do time saiu quando o último
 # guard de lá que lia por jq (check-dev-server) passou a vir daqui. Depois da 0.64 saíram o branch-guard, o
 # memoria-worktree-link, o worktree-seed-env e a devolução do compact (que virou o
@@ -58,7 +60,7 @@ emite() { # <código com que a cadeia vai sair>
 
 saida=""
 # O aviso de binário vem antes do session-size-guard, que pode bloquear.
-for h in warn-sem-node.sh session-size-guard.sh; do
+for h in warn-sem-node.sh session-size-guard.sh warn-sem-perguntas.sh; do
   f="$HOOKS_DIR/$h"
   [ -f "$f" ] || continue
   out=$(printf '%s' "$payload" | ( . "$f" )); rc=$?

@@ -81,19 +81,19 @@ espera_rc 0 "$rc" "sai 0"
 [ -e "$HOOKS_DIR/repo-session.sh" ] && falha "repo-session.sh ainda está em plugin/hooks" || ok "repo-session.sh saiu de plugin/hooks"
 
 echo
-echo "== contexto de 160K: o session-size vai para a pessoa, e nada para o modelo =="
-contexto 160000
+echo "== contexto de 310K: o session-size vai para a pessoa, e nada para o modelo =="
+contexto 310000
 git -C "$REPO" switch -q -c feat/outra
 rc=$(roda s1 "$REPO")
 espera_rc 0 "$rc" "sai 0"
 aviso=$(json systemMessage)
-tem "~160K tokens" "$aviso" "systemMessage traz o aviso do session-size"
+tem "~310K tokens" "$aviso" "systemMessage traz o aviso do session-size"
 case "$aviso" in "@usuario"*|"<"*) falha "systemMessage com o prefixo, ou ausente: $aviso" ;; *) ok "systemMessage sem o prefixo @usuario" ;; esac
 igual "<ausente>" "$(json hookSpecificOutput)" "troca de branch entre prompts não vira aviso (o branch-guard saiu)"
 rc=$(roda s1 "$REPO")
 [ -s "$TMP/out" ] && falha "repetiu aviso: $(cat "$TMP/out")" || ok "prompt seguinte: nada a repetir"
 rc=$(roda s2 "$REPO")
-tem "~160K tokens" "$(json systemMessage)" "sessão nova com 160K: aviso para a pessoa"
+tem "~310K tokens" "$(json systemMessage)" "sessão nova com 310K: aviso para a pessoa"
 igual "<ausente>" "$(json hookSpecificOutput)" "…e sem additionalContext quando só a pessoa tem aviso"
 
 echo
@@ -155,7 +155,7 @@ echo "== hook ausente é pulado; pasta vazia sai 0 calado =="
 SO_UM="$(árvore "$TMP/so-um")"; cp "$HOOKS_DIR/session-size-guard.sh" "$SO_UM/"
 rc=$(roda s10 "$REPO" "$SO_UM")
 espera_rc 0 "$rc" "só session-size-guard instalado: sai 0"
-tem "~160K tokens" "$(json systemMessage)" "…e o session-size-guard que existe segue avisando"
+tem "~310K tokens" "$(json systemMessage)" "…e o session-size-guard que existe segue avisando"
 VAZIO="$(árvore "$TMP/vazio")"
 rc=$(roda s1 "$REPO" "$VAZIO")
 espera_rc 0 "$rc" "pasta sem hook sai 0"
@@ -205,6 +205,29 @@ printf '%s\n' '#!/bin/bash' 'cat >/dev/null' 'echo seguinte-rodou' 'exit 0' > "$
 rc=$(roda s9 "$REPO" "$BUG1")
 espera_rc 0 "$rc" "bug no primeiro hook: a cadeia sai 0"
 tem 'seguinte-rodou' "$(json hookSpecificOutput.additionalContext)" "o hook seguinte roda e chega ao modelo"
+
+echo
+echo "== modo sem perguntas: uma linha ao modelo, uma vez por sessão =="
+# O payload de SessionStart não traz permission_mode (capturado na 2.1.358); o de UserPromptSubmit traz.
+AVISO="kit-vamoo: modo sem perguntas"
+prompt() { # prompt <home> <sid> <modo> [CAREFUL_ON]
+  printf '{"session_id":"%s","cwd":"%s","transcript_path":"%s","permission_mode":"%s","hook_event_name":"UserPromptSubmit","prompt":"oi \\"permission_mode\\":\\"auto\\""}' "$2" "$REPO" "$TMP/vazio.jsonl" "$3" \
+    | HOME="$1" CAREFUL_ON="${4:-}" "$BASH_BIN" "$HOOK" 2>&1
+}
+: > "$TMP/vazio.jsonl"
+H0="$TMP/h0"; H1="$TMP/h1"; H2="$TMP/h2"; mkdir -p "$H0" "$H1/.claude/kit-vamoo" "$H2/.claude/kit-vamoo"
+: > "$H1/.claude/kit-vamoo/sem-perguntas"; : > "$H2/.claude/kit-vamoo/sem-perguntas"; : > "$H2/.claude/kit-vamoo/com-perguntas"
+for m in auto bypassPermissions dontAsk; do
+  tem "$AVISO" "$(prompt "$H0" "m-$m" "$m")" "sem marcador, modo $m: avisa"
+done
+tem "$AVISO" "$(prompt "$H1" m1 default)" "marcador em default: avisa"
+igual "" "$(prompt "$H1" m1 default)" "segundo prompt da mesma sessão: calado"
+tem "$AVISO" "$(prompt "$H1" m2 default)" "sessão nova: avisa de novo"
+igual "" "$(prompt "$H0" m3 default)" "sem marcador em default: calado (o texto do prompt não conta)"
+tem "$AVISO" "$(prompt "$H0" m3 auto)" "a sessão que passou para auto é avisada"
+igual "" "$(prompt "$H2" m4 auto)" "com-perguntas: calado"
+igual "" "$(prompt "$H1" m5 auto 1)" "CAREFUL_ON=1: calado"
+igual 1 "$(prompt "$H1" m6 auto | wc -l | tr -d ' ')" "o aviso é uma linha só"
 
 echo
 echo "== fail-open =="

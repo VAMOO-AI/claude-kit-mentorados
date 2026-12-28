@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# PreToolUse(Bash): pede CONFIRMAÇÃO ("ask") antes de comandos irreversíveis.
-# Mecaniza a regra "ops destrutivas exigem confirmação" — que como prosa pode ser
-# ignorada no meio de um fluxo. Lê o JSON via node (sem jq). Fail-open: sem node /
-# sem match => não interfere.
+# PreToolUse(Bash): nos modos que perguntam, pede CONFIRMAÇÃO ("ask") antes de comandos irreversíveis;
+# no modo sem pergunta, só nega o que traria segredo para a conversa ou o mandaria para fora.
+# Lê o JSON via node (sem jq). Fail-open: sem node / sem match => não interfere.
 #
 # O QUE FICA AQUI (decisão D5 de 09/11/2026): só o que nenhuma regra declarativa expressa,
 # porque depende de contexto que um glob não vê.
@@ -22,9 +21,9 @@
 # novo o que a regra já tinha perguntado. Cada caso retirado tem asserção de regra em
 # tests/test-merge-settings.sh ("o que saiu do check-careful").
 #
-# ATENÇÃO ao mexer: um "ask" daqui ATRAVESSA o modo bypass. Cada falso positivo vira
-# uma interrupção real no meio do trabalho — e interrupção demais faz a pessoa desligar
-# o hook inteiro, que é o pior desfecho possível. Duas recalibrações por medição:
+# ATENÇÃO ao mexer: nos modos que perguntam, cada falso positivo vira uma interrupção real no
+# meio do trabalho, e interrupção demais faz a pessoa desligar o hook inteiro. Recalibrações por
+# medição:
 #
 #   29/08/2026 — 261 comandos reais, 139 interrupções indevidas eliminadas (o -F do
 #   heredoc casava com o -f do force porque as duas metades da regra eram testadas no
@@ -45,43 +44,37 @@
 #
 # ESCOTILHA: prefixe o comando com CAREFUL_OFF=1 para o hook não opinar nele (mesmo
 # idioma do HOTFIX_MAIN=1 do block-main-commit.sh).
-# BYPASS: em permission_mode=bypassPermissions o hook se cala. Em bypass o `ask` não
-# freia subagent nem workflow, então ele não é controle — é interrupção. Quem protege
-# em bypass é `permissions.deny`, que a doc garante valer em TODO modo
-# (https://code.claude.com/docs/en/permission-modes). CAREFUL_ON=1 traz o hook de volta.
-# MODO SEM PERGUNTAS (11/11/2026): quem rodou o setup com --sem-perguntas tem o marcador
-# ~/.claude/kit-vamoo/sem-perguntas, trabalha em bypass por padrão e pediu para não ser
-# parado no que é rotina ou tem volta. Com o marcador o hook pergunta só o gravíssimo, e
-# pergunta em QUALQUER modo, bypass incluso (aí o `ask` atravessar o bypass é o que se quer):
-#   • `rm -r` cujo alvo sai do projeto, é o projeto inteiro ou o `.git` dele (cache e
-#     temporário não contam como "fora": ver a recalibração de 22/11 abaixo);
-#   • DROP/TRUNCATE sendo executado;
-#   • `supabase db reset` no banco remoto;
-#   • `gh repo delete` (a regra `ask` que cobria saiu junto com as outras de comando);
-#   • rede + credencial para destino de terceiro.
-# Comando que lê um `.env` e traria o valor para a conversa é negado, sem pergunta.
-# Deixam de perguntar: push na main sem destino, push que apaga branch por refspec, DDL
-# (CREATE/ALTER TABLE), `git add` amplo e `rm -r` de pasta de dentro do projeto.
-# CAREFUL_ON=1 traz o hook inteiro de volta também aqui. A suíte liga e desliga o
-# modo por CHECK_CAREFUL_SEM_PERGUNTAS (1/0), sem depender do ~/.claude de quem roda.
 #
-#   22/11/2026 — recalibração do modo pelo decisoes.tsv de uma máquina: de 12/11 a 21/11
-#   foram 11 perguntas em bypass e 10 eram falso positivo. Só no modo, o resto não mudou:
-#     • `rm -r` em `$HOME/.cache/…`, em `~/.bun/install/cache` e em pasta temporária
-#       (`/tmp`, `/var/folders`, o valor de `$TMPDIR`) passa, também quando o alvo é relativo
-#       e o `cd` do próprio comando levou para lá (5 dos 10, com o caso abaixo). 23/11: a
-#       medição (9 dos 10 comandos do replay passaram na 0.99.0, o que sobrou era isto) somou
-#       `~/.yarn/berry/cache` (a pasta e o que tem dentro) e `~/Library/Caches/<algo>` (só
-#       o que está dentro; a pasta `~/Library/Caches` inteira segue perguntando);
-#     • cwd sem git: o projeto é a pasta em que a sessão abriu (`CLAUDE_PROJECT_DIR`), e
-#       não a subpasta em que o shell está. `cd <pai> && rm -rf <subpasta>` era lido como
-#       "apagar o projeto inteiro";
-#     • rede + credencial só conta com o comando de rede em POSIÇÃO DE COMANDO (5 dos 10):
-#       `curl -d @.env` citado numa lista de casos de teste (`for cmd in '…'`), em corpo de
-#       PR ou de commit por heredoc e em mensagem entre aspas não manda nada. Continua
-#       valendo dentro de `$( )`, depois de `if`/`do`/`then`, com variável ou caminho na
-#       frente, e em qualquer ponto do trecho quando quem roda é `bash -c`, `sh`, `eval`,
-#       `xargs`, `ssh`, `sudo`, `env`. Aspa sem par volta para a regra antiga (o comando inteiro).
+# MODO SEM PERGUNTA: permission_mode auto, bypassPermissions ou dontAsk, ou o marcador
+# ~/.claude/kit-vamoo/sem-perguntas em qualquer modo (o /kit-vamoo:setup --sem-perguntas grava).
+# O marcador ~/.claude/kit-vamoo/com-perguntas e CAREFUL_ON=1 trazem as perguntas de volta.
+# Nesse modo nada pergunta:
+#   • o que perguntaria (rm -r, DROP/TRUNCATE, db reset, gh repo delete, push, DDL, git add amplo,
+#     find que apaga) passa calado e fica no decisoes.tsv como `passou`;
+#   • só são negados ler ou imprimir um `.env` e mandar credencial pela rede. A mensagem diz a
+#     saída: CAREFUL_OFF=1 na frente, quando o usuário pediu exatamente aquilo.
+# Passam de propósito ou por limite do leitor, e o deny não promete cobrir: corpo de heredoc (`bash <<EOF`
+# com `cat .env`), segredo guardado em variável e usado depois (`X=$(cat .env); curl -d "$X"`) e a captura
+# numa variável sem rede no mesmo trecho.
+# Fora dele (default, acceptEdits, plan sem o marcador) o hook pergunta, como sempre.
+# A suíte liga e desliga o marcador por CHECK_CAREFUL_SEM_PERGUNTAS (1/0).
+#
+# No modo sem pergunta o `.env` entre aspas só é absolvido para quem procura ou guarda texto (grep, rg,
+# jq, yq, git grep e commit, gh, echo, printf), e nunca com `$(` ou crase entre aspas nem quando o trecho
+# entre aspas é um caminho. Quem executa o que recebe (bash -c, eval, python, node, ssh, docker exec,
+# pwsh -c…) é negado. O comando de rede só passa para o bloco de rede quando é o programa do trecho (ou
+# é texto citado, sem executor no comando) e não há `$(`, crase ou `<(` com `.env` dentro.
+#
+# No modo sem pergunta a regra de rede + credencial só conta com o comando de rede em POSIÇÃO DE
+# COMANDO, porque ali o resultado é negar: `curl -d @.env` citado numa lista de casos de teste, em
+# corpo de PR ou de commit por heredoc e em mensagem entre aspas não manda nada. Continua valendo
+# dentro de `$( )`, depois de `if`/`do`/`then`, com variável ou caminho na frente, e em qualquer
+# ponto do trecho quando quem roda é `bash -c`, `sh`, `eval`, `xargs`, `ssh`, `sudo`, `env`. Aspa
+# sem par volta para a regra do comando inteiro.
+#
+# CACHE E TEMPORÁRIO (find que apaga): `$HOME/.cache`, `~/.bun/install/cache`, `~/.yarn/berry/cache`,
+# o que está dentro de `~/Library/Caches` e as pastas temporárias não contam como "fora do
+# projeto". Sem git, o projeto é a pasta em que a sessão abriu (CLAUDE_PROJECT_DIR).
 #
 #   24/12/2026 — 2.251 comandos de 30 dias de uma máquina que citam `.env`, `rm -r`, rede ou SQL: 373 negados e
 #   44 perguntados, e 286 desses eram falso positivo. A regra continua decidindo primeiro, igual; só quando ela
@@ -140,35 +133,23 @@ c_hd=$(printf '%s\n' "$c" | awk '
       }
     }')
 case "$c_hd" in *CAREFUL_OFF=1*) exit 0 ;; esac
-# Modo sem perguntas (cabeçalho): `sem_perg` é o marcador; `so_grave` é o hook reduzido ao
-# gravíssimo, que CAREFUL_ON=1 desfaz.
-sem_perg=0
+# Modo sem pergunta (cabeçalho). `marcador` é o sem-perguntas; `sem_perg` é o modo valendo nesta chamada.
+marcador=0
 case "${CHECK_CAREFUL_SEM_PERGUNTAS-}" in
-  1) sem_perg=1 ;;
+  1) marcador=1 ;;
   0) ;;
-  *) [ -f "$HOME/.claude/kit-vamoo/sem-perguntas" ] && sem_perg=1 ;;
+  *) [ -f "$HOME/.claude/kit-vamoo/sem-perguntas" ] && marcador=1 ;;
 esac
-so_grave=0
-[ "$sem_perg" = 1 ] && [ "${CAREFUL_ON:-}" != "1" ] && so_grave=1
-if [ "${CAREFUL_ON:-}" != "1" ] && [ "$sem_perg" = 0 ] && [ "$modo" = "bypassPermissions" ]; then
-  # Este hook é a rede de proteção do kit, e em bypass ele fica MUDO. Quem liga o
-  # bypass sem saber disso acha que continua protegido — então avisa uma vez por
-  # sessão (marker), com o caminho pra ligar de volta. Silêncio virando falsa
-  # sensação de segurança é o pior desfecho de um kit de ensino.
-  aviso="${TMPDIR:-/tmp}/.careful-bypass-${sid:-sem-id}"
-  if [ -n "$sid" ] && [ ! -f "$aviso" ]; then
-    : > "$aviso" 2>/dev/null
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"modo bypassPermissions: o check-careful está DESLIGADO nesta sessão (ele não freia subagent em bypass, então vira só interrupção). O que ainda protege é o permissions.deny do settings.json. Para trazer as confirmações de volta nesta sessão, rode o Claude Code com CAREFUL_ON=1."}}'
-  fi
-  exit 0
-fi
+sem_perg="$marcador"
+case "$modo" in auto|bypassPermissions|dontAsk) sem_perg=1 ;; esac
+if [ "${CAREFUL_ON:-}" = 1 ] || [ -f "$HOME/.claude/kit-vamoo/com-perguntas" ]; then sem_perg=0; fi
 
-# Cada `ask` e cada `deny` fica registrado: data, sessão, modo, decisão e regra — nunca o comando, que pode
+# Cada `ask`, `deny` e `passou` fica registrado: data, sessão, modo, decisão e regra, nunca o comando, que pode
 # carregar segredo. Aprovação concedida não deixa rastro no transcript (medido em
 # 03/09/2026), então "por que está pedindo aprovação?" só se responde com este arquivo.
 # CHECK_CAREFUL_LOG aponta outro arquivo; vazio desliga (é o que a suíte usa).
 LOG="${CHECK_CAREFUL_LOG-$HOME/.claude/.cache/check-careful/decisoes.tsv}"
-registra() { # <ask|deny> <regra>
+registra() { # <ask|deny|passou> <regra>
   [ -n "$LOG" ] || return 0
   mkdir -p "${LOG%/*}" 2>/dev/null || return 0
   # No subshell: com o disco cheio, o texto que o printf não gravou sairia na frente do JSON da decisão, e o Claude Code
@@ -177,8 +158,8 @@ registra() { # <ask|deny> <regra>
 }
 
 # Toda pergunta e toda negação terminam pedindo para não refazer o efeito por outra via
-# (auditoria de 13/12/2026: bloqueado, o modelo repetia o mesmo efeito por outro comando).
-NAO_CONTORNE="Não refaça o mesmo efeito por outra via (update-ref, commit-tree, branch -f, sed/printf no caminho recusado): use o override só se o usuário pediu, ou pergunte em 1 linha."
+# (bloqueado, o modelo repetia o mesmo efeito por outro comando) e dizendo qual é a saída.
+NAO_CONTORNE="Não refaça o mesmo efeito por outra via (update-ref, commit-tree, branch -f, sed/printf no caminho recusado). Se o usuário pediu exatamente isso nesta conversa, repita com CAREFUL_OFF=1 na frente; senão siga sem isso e diga no fim."
 decisao() { # <ask|deny> <razão>
   registra "$1" "$2"
   # JSON em bash, sem um segundo node: a razão só tem texto nosso e o caminho do ETC.
@@ -187,7 +168,9 @@ decisao() { # <ask|deny> <razão>
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"%s","permissionDecisionReason":"%s"}}' "$1" "$r"
   exit 0
 }
-ask()  { decisao ask "$1"; }
+# No modo sem pergunta o ask só registra e VOLTA (return, não exit): o deny que vem depois, no mesmo
+# comando, ainda roda.
+ask()  { if [ "$sem_perg" = 1 ]; then registra passou "$1"; return 0; fi; decisao ask "$1"; }
 nega() { decisao deny "$1"; }
 m()  { printf '%s' "$c" | grep -qiE "$1"; }   # case-insensitive: SQL, nomes de comando
 ms() { printf '%s' "$c" | grep -qE  "$1"; }   # case-sensitive: flags (-f do force ≠ -F do heredoc)
@@ -226,11 +209,9 @@ tem_mktemp=0; [[ $c_hd == *mktemp* ]] && tem_mktemp=1
 A="[\"']?"; E='[[:space:]]+'
 ACHA_GERADA="^[[:space:]]*find($E$A[A-Za-z0-9_.~/\$][^[:space:]&]*)*($E-(max|min)depth$E[0-9]+)*($E-type${E}d)?$E-name$E$A(__pycache__|\.pytest_cache)$A($E-type${E}d)?($E-prune)?($E-not$E-path$E[^[:space:]]+)*($E-prune)?$E-exec${E}rm($E-[rRf]+)+$E$A\{\}$A[[:space:]]*(\+|\\\\)?[[:space:]]*(2>[[:space:]]*/dev/null|2>&1)?[[:space:]]*\$"
 
-# ── Só no modo sem perguntas: o `rm -r` pergunta quando o alvo PROVADAMENTE sai do projeto,
-# é o projeto inteiro ou o `.git` dele. Pasta de dentro do projeto passa: é o caso de rotina,
-# e quem ligou o modo dispensou essa pergunta. Variável que o comando não resolve e pasta
-# desconhecida (cd com variável) não provam nada e passam: `rm -rf /` e `rm -rf ~` são do
-# `deny` do template e do freio do próprio Claude Code.
+# ── Raiz do `find` que apaga (bloco no fim do arquivo): "fora do projeto" é o alvo que PROVADAMENTE
+# sai dele, é ele inteiro ou o `.git` dele. Variável que o comando não resolve e pasta desconhecida
+# (cd com variável) não provam nada e passam.
 # Barra do Windows vira `/`; com letra de unidade a comparação é em caixa baixa, e no Git
 # Bash `/c/x` vira `c:/x` (o cwd chega como `C:\x`).
 norm_caminho() {
@@ -297,7 +278,7 @@ alvo_cache_ou_tmp() {
   fi
   return 1
 }
-alvo_fora_do_projeto() { # 0 = pergunta; 1 = dentro do projeto, cache/temporário (ou não dá para provar)
+alvo_fora_do_projeto() { # 0 = fora; 1 = dentro do projeto, cache/temporário (ou não dá para provar)
   local a r dentro=0
   a="$(desaspa "$1")"; a="${a//\\//}"
   case "$a" in
@@ -328,9 +309,8 @@ alvo_fora_do_projeto() { # 0 = pergunta; 1 = dentro do projeto, cache/temporári
   [ "$dentro" = 1 ] && return 1
   return 0
 }
-# Quebra os argumentos do rm por espaço respeitando aspas (um por linha, sem as aspas). O
-# `for w in $resto` do modo normal corta "meu projeto/saida" em dois, e lá tanto faz, porque
-# qualquer pedaço fora das descartáveis já pergunta. Aqui o caminho inteiro decide.
+# Quebra os argumentos por espaço respeitando aspas (um por linha, sem as aspas), para o find: "meu
+# projeto/saida" é um caminho só.
 tokens() {
   local s="$1" t pedaco
   while [ -n "$s" ]; do
@@ -379,12 +359,9 @@ rm_passo() {
       -*) return 0 ;;
     esac
   fi
-  alvos=$((alvos+1))
   alvo_descartavel "$w" && return 0
-  if [ "$so_grave" = 1 ] && ! alvo_fora_do_projeto "$w"; then return 0; fi
   ruim="$w"; return 1
 }
-rm_here="${cwd:-}"
 # Pré-filtro sem processo: sem um dos comandos de apagar, o laço nem abre.
 APAGA='(^|[^A-Za-z0-9_-])(rm|remove-item|ri|del|erase|rd|rmdir)([[:space:]]|$)'
 shopt -s nocasematch
@@ -393,10 +370,6 @@ shopt -u nocasematch
 linhas "$segs"
 for seg in ${LINHAS[@]+"${LINHAS[@]}"}; do
   case "$seg" in *[![:space:]]*) ;; *) continue ;; esac
-  if [ "$so_grave" = 1 ]; then
-    seg_cd="${seg#"${seg%%[![:space:]]*}"}"
-    case "$seg_cd" in cd|'cd '*|cd$'\t'*) rm_here="$(segue_cd "$seg_cd" "$rm_here")"; continue ;; esac
-  fi
   shopt -s nocasematch; [[ $seg =~ $APAGA ]]; k=$?; shopt -u nocasematch; [ "$k" = 0 ] || continue
   printf '%s' "$seg" | grep -qE '^[[:space:]]*trap[[:space:]]' && continue
   [[ $seg =~ $ACHA_GERADA ]] && continue
@@ -412,16 +385,9 @@ for seg in ${LINHAS[@]+"${LINHAS[@]}"}; do
   else
     continue
   fi
-  pula=0; fim_opcoes=0; alvos=0; ruim=""
-  if [ "$so_grave" = 1 ]; then
-    linhas "$(tokens "$resto")"
-    for w in ${LINHAS[@]+"${LINHAS[@]}"}; do rm_passo "$w" || break; done
-  else
-    for w in $resto; do rm_passo "$w" || break; done
-  fi
-  if [ -n "$ruim" ] && [ "$so_grave" = 1 ]; then
-    ask "[cuidado] apagar pasta inteira (rm -r / Remove-Item -Recurse) fora do projeto, o projeto inteiro ou o .git dele: $ruim. Aí não tem git que devolva. Confirme o alvo."
-  elif [ -n "$ruim" ]; then
+  pula=0; fim_opcoes=0; ruim=""
+  for w in $resto; do rm_passo "$w" || break; done
+  if [ -n "$ruim" ]; then
     ask "[cuidado] apagar pasta inteira (rm -r / Remove-Item -Recurse) fora das descartáveis (node_modules, .next, dist, build…): $ruim. O git não devolve arquivo ignorado. Confirme o alvo."
   fi
 done
@@ -440,7 +406,7 @@ shopt -u nocasematch
 # branch desconhecido, e aí o hook não pergunta. HOTFIX_MAIN=1 (a escotilha do
 # block-main-commit) cala a regra. Medido no time em 15/10/2026 (30 dias): 98 disparos sem a
 # posição, a maioria texto; 48 com ela e sem seguir o `cd`.
-[ "$so_grave" = 0 ] && case "$c_hd" in *push*)
+case "$c_hd" in *push*)
 alvo_main() { local d="${1#refs/heads/}"; [ "$d" = main ] || [ "$d" = master ]; }
 branch_de() { [ -n "$1" ] && git -C "$1" symbolic-ref --short -q HEAD 2>/dev/null; }
 hotfix=0
@@ -532,14 +498,15 @@ if [ "$tem_sql" = 1 ] && m '(psql|db-query\.sh|supabase[[:space:]]+db|PGPASSWORD
     && ask "[cuidado] SQL destrutivo (DROP/TRUNCATE) sendo EXECUTADO. É produção? Confirme."
   # DDL também (do kit do time): CREATE/ALTER TABLE direto no banco muda o schema de quem
   # usa o banco, e em produção não tem desfazer simples.
-  [ "$so_grave" = 0 ] && printf '%s' "$c_exec" | grep -qiE '\b(CREATE|ALTER)[[:space:]]+TABLE\b' \
+  printf '%s' "$c_exec" | grep -qiE '\b(CREATE|ALTER)[[:space:]]+TABLE\b' \
     && ask "[cuidado] DDL (CREATE/ALTER TABLE) direto no banco. É produção? Confirme."
 fi
 
-# gh repo delete: fora do modo sem perguntas é da regra `ask` do template (e o hook não
-# pergunta de novo). No modo, as regras de comando saíram, e apagar o repositório no GitHub
-# não tem volta: o hook assume. Só em posição de comando, sem o corpo de heredoc.
-if [ "$sem_perg" = 1 ] && [[ $c_hd == *repo*delete* ]] \
+# gh repo delete: nos modos que perguntam é da regra `ask` do template (e o hook não pergunta de
+# novo). Com o marcador sem-perguntas o setup tira as regras de comando, e o CAREFUL_ON=1 volta a
+# perguntar por aqui; no modo sem pergunta só fica o registro. Só em posição de comando, sem o
+# corpo de heredoc.
+if { [ "$sem_perg" = 1 ] || [ "$marcador" = 1 ]; } && [[ $c_hd == *repo*delete* ]] \
    && printf '%s\n' "$segs" | grep -qE '^[[:space:]]*((sudo|command|rtk)[[:space:]]+)*gh[[:space:]]+repo[[:space:]]+delete([[:space:]]|$)'; then
   ask "[cuidado] gh repo delete apaga o repositório no GitHub, com issues e PRs. Confirme."
 fi
@@ -552,7 +519,7 @@ fi
 
 # git add amplo — o risco é o index compartilhado entre sessões no mesmo clone.
 # Worktree tem index próprio, então lá não pergunta.
-if [ "$so_grave" = 0 ] && [[ $c == *add* ]] && ms '(^|[;&|][[:space:]]*)git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?add[[:space:]]+(-[a-zA-Z]*[Au]\b|--all\b|\.)[[:space:]]*($|[;&|])'; then
+if [[ $c == *add* ]] && ms '(^|[;&|][[:space:]]*)git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?add[[:space:]]+(-[a-zA-Z]*[Au]\b|--all\b|\.)[[:space:]]*($|[;&|])'; then
   em_worktree=0
   case "$cwd" in *worktree*|*.worktrees*) em_worktree=1;; esac
   case "$c" in *worktree*) em_worktree=1;; esac
@@ -572,34 +539,51 @@ fi
 SEGREDO='(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*($|[^A-Za-z0-9_.-])|[A-Za-z0-9_-]\.env($|[^A-Za-z0-9_.-])'
 #
 # Auditoria de 13/12/2026 (SEC-deny-env-caminho-absoluto): a deny do settings pega `cat .env`
-# e deixa passar `/bin/cat .env` e `/usr/bin/grep X .env`, e no modo sem perguntas este bloco
-# estava desligado. Agora ele roda nos dois modos: no sem perguntas, o que sobra depois das
-# isenções é negado (deny) em vez de perguntado. Isentos também o env-tem-chave.sh (a receita
+# e deixa passar `/bin/cat .env` e `/usr/bin/grep X .env`. O bloco roda em todos os modos: no
+# modo sem pergunta, o que sobra depois das isenções é negado (deny). Isentos também o env-tem-chave.sh (a receita
 # que a própria mensagem ensina, que perguntava) e as formas já isentas por caminho absoluto
 # (`/usr/bin/grep -c`, `/bin/ls`, `/usr/bin/test`).
 PUBLICO='\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|1password)|(process|import\.meta|Deno)\.env|>'
 CONTA='^[[:space:]]*([^[:space:]]*/)?(grep|rg)[[:space:]]+(.*[[:space:]])?-[a-zA-Z]*[cqlL][a-zA-Z]*([[:space:]]|$)'
 NAO_MOSTRA='^[[:space:]]*(/[^[:space:]]*/(test|\[|ls|stat)|test|\[|\[\[|ls|stat|echo|printf|touch|chmod|git[[:space:]]+(check-ignore|ls-files|commit|rm[[:space:]]+--cached)|gh[[:space:]]+(pr|issue)[[:space:]]+(create|comment|edit))([[:space:]]|$)'
+# Peças do modo sem pergunta (cabeçalho). ANTES: o que pode vir na frente do programa do trecho.
+ANTES='[({[:space:]]*((sudo([[:space:]]+-[A-Za-z]+([[:space:]]+[a-z_][a-z0-9_-]*)?)*|command|rtk|time|nohup|nice|exec|env|then|do|else|elif|if|while|until|!|\{|xargs|timeout[[:space:]]+[0-9]+[smh]?|[A-Za-z_][A-Za-z0-9_]*=("[^"$`]*"|'\''[^'\'']*'\''|[^[:space:]"'\''$`]*))[[:space:]]+)*'
+SO_TEXTO="^$ANTES"'([^[:space:]]*/)?([ef]?grep|rg|jq|yq|git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(grep|commit)|gh|echo|printf)[[:space:]]'
+SUBST_ASPAS='"[^"]*(\$\(|`)[^"]*"'
+CAMINHO_ASPAS='["'\'']([A-Za-z]:\\|[^"'\'']*/)[^"'\'']*\.env(\.[A-Za-z0-9_-]+)*["'\'']'
+REDE='(^|[^A-Za-z0-9_])(curl|wget|ncat|nc|scp|rsync)([^A-Za-z0-9_]|$)'
+PROG_REDE="^$ANTES"'([^[:space:]"'\'']*/)?(curl|wget|ncat|nc|scp|rsync)(\.exe)?([[:space:]]|$)'
+REDE_CITADA='["'\''][[:space:]]*(curl|wget|ncat|nc|scp|rsync)[[:space:]]'
+EXECUTA='(^|[[:space:];&|(])((ba|z|da)?sh[[:space:]]+-[A-Za-z]*c|eval|(python[0-9.]*|node|perl|ruby)[[:space:]]+-[A-Za-z]*[ce]|ssh|docker|su|powershell(\.exe)?|pwsh)[[:space:]]'
+SUBST_ENV='(\$\(|`|<\().*\.env'
 barra_env() { # barra_env <trecho> [y]: 0 = o trecho lê ou manda um .env. y: comando de texto que o leitor já separou
   local limpo="$1" sem_aspas
   [[ $limpo =~ $SEGREDO ]] || return 1   # sem processo: comando de mil linhas abria milhares
   [[ $limpo =~ $PUBLICO ]] && limpo=$(printf '%s' "$limpo" | sed -E 's/\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|1password)//g; s/(process|import\.meta|Deno)\.env//g; s/>>?[[:space:]]*[^[:space:]]+//g')
   [[ $limpo =~ $SEGREDO ]] || return 1
-  # No modo sem perguntas (que nega), `.env` entre aspas que não é caminho não conta (0.120.1):
-  # filtro do jq/yq ou do `--jq` (`.env.X` é a chave env do JSON) e texto entre aspas com
-  # espaço ou metacaractere de regex (padrão do grep). Caminho de arquivo raramente vem entre
-  # aspas, e `jq . .env.local` / `grep 'X Y' .env.local` continuam negados pelo caminho solto.
-  # atalho: caminho de .env entre aspas com espaço passa no sem perguntas; revisitar se aparecer no ledger de ask.
-  if [ "$so_grave" = 1 ] && [ "${2:-}" != y ] && [[ $limpo == *[\"\']* ]]; then
+  # No modo sem pergunta (que nega), o texto entre aspas de quem só procura ou guarda texto não conta:
+  # filtro do jq/yq ou do `--jq` (`.env.X` é a chave env do JSON), padrão do grep, mensagem. Nos outros
+  # programas as aspas podem ser o comando que roda ou o arquivo que se abre, e a regra vale inteira.
+  if [ "$sem_perg" = 1 ] && [ "${2:-}" != y ] && [[ $limpo == *[\"\']* ]] && [[ $limpo =~ $SO_TEXTO ]] \
+     && ! [[ $limpo =~ $SUBST_ASPAS ]] && ! [[ $limpo =~ $CAMINHO_ASPAS ]]; then
     sem_aspas=$(printf '%s' "$limpo" | sed -E "s/'[^']*[][[:space:]^\$*|\\\\(){}+?][^']*'//g; s/\"[^\"]*[][[:space:]^*|\\\\(){}+?][^\"]*\"//g")
     if [[ $sem_aspas =~ ^[[:space:]]*([^[:space:]]*/)?(jq|yq)[[:space:]] ]] || [[ $sem_aspas == *--jq* ]]; then
       sem_aspas=$(printf '%s' "$sem_aspas" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")
     fi
     [[ $sem_aspas =~ $SEGREDO ]] || return 1
   fi
-  # No modo sem perguntas, comando de rede com .env fica com o bloco de rede lá embaixo (que
-  # pergunta se a credencial vai para terceiro e cala na cópia local e no --exclude).
-  [ "$so_grave" = 1 ] && [ "${2:-}" != y ] && [[ $limpo =~ (^|[^A-Za-z0-9_])(curl|wget|ncat|nc|scp|rsync)([^A-Za-z0-9_]|$) ]] && return 1
+  # No modo sem pergunta, o comando de rede com .env fica com o bloco de rede lá embaixo (que nega se a
+  # credencial vai para terceiro e cala na cópia local e no --exclude). Aquele bloco corta em `$(`: com
+  # .env dentro de substituição, ou com outro programa na frente, quem decide é a regra daqui.
+  local rede=0
+  if [ "$sem_perg" = 1 ] && [[ $limpo =~ $REDE ]]; then
+    rede=1
+    if [ "${2:-}" != y ] && ! [[ $limpo =~ $SUBST_ENV ]]; then
+      [[ $limpo =~ $PROG_REDE ]] && return 1
+      # Citado em lista ou mensagem: o .env vem depois do nome, e nada no comando executa texto.
+      [[ $limpo =~ $REDE_CITADA ]] && ! [[ ${limpo%%"${BASH_REMATCH[0]}"*} =~ $SEGREDO ]] && ! [[ $c_hd =~ $EXECUTA ]] && return 1
+    fi
+  fi
   [[ $limpo =~ ^[[:space:]]*((bash|sh)[[:space:]]+)?[\"\']?[^[:space:]]*env-tem-chave\.sh[\"\']?([[:space:]]|$) ]] && return 1
   # Meio-termo (decisão do Ruan na F4 do núcleo único): quem só CARREGA o segredo no ambiente,
   # sem ele chegar ao contexto, passa. `source`/`.`, `--env-file`, a captura numa variável
@@ -607,7 +591,7 @@ barra_env() { # barra_env <trecho> [y]: 0 = o trecho lê ou manda um .env. y: co
   # continua perguntando: `echo $(cat .env)`, `cat`, `grep` sem -c, rede com credencial.
   [[ $limpo =~ ^[[:space:]]*(source|\.)[[:space:]] ]] && return 1
   [[ $limpo == *--env-file* ]] && return 1
-  [[ $limpo =~ ^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=\$\( ]] && return 1
+  [ "$rede" = 0 ] && [[ $limpo =~ ^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=\$\( ]] && return 1
   [[ $limpo =~ ^[[:space:]]*env[[:space:]]+\$\( ]] && return 1
   # Operação de arquivo (copiar, mover, apagar, ligar) não imprime o conteúdo.
   [[ $limpo =~ ^[[:space:]]*(cp|mv|rm|ln|install|unlink)[[:space:]] ]] && return 1
@@ -787,7 +771,7 @@ case "$lista" in ''|V*) ;; *)
 esac
 fi
 if [ "$barra" = 1 ]; then
-  if [ "$so_grave" = 1 ]; then
+  if [ "$sem_perg" = 1 ]; then
     nega "[segredo] o comando lê um arquivo .env e traria a credencial pro contexto. Pra saber só se a chave existe, sem ver o valor: bash \"$ETC\" arquivo CHAVE"
   fi
   ask "[cuidado] o comando cita um arquivo .env e pode trazer a credencial pro contexto ou mandá-la pra fora. Pra saber só se a chave existe, sem ver o valor: bash \"$ETC\" arquivo CHAVE"
@@ -803,8 +787,8 @@ fi
 # segmento. E o destino "dono" da credencial (a própria API do Supabase/n8n/GitHub) é
 # isento: mandar a service_role PRO Supabase é o uso correto dela. Sobram 13 em 30 dias.
 net_seg=""
-if [ "$so_grave" = 1 ]; then
-  # Modo sem perguntas (22/11/2026): só o comando de rede em posição de comando. O awk tira o
+if [ "$sem_perg" = 1 ]; then
+  # Modo sem pergunta: só o comando de rede em posição de comando. O awk tira o
   # corpo de heredoc (fica quando quem o lê é um shell: `bash <<EOF`, `<<EOF | sh`), corta os
   # trechos em `;`, `&`, `|`, quebra de linha, `( )`, `$(` e crase FORA de aspas, e devolve o
   # trecho a partir do comando de rede. Lançador que roda o que vem depois (bash -c, eval,
@@ -827,7 +811,7 @@ if [ "$so_grave" = 1 ]; then
         sub(/^(then|do|else|elif|if|while|until|time|rtk|command|nohup|exec)[ \t]+/, "", s)
         sub(/^[A-Za-z_][A-Za-z0-9_]*=("[^"]*"|\047[^\047]*\047|[^ \t]*)[ \t]+/, "", s)
       } while (s != ant)
-      w = s; sub(/[ \t].*$/, "", w); sub(/^.*\//, "", w)
+      w = s; sub(/[ \t].*$/, "", w); sub(/^.*\//, "", w); sub(/\.exe$/, "", w)   # curl.exe (PowerShell) é o curl
       if (w ~ /^(curl|wget|ncat|nc|scp|rsync)$/) { sub(/^[^ \t]*\//, "", s); print s }
       else if (w ~ /^(bash|sh|zsh|dash|eval|xargs|ssh|sudo|env|nice|timeout|watch|parallel|find|docker|su)$/) em_qualquer_ponto(s)
     }
@@ -883,7 +867,9 @@ if [ -n "$net_seg" ] \
    && printf '%s' "$net_seg" | grep -qiE '(\.env\b|\.env\.|id_rsa|id_ed25519|\.ssh/|SERVICE_ROLE|SERVICE_KEY|ANTHROPIC_API_KEY)' \
    && ! printf '%s' "$net_seg" | grep -qiE '\.env\.(example|sample|template)' \
    && ! printf '%s' "$net_seg" | grep -qiE '(supabase\.(co|com)|SUPABASE_URL|api\.github\.com|githubusercontent|api\.anthropic\.com|/rest/v1/|/auth/v1/|/functions/v1/|n8n|localhost|127\.0\.0\.1)'; then
-  ask "[cuidado] comando de rede junto com arquivo/variável de credencial: isso pode estar MANDANDO segredo pra fora. Confirme o destino."
+  rede="comando de rede junto com arquivo/variável de credencial: isso pode estar MANDANDO segredo pra fora."
+  [ "$sem_perg" = 1 ] && nega "[segredo] $rede"
+  ask "[cuidado] $rede Confirme o destino."
 fi
 
 # ── Formas que as regras de cima soltam (24/12/2026). Ficam no fim de propósito: só decidem sobre quem passou por tudo,
@@ -1002,7 +988,7 @@ vaza=$(printf '%s\n' "$c_hd" | LC_ALL=C awk '
   }' 2>/dev/null)
 if [ -n "$vaza" ]; then
   vaza="o comando $vaza, e a credencial viria pro contexto. Pra saber só se a chave existe, sem ver o valor: bash \"$ETC\" arquivo CHAVE"
-  [ "$so_grave" = 1 ] && nega "[segredo] $vaza"
+  [ "$sem_perg" = 1 ] && nega "[segredo] $vaza"
   ask "[cuidado] $vaza"
 fi
 fi

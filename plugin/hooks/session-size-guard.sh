@@ -14,10 +14,8 @@
 #
 # A medida é o contexto real do último turno, não o comprimento do transcript: o transcript
 # só cresce, inclusive depois do /compact, e o aviso que manda rodar /compact seguia
-# repetindo depois dele. Faixas: 150K e 300K, as mesmas cores do `ctx` na barra de status,
-# e dali em diante a cada +100K (400K, 500K, …). Avisar uma vez só não segurava: no time, de
-# 19 a 26/09/2026, 14 de 14 sessões que passaram do aviso do topo seguiram, em média +358
-# requests, e no app desktop não há barra de status para frear depois.
+# repetindo depois dele. Dois avisos, a partir de 300K e a partir de 500K: o contexto dos
+# modelos atuais é de 1M, e o aviso de 150K chegava cedo.
 #
 # Lê o payload e o transcript via node (sem depender de jq). Falha-aberta: erro => exit 0.
 command -v node >/dev/null 2>&1 || exit 0
@@ -71,8 +69,8 @@ ctx=${out#*$'\n'}
 case "$sid" in ''|*/*|.*) exit 0 ;; esac
 case "$ctx" in ''|*[!0-9]*) exit 0 ;; esac
 
-if   [ "$ctx" -ge 300000 ]; then faixa=$(( ctx / 100000 * 100 ))
-elif [ "$ctx" -ge 150000 ]; then faixa=150
+if   [ "$ctx" -ge 500000 ]; then faixa=500
+elif [ "$ctx" -ge 300000 ]; then faixa=300
 else faixa=0
 fi
 
@@ -100,8 +98,7 @@ if [ "$faixa" -ge 300 ]; then
 fi
 
 k=$(( ctx / 1000 ))
-if   [ "$faixa" -ge 400 ]; then echo "@usuario 🚨 session-size: ~${k}K tokens relidos a cada passo do Claude. É a faixa das sessões-maratona. Abra uma sessão nova no projeto, ou rode /compact."
-elif [ "$faixa" -ge 300 ]; then echo "@usuario ⚠️ session-size: ~${k}K tokens relidos a cada passo do Claude. Rode /compact agora, ou abra uma sessão nova no projeto se o assunto mudou."
-else                            echo "@usuario 📊 session-size: ~${k}K tokens de contexto relidos a cada passo do Claude. Se a tarefa atual acabou, abra uma sessão nova no projeto para o próximo assunto."
+if [ "$faixa" -ge 500 ]; then echo "@usuario 🚨 session-size: ~${k}K tokens relidos a cada passo do Claude. É a faixa das sessões-maratona. Abra uma sessão nova no projeto, ou rode /compact."
+else                          echo "@usuario ⚠️ session-size: ~${k}K tokens relidos a cada passo do Claude. Rode /compact agora, ou abra uma sessão nova no projeto se o assunto mudou."
 fi
 exit 0
