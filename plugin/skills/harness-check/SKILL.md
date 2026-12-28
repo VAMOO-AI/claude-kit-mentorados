@@ -84,7 +84,8 @@ claude mcp list
 claude mcp get <nome>   # escopo e comando de um servidor específico
 ```
 
-Cruze com o `/context` (linha *MCP tools*) e pergunte, um por um: usei este mês? MCP que
+Cruze com o `/context` (linha *MCP tools*) e ponha os MCPs no relatório como candidatos
+numerados, para a pessoa responder quais não usou no mês. MCP que
 aparece pouco pode estar configurado só num projeto e nem carregar aqui. **Conector do
 claude.ai não sai por `claude mcp remove`**: no CLI, `"disableClaudeAiConnectors": true` no
 `settings.json` desliga todos; no **app desktop** essa opção não vale, e se o `--comparar`

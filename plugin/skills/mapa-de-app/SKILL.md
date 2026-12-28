@@ -32,8 +32,8 @@ O mapa estuda o que o app faz e como a pessoa usa. Não leva nada que é do app.
 
 ## Passo 1: recorte
 
-Feche três pontos com a sua recomendação. Sem resposta, siga com ela e marque como premissa no
-`mapa.md`:
+Feche três pontos com a sua recomendação. Sem resposta, ou no modo sem perguntas, siga com ela
+e marque como premissa no `mapa.md`:
 
 1. **Qual app e qual plataforma:** web, iOS, Android, desktop.
 2. **Qual fatia.** "O X inteiro" não é projeto. Recomendado: o fluxo pelo qual o usuário

@@ -53,7 +53,7 @@ Não toque em:
 - **Um OK só, para o plano inteiro.** Mostre o plano com tamanhos e peça uma vez; onde esta skill
   diz "com o OK", é esse. No modo sem perguntas, ter chamado a skill vale como OK para cache e
   build que se refazem e para o que o `aplicar.sh` remove com ledger e travas. O resto, como
-  Lixeira, volume do Docker, remover o OrbStack, `--force`, repo com commit local sem push e
+  Lixeira, volume do Docker, remover o OrbStack, `git worktree remove --force`, repo com commit local sem push e
   resto de app desinstalado, não roda: vai para `PENDENTE:` com tamanho e comando.
 
 ## 1. Inventário (não apaga nada)

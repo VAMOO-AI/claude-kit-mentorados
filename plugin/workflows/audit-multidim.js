@@ -10,7 +10,7 @@ export const meta = {
 
 // args: { alvo, contexto, regras?, areas: [{ key, files, foco? }], maxFindings? }
 // (sem Date/aleatório aqui — runner é determinístico; datas entram via args)
-// agent() devolve null quando o subagente morre, e o retorno não lê isso como resultado:
+// agent() devolve null ou lança quando o subagente morre, e o retorno não lê isso como resultado:
 // areasNaoMedidas (auditor morto), semVeredito (juiz morto) e gaps: null (critic não rodou).
 const A = args || {}
 if (!A.alvo || !Array.isArray(A.areas) || !A.areas.length) {
@@ -68,13 +68,17 @@ const CRITIC_SCHEMA = {
 }
 
 const areasNaoMedidas = []
+const morreu = (quem) => (e) => {
+  log(quem + ' falhou: ' + ((e && e.message) || e))
+  return null
+}
 
 phase('Auditoria')
 const porArea = await pipeline(
   A.areas,
   (a) => agent(`${COMMON}\n\nSUA ÁREA: ${a.key}\nARQUIVOS: ${a.files}\nFOCO: ${a.foco || 'problemas concretos que mudam comportamento na prática'}\n\nCada finding = mudança CONCRETA com o texto exato pronto pra aplicar; nada de conselho genérico. Nesta etapa o seu papel é cobertura: um juiz adversarial confere cada finding depois, então reporte também o que você não conseguiu confirmar e diga isso no issue. Até ${MAX}; passando disso, fique com os de maior impacto. Zero é resposta válida.\n\nEntregue os findings no formato estruturado: {findings: [{file, issue, proposal, impact}]} (máximo ${MAX}).`,
     { label: 'audit:' + a.key, phase: 'Auditoria', schema: FINDINGS_SCHEMA }
-  ).then((res) => {
+  ).catch(morreu('audit:' + a.key)).then((res) => {
     if (!res) {
       areasNaoMedidas.push(a.key)
       log('área sem medição: ' + a.key)
@@ -85,7 +89,7 @@ const porArea = await pipeline(
     return parallel(fs.map((f) => () =>
       agent(`Você é juiz ADVERSARIAL de uma proposta de melhoria. Tente REFUTÁ-LA antes de aprovar. Read-only: só inspecione.\n\nAlvo: ${A.alvo}\n${A.contexto || ''}\n${A.regras || ''}\n\nFINDING (área ${a.key}):\n- file: ${f.file}\n- issue: ${f.issue}\n- proposal: ${f.proposal}\n\nChecagens: (1) factualidade — abra o arquivo e confirme que o problema existe HOJE; (2) a proposta aplica sem quebrar nada; (3) não viola nenhuma regra dura. Na dúvida sobre factualidade, REJEITAR. Real e aplicável, mas a decisão é de quem pediu a auditoria (segurança, race, remoção de funcionalidade, decisão de design, fix acima de ~20 linhas ou mudança de comportamento visível) → PENDENTE_DECISAO. Responda {verdict, reason, proposalRefinada?}.`,
         { label: 'judge:' + a.key, phase: 'Verificação', schema: VERDICT_SCHEMA, agentType: 'kit-vamoo:auditor' }
-      ).then((v) => v
+      ).catch(morreu('judge:' + a.key)).then((v) => v
         ? { area: a.key, ...f, verdict: v.verdict, verdictReason: v.reason, proposalRefinada: v.proposalRefinada }
         : { area: a.key, ...f, verdict: 'SEM_VEREDITO' })
     )).then((arr) => arr.filter(Boolean))
@@ -99,7 +103,7 @@ areasNaoMedidas.sort() // ordem estável: o prompt do critic não pode depender 
 phase('Cobertura')
 const critic = await agent(`${COMMON}\n\nVocê é o CRITIC DE COMPLETUDE. Áreas auditadas: ${A.areas.map((x) => x.key).join(', ')}.\nFindings que sobreviveram (issue apenas):\n${all.map((f) => '[' + f.area + '/' + f.verdict + '] ' + f.issue).join('\n') || '(nenhum)'}\nÁreas não medidas: ${areasNaoMedidas.join(', ') || '(nenhuma)'}\n\nO que FALTOU? Confirme cada gap inspecionando os arquivos ANTES de reportar (gap especulativo = não reporte). Máximo 5. Responda {gaps: [{area, oQueFaltou}]}.`,
   { phase: 'Cobertura', schema: CRITIC_SCHEMA, agentType: 'kit-vamoo:auditor' }
-)
+).catch(morreu('critic'))
 
 return {
   aprovados: all.filter((f) => f.verdict === 'APROVAR'),

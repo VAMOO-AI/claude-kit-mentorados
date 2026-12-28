@@ -66,7 +66,8 @@ cobre. Copiar grep entre as duas skills é como divergem.
   refutá-lo. O que cai vira `falso_positivo` **com `motivo`, e fica no JSON**.
 - **Corroborar em produção: ler pode, escrever nunca.** `DELETE`, `UPDATE`, `INSERT`,
   disparo, fila: nunca contra o ambiente do cliente — isso é fixture local com tenant dummy,
-  ou `a_validar`. Sem build no disco, o build é pergunta, não passo da auditoria.
+  ou `a_validar`. Sem build no disco, o build não é passo da auditoria: só roda com o ok; sem
+  ele, cobertura `parcial`.
 - **O que está correto também é resultado**; categoria que não se aplica sai escrita como não
   aplicável, com motivo. **Zero achado ≠ seguro.** O PDF diz o que foi medido e como.
 - **Veredito não se escreve à mão.** Sai do `findings.json` pelo gerador, e o `--verificar`

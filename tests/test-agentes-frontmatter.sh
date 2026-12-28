@@ -93,16 +93,16 @@ cat > "$TMP/wf.mjs" <<'JS'
 import fs from 'node:fs'
 const src = fs.readFileSync(process.argv[2], 'utf8').replace(/^export const meta/m, 'const meta')
 const AsyncFunction = (async () => {}).constructor
-const rodar = async (criticVivo) => {
+const rodar = async (criticVivo, morre = () => null) => {
   const prompts = []
   const agent = async (prompt, o = {}) => {
-    if (o.label === 'audit:morta') return null
+    if (o.label === 'audit:morta') return morre()
     if (o.label === 'audit:viva') return { findings: [
       { file: '/a', issue: 'sem-juiz', proposal: 'p', impact: 'ALTA' },
       { file: '/b', issue: 'refutado', proposal: 'p', impact: 'BAIXA' } ] }
-    if (o.phase === 'Verificação') return prompt.includes('sem-juiz') ? null : { verdict: 'REJEITAR', reason: 'não existe' }
+    if (o.phase === 'Verificação') return prompt.includes('sem-juiz') ? morre() : { verdict: 'REJEITAR', reason: 'não existe' }
     prompts.push(prompt)
-    return criticVivo ? { gaps: [] } : null
+    return criticVivo ? { gaps: [] } : morre()
   }
   const parallel = (ts) => Promise.all(ts.map((t) => t().catch(() => null)))
   const pipeline = (itens, ...estagios) => Promise.all(itens.map((i) =>
@@ -121,6 +121,11 @@ igual('critic morto devolve gaps null', a.r.gaps, null)
 igual('critic é avisado da área não medida', a.critic.includes('Áreas não medidas: morta'), true)
 const b = await rodar(true)
 igual('critic vivo sem gap devolve lista vazia', b.r.gaps, [])
+// a outra morte do subagente: agent() lança e o runner vira null lá na frente
+const c = await rodar(false, () => { throw new Error('boom') })
+igual('auditor que lança sai em areasNaoMedidas', c.r.areasNaoMedidas, ['morta'])
+igual('juiz que lança sai em semVeredito', (c.r.semVeredito || []).map((f) => f.issue), ['sem-juiz'])
+igual('critic que lança devolve gaps null', c.r.gaps, null)
 JS
 saida="$(node "$TMP/wf.mjs" "$WF" 2>&1)" || saida="FALHA harness do audit-multidim não rodou: $saida"
 while IFS= read -r linha; do

@@ -1,7 +1,8 @@
 # Indexação no Google e no Bing
 
 Os dois painéis estão na conta do mentorado. Abra no navegador onde ele já está logado (Claude
-in Chrome). Pedir indexação e enviar sitemap são envios: diga em 1 linha o que vai enviar e clique.
+in Chrome). Pedir indexação e enviar sitemap são envios: confirme antes de clicar (no modo sem
+perguntas, ou se a pessoa já pediu o envio, diga em 1 linha o que vai enviar e clique).
 
 ## Google Search Console
 
