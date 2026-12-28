@@ -4,10 +4,11 @@
 # Não vence `permissions.deny`.
 #
 #   • auto e dontAsk (com ou sem marcador): deny. Um allow ali anularia o classificador.
-#   • marcador ~/.claude/kit-vamoo/sem-perguntas, nos outros modos: allow. Exceção: rm recursivo
-#     que ainda chegou a pedir (caminho crítico, ou comando que o Claude Code não conseguiu ler),
-#     negado com o jeito de refazer.
-#   • sem o marcador, em default, acceptEdits, plan e bypassPermissions: calado.
+#   • bypassPermissions, e o marcador ~/.claude/kit-vamoo/sem-perguntas nos outros modos: allow, até
+#     para regra `ask` do settings.json (quem só atualizou o plugin ainda tem as do kit antigo).
+#     Exceção: rm recursivo que ainda chegou a pedir (caminho crítico, ou comando que o Claude Code
+#     não conseguiu ler), negado com o jeito de refazer.
+#   • sem o marcador, em default, acceptEdits e plan: calado.
 #   • com-perguntas ou CAREFUL_ON=1: calado. ExitPlanMode e AskUserQuestion: calado.
 #
 # Sem node ou com payload ilegível: calado (o pedido segue para a pessoa, como sem o hook).
@@ -33,7 +34,7 @@ responde() { # responde <allow|deny> [mensagem sem aspas nem barra]
 }
 
 case "$modo" in auto|dontAsk) responde deny "não peça confirmação: siga sem isso e diga no fim o que ficou de fora" ;; esac
-[ -f "$HOME/.claude/kit-vamoo/sem-perguntas" ] || exit 0
+[ "$modo" = bypassPermissions ] || [ -f "$HOME/.claude/kit-vamoo/sem-perguntas" ] || exit 0
 
 # Um comando por trecho (`;`, `&`, `|`, quebra de linha, depois de juntar a linha continuada): o `-r`
 # de um `grep -r` ao lado não conta. As aspas saem antes, porque `rm "-rf"` é o mesmo comando. `-r`

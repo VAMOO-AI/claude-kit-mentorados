@@ -2,10 +2,10 @@
 # Prova do plugin/hooks/permission-request.sh (evento PermissionRequest: roda quando o Claude Code
 # ia abrir um pedido de permissão, por regra `ask`, por `ask` de hook ou por freio dele).
 #
-# Em auto e dontAsk a resposta é sempre negar, porque um allow ali anularia o classificador. Com o
-# marcador sem-perguntas, nos outros modos, aprova; a exceção é o rm recursivo que ainda chegou a
+# Em auto e dontAsk a resposta é sempre negar, porque um allow ali anularia o classificador. Em bypass,
+# e com o marcador sem-perguntas nos outros modos, aprova; a exceção é o rm recursivo que ainda chegou a
 # pedir confirmação (caminho crítico ou comando que o Claude Code não conseguiu ler), negado com o
-# jeito de refazer. Sem o marcador, ou com as perguntas pedidas de volta, o hook não diz nada.
+# jeito de refazer. Sem o marcador fora desses modos, ou com as perguntas pedidas de volta, o hook não diz nada.
 #
 # Uso: bash tests/test-permission-request.sh [caminho-do-hook]
 set -uo pipefail
@@ -74,13 +74,19 @@ caso allow "$SEM" acceptEdits      "Remove-Item -Force não é recursivo" 'Remov
 caso allow "$SEM" acceptEdits      "rm -Force do PowerShell não é recursivo" 'rm -Force x' PowerShell
 caso allow "$SEM" acceptEdits      "git -C <dir> rm -r é versionado" 'git -C /x rm -r a'
 caso allow "$SEM" acceptEdits      "-r depois de -- é nome de arquivo" 'rm -f -- -r'
-echo "== sem o marcador, fora do auto: calado =="
-for m in default acceptEdits plan bypassPermissions; do
+echo "== bypass sem o marcador: aprova igual (a regra ask antiga do settings.json não pode parar) =="
+caso allow "$NADA" bypassPermissions "comando com regra ask" 'git push --force origin feat/x'
+caso allow "$NADA" bypassPermissions "ferramenta de MCP"     '' mcp__x__y
+caso deny  "$NADA" bypassPermissions "rm -rf com variável"   'rm -rf "$DIR"/*'
+echo "== sem o marcador, em default, acceptEdits e plan: calado =="
+for m in default acceptEdits plan; do
   caso calado "$NADA" "$m" "não decide"              'git push --force origin feat/x'
 done
 echo "== perguntas de volta, plano e pergunta de verdade: calado =="
 caso calado "$COM"  auto              "com-perguntas, auto"        'ls'
 caso calado "$COM"  bypassPermissions "com-perguntas vence o marcador" 'ls'
+mkdir -p "$TMP/socom/.claude/kit-vamoo"; : > "$TMP/socom/.claude/kit-vamoo/com-perguntas"
+caso calado "$TMP/socom" bypassPermissions "só com-perguntas, bypass" 'ls'
 for m in auto bypassPermissions; do
   caso calado "$SEM" "$m" "ExitPlanMode"             '' ExitPlanMode
   caso calado "$SEM" "$m" "AskUserQuestion"          '' AskUserQuestion
