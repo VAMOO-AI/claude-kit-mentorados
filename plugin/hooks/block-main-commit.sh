@@ -54,7 +54,7 @@ c_cmd=$(printf '%s\n' "$c" | awk '
   }')
 case "$c_cmd" in *HOTFIX_MAIN=1*) exit 0 ;; esac
 
-NAO_CONTORNE="Não refaça o mesmo efeito por outra via (update-ref, commit-tree, branch -f, sed/printf no caminho recusado): use o override só se o usuário pediu, ou pergunte em 1 linha."
+NAO_CONTORNE="Não refaça o mesmo efeito por outra via (update-ref, commit-tree, branch -f, sed/printf no caminho recusado): use o override só se o usuário pediu; senão siga com o resto e relate no fim."
 
 # Detecta `git commit` como COMANDO (posição de comando), não como argumento de string.
 #

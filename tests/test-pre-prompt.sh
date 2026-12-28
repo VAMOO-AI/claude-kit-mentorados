@@ -81,19 +81,19 @@ espera_rc 0 "$rc" "sai 0"
 [ -e "$HOOKS_DIR/repo-session.sh" ] && falha "repo-session.sh ainda está em plugin/hooks" || ok "repo-session.sh saiu de plugin/hooks"
 
 echo
-echo "== contexto de 160K: o session-size vai para a pessoa, e nada para o modelo =="
-contexto 160000
+echo "== contexto de 310K: o session-size vai para a pessoa, e nada para o modelo =="
+contexto 310000
 git -C "$REPO" switch -q -c feat/outra
 rc=$(roda s1 "$REPO")
 espera_rc 0 "$rc" "sai 0"
 aviso=$(json systemMessage)
-tem "~160K tokens" "$aviso" "systemMessage traz o aviso do session-size"
+tem "~310K tokens" "$aviso" "systemMessage traz o aviso do session-size"
 case "$aviso" in "@usuario"*|"<"*) falha "systemMessage com o prefixo, ou ausente: $aviso" ;; *) ok "systemMessage sem o prefixo @usuario" ;; esac
 igual "<ausente>" "$(json hookSpecificOutput)" "troca de branch entre prompts não vira aviso (o branch-guard saiu)"
 rc=$(roda s1 "$REPO")
 [ -s "$TMP/out" ] && falha "repetiu aviso: $(cat "$TMP/out")" || ok "prompt seguinte: nada a repetir"
 rc=$(roda s2 "$REPO")
-tem "~160K tokens" "$(json systemMessage)" "sessão nova com 160K: aviso para a pessoa"
+tem "~310K tokens" "$(json systemMessage)" "sessão nova com 310K: aviso para a pessoa"
 igual "<ausente>" "$(json hookSpecificOutput)" "…e sem additionalContext quando só a pessoa tem aviso"
 
 echo
@@ -155,7 +155,7 @@ echo "== hook ausente é pulado; pasta vazia sai 0 calado =="
 SO_UM="$(árvore "$TMP/so-um")"; cp "$HOOKS_DIR/session-size-guard.sh" "$SO_UM/"
 rc=$(roda s10 "$REPO" "$SO_UM")
 espera_rc 0 "$rc" "só session-size-guard instalado: sai 0"
-tem "~160K tokens" "$(json systemMessage)" "…e o session-size-guard que existe segue avisando"
+tem "~310K tokens" "$(json systemMessage)" "…e o session-size-guard que existe segue avisando"
 VAZIO="$(árvore "$TMP/vazio")"
 rc=$(roda s1 "$REPO" "$VAZIO")
 espera_rc 0 "$rc" "pasta sem hook sai 0"
