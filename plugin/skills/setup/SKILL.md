@@ -30,7 +30,7 @@ Depois de uma compactação só o começo desta skill volta ao contexto: leia o 
 **No Windows, confira antes se existe `bash`.** Os guard-rails do kit (commit na main,
 push forçado, `rm -r` fora das pastas descartáveis, leitura de segredo) são scripts bash
 chamados pelos hooks. Sem o Git para Windows, o hook falha aberto e **nenhuma guarda roda**:
-sobram só as regras `ask`/`deny` do `settings.json`. No PowerShell:
+sobram só as regras `deny` do `settings.json` (e as `ask`, onde ficaram). No PowerShell:
 
 ```powershell
 Get-Command bash -ErrorAction SilentlyContinue
@@ -52,7 +52,7 @@ para os passos 2 e 3 e não edite o `~/.claude/CLAUDE.md`, que é o do time. Exp
 isso à pessoa. Não contorne com `--force`, a não ser que ela peça explicitamente:
 ele tira o `agents.md` do time e instala o `subagentes.md` e a barra de status daqui.
 
-Confirmado, rode de verdade:
+Confirmado (em Auto ou bypass siga direto: há backup), rode de verdade:
 
 ```bash
 bash "${CLAUDE_PLUGIN_ROOT}/scripts/kit-setup.sh"
@@ -76,23 +76,18 @@ caminho por linha, relativo a `~/.claude`, glob simples) **antes** de rodar sem
 - **A barra de status tem dois modos.** O painel tem até 7 linhas: modelo, custo, tokens,
   contexto, os limites de 5h e de 7 dias e o PR. O curto é a linha única de antes:
   diretório, branch, PR e contexto. Instalação nova fica no painel. Quem já tinha a barra e
-  nunca escolheu continua no curto. Pergunte qual a pessoa prefere e acrescente
+  nunca escolheu continua no curto. Pergunte qual a pessoa prefere (em Auto ou bypass, mantenha a atual) e acrescente
   `--statusline painel` ou `--statusline curto` aos dois comandos acima. A escolha fica em
   `~/.claude/statusline-modo` e vale até ela rodar o setup com a outra.
-- **Modo sem perguntas: ofereça, e só ligue com o sim.** Se `~/.claude/kit-vamoo/` não tem
-  `sem-perguntas`, `com-perguntas`, `manter-modo-manual` nem `manter-accept-edits` e a pessoa
-  não disse o que prefere, pergunte junto com a barra de status se ela quer trabalhar sem ser
-  perguntada. Diga na pergunta que o Claude passa a rodar comando sem pedir "Permitir" e que só
-  o que não tem volta pergunta. Acrescente aos dois comandos acima `--sem-perguntas` com o sim e
-  `--com-perguntas` com o não: a escolha fica gravada e o próximo setup não pergunta de novo.
-  Quem chamou a skill com uma das duas já escolheu. O modo põe o modo de permissão em
-  `bypassPermissions` (**Ignorar permissões**), tira as regras `ask` de comando e deixa só o
-  que não tem volta perguntando. Antes de rodar sem `--dry-run`, leia para ela, de
-  [references/decisoes-do-setup.md](references/decisoes-do-setup.md), o que deixa de pedir
-  confirmação, o que ainda pergunta e o que continua barrado. Depois, **diga os dois passos
-  do app de desktop** que estão lá (ligar **Allow bypass permissions mode** em Settings > Code
-  e escolher **Ignorar permissões** no seletor de cada pasta): sem eles o app segue pedindo
-  "Permitir". Vale nos setups seguintes, até o `--com-perguntas`.
+- **Zero pergunta em Auto e em bypass: diga com todas as letras.** Ali o kit não pergunta
+  nada: `DROP`, `rm -r` fora do projeto e `gh repo delete` rodam sem aviso. O setup tira as
+  regras `ask` de comando (ficam em Manual, Accept edits e Plan). Antes de rodar sem
+  `--dry-run`, diga de
+  [references/decisoes-do-setup.md](references/decisoes-do-setup.md) o que é negado e como
+  voltar (`--com-perguntas`, `CAREFUL_ON=1`).
+- **Bypass por padrão é opcional e não se pergunta.** Só quando a pessoa pedir, acrescente
+  `--sem-perguntas` aos dois comandos; para ser perguntada, `--com-perguntas`. Com
+  `--sem-perguntas`, **diga os dois passos do app de desktop** que estão na referência.
 - **Leia [references/decisoes-do-setup.md](references/decisoes-do-setup.md)** e diga à pessoa
   também o que está lá: o `settings.json` é mesclado, o modo de permissão vira Auto (e como
   ficar no Accept edits ou no Manual), o que entra e sai do `allow`/`ask` e o auto-update do
@@ -114,12 +109,13 @@ trazer. Se ele também avisou que esse CLAUDE.md ainda cita `agents.md`, mostre 
 linha (`grep -n 'agents\.md' ~/.claude/CLAUDE.md`) e proponha trocar o nome por
 `subagentes.md`; edite só com o OK dela. Se ele avisou que o CLAUDE.md ainda manda
 usar o dotcontext, mostre a seção (`grep -n -i 'init the context\|dotcontext'
-~/.claude/CLAUDE.md`) e proponha trocá-la pela "Projeto: memória, instruções e fluxo" do
+~/.claude/CLAUDE.md`) e proponha trocá-la pela "Projeto: memória e instruções" do
 `CLAUDE.kit.md`; também só com o OK dela. O resto deste passo vale quando o setup
 instalou o CLAUDE.md.
 
 Leia `~/.claude/CLAUDE.md`, colete o que falta **numa pergunta só** e edite o
-arquivo:
+arquivo. Em Auto ou bypass, não pergunte: use `git config user.name` e o que o
+CLAUDE.md já traz, deixe o resto no placeholder e liste em `PENDENTE:`.
 
 - Como a pessoa quer ser chamada
 - A stack do dia a dia (ex.: React + Supabase, Python + FastAPI, WordPress)

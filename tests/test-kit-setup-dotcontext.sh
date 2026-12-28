@@ -6,7 +6,7 @@
 # node por sessão e lendo arquivo fora do deny de .env*. O setup lê o ~/.claude.json e,
 # só se o dotcontext estiver lá, roda `claude mcp remove dotcontext --scope user`.
 #   (a) registrado: o setup chama a remoção e avisa;
-#   (b) não registrado: o setup não chama o `claude`;
+#   (b) não registrado: o setup não mexe no MCP (só pergunta a versão, para o aviso de mínima);
 #   (c) --dry-run com o registro: só anuncia.
 # O `claude` aqui é um stub que registra os argumentos: o teste nunca toca no CLI real.
 #
@@ -59,12 +59,13 @@ echo "== (b) sem dotcontext =="
 B="$TMP/b"; mkdir -p "$B"
 printf '%s\n' '{ "mcpServers": { "outro": { "type": "stdio", "command": "x" } } }' > "$B/.claude.json"
 roda_setup "$B" || falha "setup saiu com erro: $(tail -5 "$B.log")"
-[ ! -s "$B/claude-chamadas.log" ] && ok "não chama o claude" || falha "chamou o claude sem precisar: $(cat "$B/claude-chamadas.log")"
+sem_versao() { grep -vx -- '--version' "$1" 2>/dev/null || true; } # chamadas ao claude além da de versão
+[ -z "$(sem_versao "$B/claude-chamadas.log")" ] && ok "só pede a versão ao claude" || falha "chamou o claude sem precisar: $(cat "$B/claude-chamadas.log")"
 
 echo "== (c) --dry-run com dotcontext =="
 C="$TMP/c"; com_dotcontext "$C"
 roda_setup "$C" --dry-run || falha "setup saiu com erro: $(tail -5 "$C.log")"
-[ ! -s "$C/claude-chamadas.log" ] && ok "dry-run não remove" || falha "dry-run chamou: $(cat "$C/claude-chamadas.log")"
+[ -z "$(sem_versao "$C/claude-chamadas.log")" ] && ok "dry-run não remove" || falha "dry-run chamou: $(cat "$C/claude-chamadas.log")"
 grep -q 'dry-run.*claude mcp remove dotcontext' "$C.log" && ok "dry-run anuncia a remoção" || falha "dry-run não anuncia"
 
 echo

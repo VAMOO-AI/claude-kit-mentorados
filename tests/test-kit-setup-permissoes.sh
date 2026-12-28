@@ -9,7 +9,8 @@
 #       avisava), os allows que o kit gravou saem, o allow próprio fica, e o CLAUDE.md
 #       que ainda manda pedir "init the context" ganha aviso sem ser editado;
 #   (c) Manual com o marcador kit-vamoo/manter-modo-manual continua Manual;
-#   (d) acceptEdits com o marcador kit-vamoo/manter-accept-edits continua acceptEdits.
+#   (d) acceptEdits com o marcador kit-vamoo/manter-accept-edits continua acceptEdits;
+#   (e) Claude Code anterior à 2.1.354 ganha aviso de versão; da 2.1.354 em diante, não.
 #
 # Uso: bash tests/test-kit-setup-permissoes.sh [caminho-do-kit-setup.sh]
 set -uo pipefail
@@ -88,6 +89,23 @@ echo '{ "permissions": { "defaultMode": "acceptEdits" } }' > "$D/.claude/setting
 : > "$D/.claude/kit-vamoo/manter-accept-edits"
 roda_setup "$D" || falha "setup saiu com erro: $(tail -5 "$D.log")"
 [ "$(modo "$D")" = acceptEdits ] && ok "o marcador segura o Accept edits" || falha "o marcador não segurou: $(modo "$D")"
+
+echo "== (e) versão mínima do Claude Code =="
+# claude falso no começo do PATH: a versão é a fronteira com o sistema.
+com_claude() { # com_claude <texto de --version> → roda o setup num HOME novo; saída em $E.log
+  E="$TMP/e-$RANDOM$RANDOM"; mkdir -p "$E/bin"
+  printf '#!/bin/sh\necho "%s"\n' "$1" > "$E/bin/claude"; chmod +x "$E/bin/claude"
+  PATH="$E/bin:$PATH" roda_setup "$E" || falha "setup com claude $1 saiu com erro: $(tail -5 "$E.log")"
+}
+for v in '2.1.353 (Claude Code)' '2.0.999 (Claude Code)' '1.9.400 (Claude Code)'; do
+  com_claude "$v"
+  grep -q '2\.1\.354' "$E.log" && ok "avisa: $v" || falha "não avisou da versão mínima: $v"
+done
+for v in '2.1.354 (Claude Code)' '2.1.358 (Claude Code)' '2.2.0 (Claude Code)' '3.0.1 (Claude Code)' 'versão estranha'; do
+  com_claude "$v"
+  grep -q '2\.1\.354' "$E.log" && falha "avisou sem motivo: $v" || ok "cala: $v"
+  grep -q 'Pronto\.' "$E.log" && ok "…e o setup termina: $v" || falha "o setup não terminou com $v"
+done
 
 echo
 if [ "$falhas" -eq 0 ]; then echo "tudo verde"; exit 0; fi

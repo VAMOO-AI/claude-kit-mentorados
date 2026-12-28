@@ -15,8 +15,8 @@
 #   bash kit-setup.sh --dry-run    # mostra o que faria, não toca em nada
 #   bash kit-setup.sh --force      # sobrescreve o CLAUDE.md que já existir e roda até por cima do kit do time
 #   bash kit-setup.sh --statusline curto|painel   # barra de uma linha ou o painel de até 7
-#   bash kit-setup.sh --sem-perguntas   # modo sem perguntas: bypass por padrão e só o gravíssimo pergunta
-#   bash kit-setup.sh --com-perguntas   # desliga o modo: devolve as regras e o modo de antes
+#   bash kit-setup.sh --sem-perguntas   # opcional: bypass (Ignorar permissões) como modo padrão
+#   bash kit-setup.sh --com-perguntas   # quer ser perguntado: devolve as regras ask e o modo de antes
 #
 # Tudo que o script toca ganha cópia em ~/.claude/backup-kit-<data>/ antes; ficam
 # os 3 backups mais recentes. O que você tem em ~/.claude e não quer ver removido
@@ -142,6 +142,27 @@ command -v node >/dev/null 2>&1 || {
   warn "  Instale o Node.js LTS: https://nodejs.org   (macOS: brew install node)"
 }
 
+# Versão mínima: antes da 2.1.354 o Claude Code pedia "Permitir" em `cd` seguido de leitura
+# relativa. Só avisa; sem o `claude` no PATH (app de desktop) não há o que medir.
+MIN_CC="2.1.354"
+versao_menor() { # <a> <b>: a < b, comparando os três números
+  local IFS=. i
+  local -a a b
+  read -r -a a <<< "$1"; read -r -a b <<< "$2"
+  for i in 0 1 2; do
+    [ "${a[i]:-0}" -lt "${b[i]:-0}" ] && return 0
+    [ "${a[i]:-0}" -gt "${b[i]:-0}" ] && return 1
+  done
+  return 1
+}
+if command -v claude >/dev/null 2>&1; then
+  CC_VER="$(claude --version 2>/dev/null | sed -nE '1s/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' || true)"
+  if [ -n "$CC_VER" ] && versao_menor "$CC_VER" "$MIN_CC"; then
+    warn "Claude Code $CC_VER é anterior à $MIN_CC: comando com cd seguido de leitura relativa pode pedir \"Permitir\"."
+    warn "  Atualize com: claude update"
+  fi
+fi
+
 [ "$DRY" -eq 1 ] && say "MODO DRY-RUN: nada será modificado."
 say "Kit v$KIT_VERSION — completando a instalação em $CLAUDE_DIR"
 run mkdir -p "$CLAUDE_DIR" "$CLAUDE_DIR/scripts"
@@ -161,7 +182,7 @@ if [ -f "$CLAUDE_DIR/CLAUDE.md" ] && [ "$FORCE" -eq 0 ]; then
   # O MCP do dotcontext saiu do plugin na 0.56.0; o CLAUDE.md de quem instalou antes
   # continua mandando pedir "init the context". Mesmo trato do agents.md: aponta, não edita.
   if grep -qiE 'init the context|dotcontext' "$CLAUDE_DIR/CLAUDE.md" 2>/dev/null; then
-    warn "  Ele ainda manda usar o dotcontext (\"init the context\"), que saiu do kit: troque a seção pela \"Projeto: memória, instruções e fluxo\" do CLAUDE.kit.md."
+    warn "  Ele ainda manda usar o dotcontext (\"init the context\"), que saiu do kit: troque a seção pela \"Projeto: memória e instruções\" do CLAUDE.kit.md."
   fi
 else
   backup "CLAUDE.md"
@@ -267,18 +288,20 @@ ok "barra de status instalada (diretório, branch, ↑↓, gh, PR, contexto)"
 # perdia tudo com um aviso fácil de não ver. Agora as suas chaves ganham: o kit
 # só preenche o que está faltando, e a lista `allow` é a união das duas.
 #
-# Modo sem perguntas: quem liga com --sem-perguntas quer trabalhar sem prompt de permissão. A
+# Zero pergunta é o padrão: em Auto e em bypass o kit não pergunta nada. As regras `ask` de
+# comando do template são a lista do que SAI do settings.json (regra `ask` pergunta em qualquer
+# modo), menos para quem fica em Manual, Accept edits ou Plan. O marcador
+# ~/.claude/kit-vamoo/com-perguntas (--com-perguntas) mantém as regras, e vence o sem-perguntas.
+#
+# Modo sem perguntas: quem liga com --sem-perguntas quer trabalhar em bypass. A
 # escolha é o arquivo ~/.claude/kit-vamoo/sem-perguntas (mesma pasta dos manter-modo-manual e
 # manter-accept-edits), que este script lê a cada rodada, e sai com --com-perguntas. O modo faz
-# três coisas:
+# duas coisas:
 #   1. o modo de permissão padrão vira bypassPermissions ("Ignorar permissões"). Até a 0.93.0
 #      ele ficava como estava, e quem estava no Auto, ou no Manual por não ter Auto na conta,
 #      seguia vendo "Permitir" em `gh pr merge` (pedido do Ruan de 11/11/2026);
-#   2. as regras `ask` de COMANDO do kit saem e não voltam nas atualizações: regra `ask`
-#      pergunta em qualquer modo, bypass incluso, e a união devolvia as do kit a cada setup;
-#   3. o hook check-careful, que lê o mesmo marcador, pergunta só o gravíssimo.
-# O "não" também fica registrado: o --com-perguntas grava o com-perguntas na mesma pasta, e a
-# skill não oferece o modo de novo a cada atualização.
+#   2. as regras `ask` de comando do kit saem em qualquer modo, e os hooks, que leem o mesmo
+#      marcador, também não perguntam em Manual nem em Accept edits.
 # As regras deny não mudam. O marcador guarda, uma chave por linha, o que o --com-perguntas
 # precisa para desfazer só o que o setup fez:
 #   modo=bypass          o setup já pôs o bypass uma vez. Marcador sem a linha é da 0.93.0 e
@@ -352,14 +375,25 @@ case "$PERGUNTAS" in
       printf 'escolhido em %s pelo kit-setup.sh --com-perguntas\n' "$STAMP" > "$COM_PERG_MARCA"
     fi ;;
 esac
+# com-perguntas vence o sem-perguntas (os dois juntos só acontecem com arquivo criado à mão).
+COM_PERG=0
+[ -f "$COM_PERG_MARCA" ] && COM_PERG=1
+case "$PERGUNTAS" in
+  com-perguntas) COM_PERG=1 ;;
+  sem-perguntas) COM_PERG=0 ;;
+esac
+if [ "$COM_PERG" -eq 1 ]; then SEM_PERG=0; MODO_BYPASS=""; fi
 backup "settings.json"
 if [ "$DRY" -eq 1 ]; then
   echo "  [dry-run] mesclaria $TPL/settings.json em $CLAUDE_DIR/settings.json"
-  [ "$SEM_PERG" -eq 1 ] && echo "  [dry-run] modo sem perguntas: tiraria as regras ask de comando do kit (deny não muda)"
+  if [ "$COM_PERG" -eq 1 ]; then echo "  [dry-run] com-perguntas: manteria as regras ask de comando do kit"
+  elif [ "$SEM_PERG" -eq 1 ]; then echo "  [dry-run] modo sem perguntas: tiraria as regras ask de comando do kit (deny não muda)"
+  else echo "  [dry-run] tiraria as regras ask de comando do kit, menos em Manual, Accept edits ou Plan (deny não muda)"; fi
   [ "$MODO_BYPASS" = forcar ] && echo "  [dry-run] modo sem perguntas: poria permissions.defaultMode em bypassPermissions (Ignorar permissões)"
 elif command -v node >/dev/null 2>&1; then
   MERGE_ARGS=()
-  [ "$SEM_PERG" -eq 1 ] && MERGE_ARGS+=(--sem-ask-de-comando)
+  if [ "$SEM_PERG" -eq 1 ]; then MERGE_ARGS+=(--sem-ask-de-comando)
+  elif [ "$COM_PERG" -eq 0 ]; then MERGE_ARGS+=(--sem-ask-de-comando=fora-do-manual); fi
   case "$MODO_BYPASS" in
     kit)    MERGE_ARGS+=(--modo-bypass) ;;
     forcar) MERGE_ARGS+=(--modo-bypass=forcar) ;;
@@ -378,7 +412,7 @@ elif command -v node >/dev/null 2>&1; then
   fi
   ok "settings.json mesclado (as suas chaves foram preservadas)"
   rm -f "$MERGE_PENDENTE"
-  [ "$PERGUNTAS" = com-perguntas ] && ok "modo sem perguntas desligado: as regras ask de comando do kit voltaram"
+  [ "$PERGUNTAS" = com-perguntas ] && ok "perguntas ligadas: as regras ask de comando do kit voltaram"
 else
   warn "sem node — não deu pra mesclar o settings.json. Modelo em $TPL/settings.json"
 fi
@@ -432,16 +466,38 @@ if [ "$SEM_NODE" -eq 1 ]; then
   [ -d "$BACKUP_DIR" ] && say "Seus arquivos antigos: $BACKUP_DIR"
   exit 0
 fi
+# O que roda, o que é negado e como voltar: igual com e sem o bypass.
+diz_zero_pergunta() {
+  warn "Em Auto e em Ignorar permissões (bypass) o kit não pergunta nada."
+  warn "  Rodam sem aviso: DROP e TRUNCATE, rm -r fora do projeto, gh repo delete, supabase db reset, push (inclusive"
+  warn "  forçado em branch que não é a main), DDL, git reset --hard, git add -A, gh pr merge e find que apaga."
+  warn "  No Auto, o classificador do próprio Claude Code ainda pode recusar um comando."
+  warn "  Negado, sem perguntar: force push na main, supabase db push, login do Supabase e da Vercel, leitura de .env,"
+  warn "  rm -rf em / e na sua pasta de usuário (regras deny); ler ou imprimir .env e mandar credencial para fora (hook);"
+  warn "  commit direto na main. No Auto, o que o Claude Code fosse perguntar (suas regras ask e as de conector) é recusado."
+  warn "  Quer ser perguntado de novo: /kit-vamoo:setup --com-perguntas (ou bash kit-setup.sh --com-perguntas)."
+  warn "  CAREFUL_ON=1 no env religa só as perguntas dos hooks."
+}
+MODO_FINAL="$(estado_settings)"; MODO_FINAL="${MODO_FINAL%%|*}"
 if [ "$SEM_PERG" -eq 0 ]; then
-  say "Modo de permissão: quem estava no Manual ou no Accept edits passa para \"Auto\" (auto) — um classificador revisa cada comando no lugar do \"Permitir\"; force push, reset --hard e afins continuam pedindo. bypass e plan ficam."
+  say "Modo de permissão: quem estava no Manual ou no Accept edits passa para \"Auto\" (auto): um classificador revisa cada comando no lugar do \"Permitir\". bypass e plan ficam."
   say "  Sem Auto disponível na sua conta ou no modelo, o Claude Code abre em Manual: não é o setup que falhou."
   say "  No app de desktop o seletor de modo (ao lado do botão de enviar) vence o settings.json e é lembrado por pasta:"
   say "  se ele mostrar \"Manual\" (ou \"Ask permissions\" em versão antiga), troque uma vez para \"Auto\" em cada pasta onde escolheu Manual."
   say "  Quer o manual de vez? Crie ~/.claude/kit-vamoo/manter-modo-manual e o setup não troca mais o seu modo."
   say "  Quer ficar no Accept edits? Crie ~/.claude/kit-vamoo/manter-accept-edits e ponha permissions.defaultMode em \"acceptEdits\"."
+  if [ "$COM_PERG" -eq 1 ]; then
+    warn "Perguntas do kit LIGADAS (~/.claude/kit-vamoo/com-perguntas): as regras ask ficam e os hooks perguntam, em qualquer modo."
+    warn "  Para o zero pergunta em Auto e bypass, apague esse arquivo e rode o setup de novo."
+  else
+    diz_zero_pergunta
+    case "$MODO_FINAL" in
+      ""|default|acceptEdits|plan)
+        warn "  Em \"${MODO_FINAL:-default}\", o seu modo, o kit continua perguntando e as regras ask ficaram." ;;
+    esac
+  fi
 else
-  MODO_FINAL="$(estado_settings)"; MODO_FINAL="${MODO_FINAL%%|*}"
-  warn "Modo sem perguntas LIGADO (~/.claude/kit-vamoo/sem-perguntas)."
+  warn "Modo sem perguntas LIGADO (~/.claude/kit-vamoo/sem-perguntas): o kit não pergunta em modo nenhum."
   if [ "$MODO_FINAL" = bypassPermissions ]; then
     warn "  Modo de permissão padrão: bypassPermissions (\"Ignorar permissões\" / Bypass permissions). O Claude Code roda os comandos sem pedir \"Permitir\"."
     warn "  No app de desktop o arquivo não basta, e são dois passos, uma vez:"
@@ -452,18 +508,7 @@ else
     warn "  O modo de permissão do settings.json está em \"${MODO_FINAL:-nenhum}\", não em bypass (veja acima o que segurou):"
     warn "  fora do bypass o Claude Code segue revisando cada comando e pede \"Permitir\" no que não está no allow."
   fi
-  warn "  Deixa de pedir confirmação: git push --force, --delete, --mirror e --all em branch que não é a main; push direto na main;"
-  warn "  git reset --hard; git clean; git branch -D; checkout -f; checkout -- .; switch --discard-changes; restore .; stash drop/clear;"
-  warn "  worktree remove --force; gh pr merge; gh release delete; supabase secrets set/unset; supabase migration repair;"
-  warn "  find -delete/-exec; Remove-Item -Recurse e rm -r de pasta de dentro do projeto; git add -A; DDL (CREATE/ALTER TABLE);"
-  warn "  listar variáveis de ambiente (env, printenv) e comando que cita .pem, chave SSH ou credencial (.aws, .npmrc, .netrc)."
-  warn "  Ainda pergunta, em qualquer modo, porque não tem volta: rm -r fora do projeto (ou do projeto inteiro e do .git dele),"
-  warn "  DROP/TRUNCATE sendo executado, supabase db reset no banco remoto, gh repo delete e comando de rede que leva credencial para fora."
-  warn "  Continua barrado pelas regras deny: force push na main, supabase db push, login do Supabase e da Vercel, leitura de .env,"
-  warn "  rm -rf em / e na sua pasta de usuário."
-  warn "  Continuam valendo: o hook que bloqueia commit direto na main (o Claude cria a branch e segue, sem perguntar), as regras ask"
-  warn "  de conector e as ask que você mesmo escreveu."
-  warn "  Pra voltar a ser perguntado: /kit-vamoo:setup --com-perguntas (ou bash kit-setup.sh --com-perguntas)."
+  diz_zero_pergunta
 fi
 ok "Pronto."
 [ -d "$BACKUP_DIR" ] && say "Seus arquivos antigos: $BACKUP_DIR"

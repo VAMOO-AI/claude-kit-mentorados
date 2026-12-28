@@ -5,7 +5,7 @@
 // vivia num heredoc dentro do instalador e só dava pra exercitar rodando o
 // instalador inteiro contra o ~/.claude de verdade.
 //
-//   node merge-settings.js <kit.json> <meu.json> [--overlay <arquivo>]... [--skills-dir <dir>]... [--estrito] [--sem-ask-de-comando]
+//   node merge-settings.js <kit.json> <meu.json> [--overlay <arquivo>]... [--skills-dir <dir>]... [--estrito] [--sem-ask-de-comando[=fora-do-manual]]
 //                          [--modo-bypass[=forcar]] [--sai-do-bypass=<modo de antes>] [--tira-skip]
 //
 // Regras, em uma linha cada:
@@ -13,7 +13,7 @@
 //   • allow, deny e ask são UNIÃO: o kit acrescenta e nunca tira o que é seu — a
 //     exceção são os allows de execução arbitrária que o próprio kit gravou até a
 //     0.55.0 (ALLOWS_LEGADOS), casados pelo texto exato, e as regras ask de comando do
-//     kit para quem ligou o modo sem perguntas (semAskDeComando, abaixo);
+//     kit quando quem chama pede (semAskDeComando, abaixo), o padrão do kit-setup.sh;
 //   • defaultMode: Manual ("default"), ausente ou acceptEdits vira o do kit (auto),
 //     salvo os marcadores kit-vamoo/manter-modo-manual e kit-vamoo/manter-accept-edits;
 //     bypass, plan e dontAsk ficam. No modo sem perguntas (--modo-bypass) o destino é
@@ -46,12 +46,15 @@
 //   modoDaPessoa true — o defaultMode que a pessoa já tem fica, qualquer que seja (o do kit
 //   só entra onde não há modo). chavesGovernadas vale para chave escalar e para objeto sem
 //   regra própria (statusLine); env, hooks, permissions e as outras com regra seguem a delas.
-//   semAskDeComando true — o modo sem perguntas: as regras `ask` de comando do kit (`Bash(` e
+//   semAskDeComando true — zero pergunta: as regras `ask` de comando do kit (`Bash(` e
 //   `PowerShell(`) não entram, e as que já estão no settings da pessoa com o texto exato de
 //   uma regra do kit saem. `deny`, `ask` de conector (`mcp__…`, `WebFetch`…) e `ask` de
 //   comando que a pessoa escreveu ficam. Só o booleano `true` liga; tirar a chave devolve as
 //   regras no merge seguinte. A flag --sem-ask-de-comando vale o mesmo, para quem chama o
 //   merge sem overlay (o kit-setup.sh, pelo marcador ~/.claude/kit-vamoo/sem-perguntas).
+//   --sem-ask-de-comando=fora-do-manual é o padrão do kit-setup.sh: o mesmo, menos para quem
+//   termina o merge em Manual, Accept edits ou Plan, que mantém as asks. Nesses modos o
+//   Claude Code pergunta, e sem elas o allow do kit (git push, find, cat) passaria direto.
 //
 // --estrito: settings.json inválido sai com rc 1 em vez de 0 (o arquivo continua intacto). O
 // padrão é 0 porque o kit-setup.sh roda com `set -e`.
@@ -69,11 +72,12 @@
 // fazer.
 const fs = require('fs');
 const path = require('path');
-const USO = 'uso: merge-settings.js <kit.json> <meu.json> [--overlay <arquivo>]... [--skills-dir <dir>]... [--estrito] [--sem-ask-de-comando] [--modo-bypass[=forcar]] [--sai-do-bypass=<modo de antes>] [--tira-skip]';
+const USO = 'uso: merge-settings.js <kit.json> <meu.json> [--overlay <arquivo>]... [--skills-dir <dir>]... [--estrito] [--sem-ask-de-comando[=fora-do-manual]] [--modo-bypass[=forcar]] [--sai-do-bypass=<modo de antes>] [--tira-skip]';
 const posicionais = [];
 const overlayPaths = [];
 let estrito = false;
 let semAskFlag = false;
+let semAskForaDoManual = false;
 let modoBypass = null;   // null | 'kit' | 'forcar'
 let saiDoBypass = null;  // null | modo de antes ('' = nenhum)
 let tiraSkip = false;
@@ -82,6 +86,11 @@ for (let i = 2; i < process.argv.length; i++) {
   const a = process.argv[i];
   if (a === '--estrito') { estrito = true; continue; }
   if (a === '--sem-ask-de-comando') { semAskFlag = true; continue; }
+  if (a.startsWith('--sem-ask-de-comando=')) {
+    if (a !== '--sem-ask-de-comando=fora-do-manual') { console.error(USO); process.exit(2); }
+    semAskForaDoManual = true;
+    continue;
+  }
   if (a === '--modo-bypass') { modoBypass = 'kit'; continue; }
   if (a.startsWith('--modo-bypass=')) {
     if (a !== '--modo-bypass=forcar') { console.error(USO); process.exit(2); }
@@ -357,9 +366,95 @@ const allowsTirados = Array.isArray(user.permissions.allow)
 if (allowsTirados.length) user.permissions.allow = user.permissions.allow.filter((p) => !ALLOWS_LEGADOS.includes(p));
 if (Array.isArray(kitPerms.allow)) kitPerms.allow = kitPerms.allow.filter((p) => !ALLOWS_LEGADOS.includes(p));
 
-// Modo sem perguntas (semAskDeComando). Regra `ask` pergunta em qualquer modo de permissão,
-// bypass incluso, e a união não deixava ninguém dispensar as do kit. Quem liga o modo fica sem
-// as de comando: as do template não entram e as que o kit já tinha posto saem, casadas pelo
+const MARCADOR = path.join(path.dirname(userPath), 'kit-vamoo', 'manter-modo-manual');
+const MARCADOR_ACCEPT = path.join(path.dirname(userPath), 'kit-vamoo', 'manter-accept-edits');
+const MODOS_MANTIDOS = ['auto', 'bypassPermissions', 'plan', 'dontAsk', 'acceptEdits'];
+// Modo sem perguntas e o modo de permissão (11/11/2026, pedido do Ruan). Tirar as regras ask
+// não bastava: a pessoa continuava no Auto, ou no Manual onde o Auto não existe, e o app
+// seguia pedindo "Permitir" em `gh pr merge` e afins. Três flags, todas de quem chama o merge
+// (o kit-setup.sh, pelo marcador ~/.claude/kit-vamoo/sem-perguntas):
+//   --modo-bypass          o modo do kit neste merge é bypassPermissions no lugar do auto:
+//                          Manual, ausente e acceptEdits viram bypass; auto, plan e dontAsk
+//                          ficam (num setup comum, a escolha da pessoa vale);
+//   --modo-bypass=forcar   o do pedido explícito (--sem-perguntas): troca qualquer modo;
+//   --sai-do-bypass=<modo> o do --com-perguntas: quem está em bypass volta ao modo de antes
+//                          (o kit-setup.sh guarda no marcador); Manual, ausente e acceptEdits
+//                          seguem a regra de sempre, logo abaixo. --tira-skip tira o
+//                          skipDangerousModePermissionPrompt que o kit tinha posto.
+// Os marcadores manter-modo-manual e manter-accept-edits seguram o modo também aqui. Ao pôr
+// o bypass, o skipDangerousModePermissionPrompt entra junto (só se a chave não existe): sem
+// ele a CLI abre o aviso do modo perigoso na primeira sessão, e recusar fecha o Claude Code.
+// No app de desktop o arquivo não basta, e a saída diz o que falta (toggle e seletor).
+let meuModo = user.permissions.defaultMode;
+if (saiDoBypass !== null && meuModo === 'bypassPermissions' && saiDoBypass !== 'bypassPermissions') {
+  if (saiDoBypass) user.permissions.defaultMode = saiDoBypass; else delete user.permissions.defaultMode;
+  meuModo = user.permissions.defaultMode;
+  novas.push(`permissions.defaultMode (bypassPermissions → ${meuModo || 'o do kit'})`);
+  console.log(`  modo de permissão: "bypassPermissions" → ${meuModo ? `"${meuModo}"` : 'o do kit'} (modo sem perguntas desligado: voltou o modo de antes). No app de desktop, confira o seletor de modo em cada pasta.`);
+}
+const modoKit = modoBypass ? 'bypassPermissions' : kitPerms.defaultMode;
+const paraBypass = modoKit === 'bypassPermissions';
+const anunciaBypass = (de) => {
+  console.log(`  modo de permissão: ${de} → "bypassPermissions" (Ignorar permissões / Bypass permissions): no modo sem perguntas o Claude Code roda os comandos sem pedir "Permitir". Só as regras deny, as ask que sobraram e os hooks do kit ainda param alguma coisa.`);
+  console.log('  no app de desktop o arquivo não basta: ligue Settings > Code > "Allow bypass permissions mode" e, no seletor de modo ao lado do botão de enviar, escolha "Ignorar permissões" em cada pasta onde já tinha escolhido outro modo (o seletor é lembrado por pasta e vence o settings.json). Em plano Team ou Enterprise quem libera o bypass é a organização.');
+};
+if (modoDaPessoa && meuModo) {
+  // O overlay declarou o modo como postura de quem senta na cadeira: o da pessoa fica.
+} else if (modoKit && meuModo !== modoKit && (meuModo === undefined || meuModo === 'default')) {
+  if (fs.existsSync(MARCADOR)) {
+    console.log(`  modo de permissão: mantive o manual porque existe ${MARCADOR}`);
+    if (paraBypass) console.log('  o modo sem perguntas tirou as regras ask, mas o modo de permissão continua o seu: apague esse arquivo para o setup pôr o bypass.');
+  } else {
+    user.permissions.defaultMode = modoKit;
+    novas.push(`permissions.defaultMode (${meuModo || 'sem modo'} → ${modoKit})`);
+    if (paraBypass) {
+      anunciaBypass(meuModo === 'default' ? 'Manual ("default")' : 'sem modo definido');
+    } else {
+      console.log(`  modo de permissão: ${meuModo === 'default' ? 'Manual ("default")' : 'sem modo definido'} → "${modoKit}" (Auto: um classificador revisa cada comando no lugar do "Permitir"). Se o Auto não estiver disponível na sua conta ou no modelo, o Claude Code abre em Manual.`);
+      console.log(`  pra voltar ao manual de vez: crie o arquivo ${MARCADOR} e ponha permissions.defaultMode em "default" no settings.json (sem o arquivo, o próximo setup troca de novo).`);
+    }
+  }
+} else if (meuModo === 'acceptEdits' && (modoKit === 'auto' || paraBypass)) {
+  const segura = [MARCADOR_ACCEPT, MARCADOR].find((m) => fs.existsSync(m));
+  if (segura) {
+    console.log(`  modo de permissão: mantive o "acceptEdits" (Accept edits) porque existe ${segura}`);
+    if (paraBypass) console.log('  o modo sem perguntas tirou as regras ask, mas o modo de permissão continua o seu: apague esse arquivo para o setup pôr o bypass.');
+  } else {
+    user.permissions.defaultMode = modoKit;
+    novas.push(`permissions.defaultMode (acceptEdits → ${modoKit})`);
+    if (paraBypass) {
+      anunciaBypass('Accept edits ("acceptEdits")');
+    } else {
+      console.log(`  modo de permissão: Accept edits ("acceptEdits") → "${modoKit}" (Auto: um classificador revisa cada comando, em vez de liberar sem pergunta o que está no allow). Se o Auto não estiver disponível na sua conta ou no modelo, o Claude Code abre em Manual.`);
+      console.log(`  pra voltar ao Accept edits de vez: crie o arquivo ${MARCADOR_ACCEPT} e ponha permissions.defaultMode em "acceptEdits" no settings.json (sem o arquivo, o próximo setup troca de novo).`);
+    }
+  }
+} else if (modoBypass === 'forcar' && meuModo && meuModo !== 'bypassPermissions') {
+  // Pedido explícito de --sem-perguntas: auto, plan, dontAsk e modo desconhecido também trocam.
+  if (fs.existsSync(MARCADOR)) {
+    console.log(`  modo de permissão: mantive o "${meuModo}" porque existe ${MARCADOR}`);
+    console.log('  o modo sem perguntas tirou as regras ask, mas o modo de permissão continua o seu: apague esse arquivo para o setup pôr o bypass.');
+  } else {
+    user.permissions.defaultMode = modoKit;
+    novas.push(`permissions.defaultMode (${meuModo} → ${modoKit})`);
+    anunciaBypass(`"${meuModo}"`);
+  }
+} else if (meuModo && modoKit && meuModo !== modoKit && !MODOS_MANTIDOS.includes(meuModo)) {
+  console.log(`  seu modo de permissão é "${meuModo}", que o kit não conhece — mantive o seu.`);
+}
+if (modoBypass && user.permissions.defaultMode === 'bypassPermissions' && user.skipDangerousModePermissionPrompt === undefined) {
+  user.skipDangerousModePermissionPrompt = true;
+  novas.push('skipDangerousModePermissionPrompt');
+}
+let skipTirado = false;
+if (tiraSkip && user.permissions.defaultMode !== 'bypassPermissions' && user.skipDangerousModePermissionPrompt === true) {
+  delete user.skipDangerousModePermissionPrompt;
+  skipTirado = true;
+}
+
+// Asks de comando fora (semAskDeComando). Regra `ask` pergunta em qualquer modo de permissão,
+// bypass incluso, e a união não deixava ninguém dispensar as do kit. Com a opção ligada a pessoa
+// fica sem as de comando: as do template não entram e as que o kit já tinha posto saem, casadas pelo
 // texto exato de uma regra do template de agora (regra que o kit já tirou do template não é
 // reconhecida e fica; quem escreveu por conta própria uma regra idêntica à do kit perde junto,
 // porque não dá para distinguir). Regra de comando que veio do `permissions` de um overlay conta
@@ -367,7 +462,14 @@ if (Array.isArray(kitPerms.allow)) kitPerms.allow = kitPerms.allow.filter((p) =>
 const askDeComando = (r) => typeof r === 'string' && /^(Bash|PowerShell)\(/.test(r);
 let asksDoKitFora = 0;
 let asksTirados = 0;
-if (semAskDeComando) {
+// Vem depois do bloco do modo: o "fora-do-manual" decide pelo modo que fica.
+const modoFinal = user.permissions.defaultMode;
+const pergunta = modoFinal === undefined || ['default', 'acceptEdits', 'plan'].includes(modoFinal);
+const tiraAsk = semAskDeComando || (semAskForaDoManual && !pergunta);
+if (semAskForaDoManual && !semAskDeComando && pergunta) {
+  console.log(`  modo de permissão "${modoFinal || 'default'}": mantive as regras ask de comando do kit. Nele o Claude Code pergunta, e sem elas o allow do kit (git push, find, cat) passaria direto.`);
+}
+if (tiraAsk) {
   const doKit = new Set((Array.isArray(kitPerms.ask) ? kitPerms.ask : []).filter(askDeComando));
   asksDoKitFora = doKit.size;
   if (Array.isArray(user.permissions.ask)) {
@@ -427,92 +529,6 @@ if (anulados.length) {
   console.log(`  aviso: ${anulados.length} permissão(ões) sua(s) passa(m) a perguntar, porque o kit pôs um ask por cima:`);
   for (const a of anulados) console.log(`    - ${a}`);
   console.log('  é de propósito: força push, push na main, descartar alteração e listar segredo têm volta difícil. Pra manter o seu, tire a linha correspondente de permissions.ask.');
-}
-
-const MARCADOR = path.join(path.dirname(userPath), 'kit-vamoo', 'manter-modo-manual');
-const MARCADOR_ACCEPT = path.join(path.dirname(userPath), 'kit-vamoo', 'manter-accept-edits');
-const MODOS_MANTIDOS = ['auto', 'bypassPermissions', 'plan', 'dontAsk', 'acceptEdits'];
-// Modo sem perguntas e o modo de permissão (11/11/2026, pedido do Ruan). Tirar as regras ask
-// não bastava: a pessoa continuava no Auto, ou no Manual onde o Auto não existe, e o app
-// seguia pedindo "Permitir" em `gh pr merge` e afins. Três flags, todas de quem chama o merge
-// (o kit-setup.sh, pelo marcador ~/.claude/kit-vamoo/sem-perguntas):
-//   --modo-bypass          o modo do kit neste merge é bypassPermissions no lugar do auto:
-//                          Manual, ausente e acceptEdits viram bypass; auto, plan e dontAsk
-//                          ficam (num setup comum, a escolha da pessoa vale);
-//   --modo-bypass=forcar   o do pedido explícito (--sem-perguntas): troca qualquer modo;
-//   --sai-do-bypass=<modo> o do --com-perguntas: quem está em bypass volta ao modo de antes
-//                          (o kit-setup.sh guarda no marcador); Manual, ausente e acceptEdits
-//                          seguem a regra de sempre, logo abaixo. --tira-skip tira o
-//                          skipDangerousModePermissionPrompt que o kit tinha posto.
-// Os marcadores manter-modo-manual e manter-accept-edits seguram o modo também aqui. Ao pôr
-// o bypass, o skipDangerousModePermissionPrompt entra junto (só se a chave não existe): sem
-// ele a CLI abre o aviso do modo perigoso na primeira sessão, e recusar fecha o Claude Code.
-// No app de desktop o arquivo não basta, e a saída diz o que falta (toggle e seletor).
-let meuModo = user.permissions.defaultMode;
-if (saiDoBypass !== null && meuModo === 'bypassPermissions' && saiDoBypass !== 'bypassPermissions') {
-  if (saiDoBypass) user.permissions.defaultMode = saiDoBypass; else delete user.permissions.defaultMode;
-  meuModo = user.permissions.defaultMode;
-  novas.push(`permissions.defaultMode (bypassPermissions → ${meuModo || 'o do kit'})`);
-  console.log(`  modo de permissão: "bypassPermissions" → ${meuModo ? `"${meuModo}"` : 'o do kit'} (modo sem perguntas desligado: voltou o modo de antes). No app de desktop, confira o seletor de modo em cada pasta.`);
-}
-const modoKit = modoBypass ? 'bypassPermissions' : kitPerms.defaultMode;
-const paraBypass = modoKit === 'bypassPermissions';
-const anunciaBypass = (de) => {
-  console.log(`  modo de permissão: ${de} → "bypassPermissions" (Ignorar permissões / Bypass permissions): no modo sem perguntas o Claude Code roda os comandos sem pedir "Permitir". Só as regras deny, as ask que sobraram e os hooks do kit ainda param alguma coisa.`);
-  console.log('  no app de desktop o arquivo não basta: ligue Settings > Code > "Allow bypass permissions mode" e, no seletor de modo ao lado do botão de enviar, escolha "Ignorar permissões" em cada pasta onde já tinha escolhido outro modo (o seletor é lembrado por pasta e vence o settings.json). Em plano Team ou Enterprise quem libera o bypass é a organização.');
-};
-if (modoDaPessoa && meuModo) {
-  // O overlay declarou o modo como postura de quem senta na cadeira: o da pessoa fica.
-} else if (modoKit && meuModo !== modoKit && (meuModo === undefined || meuModo === 'default')) {
-  if (fs.existsSync(MARCADOR)) {
-    console.log(`  modo de permissão: mantive o manual porque existe ${MARCADOR}`);
-    if (paraBypass) console.log('  o modo sem perguntas tirou as regras ask, mas o modo de permissão continua o seu: apague esse arquivo para o setup pôr o bypass.');
-  } else {
-    user.permissions.defaultMode = modoKit;
-    novas.push(`permissions.defaultMode (${meuModo || 'sem modo'} → ${modoKit})`);
-    if (paraBypass) {
-      anunciaBypass(meuModo === 'default' ? 'Manual ("default")' : 'sem modo definido');
-    } else {
-      console.log(`  modo de permissão: ${meuModo === 'default' ? 'Manual ("default")' : 'sem modo definido'} → "${modoKit}" (Auto: um classificador revisa cada comando no lugar do "Permitir"; o que é destrutivo continua pedindo). Se o Auto não estiver disponível na sua conta ou no modelo, o Claude Code abre em Manual.`);
-      console.log(`  pra voltar ao manual de vez: crie o arquivo ${MARCADOR} e ponha permissions.defaultMode em "default" no settings.json (sem o arquivo, o próximo setup troca de novo).`);
-    }
-  }
-} else if (meuModo === 'acceptEdits' && (modoKit === 'auto' || paraBypass)) {
-  const segura = [MARCADOR_ACCEPT, MARCADOR].find((m) => fs.existsSync(m));
-  if (segura) {
-    console.log(`  modo de permissão: mantive o "acceptEdits" (Accept edits) porque existe ${segura}`);
-    if (paraBypass) console.log('  o modo sem perguntas tirou as regras ask, mas o modo de permissão continua o seu: apague esse arquivo para o setup pôr o bypass.');
-  } else {
-    user.permissions.defaultMode = modoKit;
-    novas.push(`permissions.defaultMode (acceptEdits → ${modoKit})`);
-    if (paraBypass) {
-      anunciaBypass('Accept edits ("acceptEdits")');
-    } else {
-      console.log(`  modo de permissão: Accept edits ("acceptEdits") → "${modoKit}" (Auto: um classificador revisa cada comando, em vez de liberar sem pergunta o que está no allow; o que é destrutivo continua pedindo). Se o Auto não estiver disponível na sua conta ou no modelo, o Claude Code abre em Manual.`);
-      console.log(`  pra voltar ao Accept edits de vez: crie o arquivo ${MARCADOR_ACCEPT} e ponha permissions.defaultMode em "acceptEdits" no settings.json (sem o arquivo, o próximo setup troca de novo).`);
-    }
-  }
-} else if (modoBypass === 'forcar' && meuModo && meuModo !== 'bypassPermissions') {
-  // Pedido explícito de --sem-perguntas: auto, plan, dontAsk e modo desconhecido também trocam.
-  if (fs.existsSync(MARCADOR)) {
-    console.log(`  modo de permissão: mantive o "${meuModo}" porque existe ${MARCADOR}`);
-    console.log('  o modo sem perguntas tirou as regras ask, mas o modo de permissão continua o seu: apague esse arquivo para o setup pôr o bypass.');
-  } else {
-    user.permissions.defaultMode = modoKit;
-    novas.push(`permissions.defaultMode (${meuModo} → ${modoKit})`);
-    anunciaBypass(`"${meuModo}"`);
-  }
-} else if (meuModo && modoKit && meuModo !== modoKit && !MODOS_MANTIDOS.includes(meuModo)) {
-  console.log(`  seu modo de permissão é "${meuModo}", que o kit não conhece — mantive o seu.`);
-}
-if (modoBypass && user.permissions.defaultMode === 'bypassPermissions' && user.skipDangerousModePermissionPrompt === undefined) {
-  user.skipDangerousModePermissionPrompt = true;
-  novas.push('skipDangerousModePermissionPrompt');
-}
-let skipTirado = false;
-if (tiraSkip && user.permissions.defaultMode !== 'bypassPermissions' && user.skipDangerousModePermissionPrompt === true) {
-  delete user.skipDangerousModePermissionPrompt;
-  skipTirado = true;
 }
 
 // Até a 0.7.0 (24/08) o install.sh SOBRESCREVIA o settings.json com o da raiz do
@@ -604,17 +620,35 @@ if (alheiosAvisados.length) {
 }
 
 // Avisos sobre o env que fica: o merge não tira variável da pessoa, então explica o efeito.
-// Regra de cada var copiada da CLI (2.1.280, testado com `claude remote-control`): as duas
-// primeiras bloqueiam com qualquer valor não vazio, "0" incluso; as outras só com valor verdadeiro.
+// Regra de cada var copiada da CLI: NONESSENTIAL_TRAFFIC, FEATURE_FLAGS e DISABLE_TELEMETRY
+// valem com qualquer valor não vazio, "0" incluso; DO_NOT_TRACK e DISABLE_GROWTHBOOK só com
+// valor verdadeiro. A doc de Remote Control separa o que bloqueia do que só desliga a conexão
+// automática.
 if (envOriginal) {
   const val = (k) => (envOriginal[k] === undefined || envOriginal[k] === null ? '' : String(envOriginal[k]));
-  const presentes = [
-    ...['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'DISABLE_TELEMETRY'].filter((k) => val(k) !== ''),
-    ...['DO_NOT_TRACK', 'DISABLE_GROWTHBOOK'].filter((k) => ['1', 'true', 'yes', 'on'].includes(val(k).trim().toLowerCase())),
+  const naoVazio = (k) => val(k) !== '';
+  const verdadeiro = (k) => ['1', 'true', 'yes', 'on'].includes(val(k).trim().toLowerCase());
+  const bloqueiam = [
+    ...['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_DISABLE_FEATURE_FLAGS'].filter(naoVazio),
+    ...['DISABLE_GROWTHBOOK'].filter(verdadeiro),
   ];
-  if (presentes.length) {
-    console.log(`! ${presentes.join(', ')} no seu env: o Remote Control fica desligado enquanto existir (DISABLE_TELEMETRY bloqueia até com valor 0).`);
-    console.log('  Para usar o Remote Control, apague a chave do ~/.claude/settings.json; para manter a telemetria desligada, não faça nada. Confira com: claude doctor');
+  const telemetria = [...['DISABLE_TELEMETRY'].filter(naoVazio), ...['DO_NOT_TRACK'].filter(verdadeiro)];
+  if (bloqueiam.length) {
+    console.log(`! ${bloqueiam.join(', ')} no seu env: o Remote Control fica desligado enquanto existir.`);
+    console.log('  Para usar o Remote Control, apague a chave do ~/.claude/settings.json. Confira com: claude doctor');
+  }
+  if (telemetria.length) {
+    console.log(`! ${telemetria.join(', ')} no seu env: o Remote Control segue disponível, mas a sessão não conecta sozinho por padrão (DISABLE_TELEMETRY vale até com valor 0).`);
+    console.log('  Ligue "Enable Remote Control for all sessions" no /config ou use /remote-control. Com Trusted Devices na organização, ou Claude Code anterior à 2.1.283, só apagando a chave.');
+  }
+  // O valor não é impresso: URL de gateway costuma levar chave no caminho ou no usuário.
+  if (val('ANTHROPIC_BASE_URL') !== '') {
+    let host = '';
+    try { host = new URL(val('ANTHROPIC_BASE_URL')).hostname; } catch (e) {}
+    if (host !== 'api.anthropic.com') {
+      console.log('! ANTHROPIC_BASE_URL no seu env aponta para outro host: o Remote Control do terminal fica desligado.');
+      console.log('  Para usar o Remote Control, apague a chave do ~/.claude/settings.json (e do ambiente do shell) e reinicie a sessão.');
+    }
   }
 }
 // Na CLI a env de budget vence o skillListingBudgetFraction do kit e fixa o budget da lista de
@@ -638,8 +672,8 @@ if (allowsTirados.length) {
   }
   console.log('  projeto que precisa libera o comando exato no próprio .claude/settings.json (ex.: "Bash(npm run build)").');
 }
-if (semAskDeComando) {
-  console.log(`  modo sem perguntas: ${asksDoKitFora} regra(s) ask de comando do kit ficam de fora (${asksTirados} tirada(s) do seu settings.json agora).`);
+if (tiraAsk) {
+  console.log(`  ${semAskDeComando ? 'modo sem perguntas' : 'zero pergunta'}: ${asksDoKitFora} regra(s) ask de comando do kit ficam de fora (${asksTirados} tirada(s) do seu settings.json agora).`);
   console.log('  O que essas regras cobriam (force push, descartar alteração local, trocar segredo, citar chave…) deixa de pedir confirmação, em qualquer modo de permissão. As regras deny, as ask de conector e as ask que você escreveu continuam.');
 }
 if (skipTirado) console.log('  removido: skipDangerousModePermissionPrompt (o modo sem perguntas tinha posto; fora do bypass ele não faz nada)');

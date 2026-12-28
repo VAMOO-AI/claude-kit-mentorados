@@ -1090,9 +1090,10 @@ check "hook da pessoa fora da lista fica" \
   "d.hooks.PreToolUse.flatMap((g) => g.hooks).some((h) => h.command === 'rtk hook claude')" "true" "$TMP/out-rm.json"
 saida_tem "a saída nomeia o hook que o overlay tirou" "$TMP/out-rm.txt" "removido: hook listado no overlay (1)"
 
-echo "== portado do time: env que desliga o Remote Control avisa (regra da CLI 2.1.280) =="
-# DISABLE_TELEMETRY e NONESSENTIAL_TRAFFIC bloqueiam com qualquer valor não vazio, "0" incluso;
-# DO_NOT_TRACK e DISABLE_GROWTHBOOK só com 1/true/yes/on.
+echo "== portado do time: env que desliga o Remote Control avisa =="
+# NONESSENTIAL_TRAFFIC, FEATURE_FLAGS e DISABLE_TELEMETRY valem com qualquer valor não vazio,
+# "0" incluso; DO_NOT_TRACK e DISABLE_GROWTHBOOK só com 1/true/yes/on. A doc de Remote Control
+# separa dois efeitos: as duas de telemetria só desligam a conexão automática.
 saida_tem "avisa: DISABLE_TELEMETRY=1 da máquina" "$TMP/out-t.txt" "Remote Control"
 aviso_rc() { # aviso_rc <env em JSON> → 0 se o merge avisou do Remote Control
   printf '{"env":%s}\n' "$1" > "$TMP/rc.json"
@@ -1107,6 +1108,24 @@ for caso in '{"DISABLE_TELEMETRY":"0"}' '{"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAF
 done
 for caso in '{"DO_NOT_TRACK":"0"}' '{"DO_NOT_TRACK":"false"}' '{"DISABLE_TELEMETRY":""}'; do
   if aviso_rc "$caso"; then echo "  FALHA avisou, e a CLI não bloqueia: $caso"; falhas=$((falhas+1)); else echo "  ok    cala: $caso"; fi
+done
+for caso in '{"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1"}' '{"CLAUDE_CODE_DISABLE_FEATURE_FLAGS":"1"}' '{"DISABLE_GROWTHBOOK":"1"}'; do
+  aviso_rc "$caso"
+  saida_tem "bloqueia o Remote Control: $caso" "$TMP/rc.txt" "Remote Control fica desligado"
+done
+for caso in '{"DISABLE_TELEMETRY":"1"}' '{"DO_NOT_TRACK":"1"}'; do
+  aviso_rc "$caso"
+  saida_tem "só a conexão automática: $caso" "$TMP/rc.txt" "não conecta sozinho"
+  saida_sem "…e não diz que desliga o Remote Control: $caso" "$TMP/rc.txt" "Remote Control fica desligado"
+done
+aviso_rc '{"ANTHROPIC_BASE_URL":"http://gateway.example:8787/chave-secreta"}'
+saida_tem "ANTHROPIC_BASE_URL de outro host: avisa que o terminal fica sem Remote Control" "$TMP/rc.txt" "Remote Control do terminal fica desligado"
+saida_sem "…sem imprimir o host" "$TMP/rc.txt" "gateway.example"
+saida_sem "…nem o resto do valor" "$TMP/rc.txt" "chave-secreta"
+aviso_rc '{"ANTHROPIC_BASE_URL":"não é url"}'
+saida_tem "ANTHROPIC_BASE_URL ilegível também avisa" "$TMP/rc.txt" "Remote Control do terminal fica desligado"
+for caso in '{"ANTHROPIC_BASE_URL":"https://api.anthropic.com"}' '{"ANTHROPIC_BASE_URL":""}'; do
+  if aviso_rc "$caso"; then echo "  FALHA avisou sem motivo: $caso"; falhas=$((falhas+1)); else echo "  ok    cala: $caso"; fi
 done
 
 echo "== portado do time: settings.json inválido e vazio =="
@@ -1363,6 +1382,40 @@ node "$MERGE" "$TPL_REAL" "$TMP/out-sa-real.json" --sem-ask-de-comando > "$TMP/o
 check "template real: zero ask de Bash/PowerShell" "(d.permissions.ask || []).filter((r) => /^(Bash|PowerShell)\\(/.test(r)).length" '0' "$TMP/out-sa-real.json"
 N_DENY_REAL="$(node -e 'const d = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(String(d.permissions.deny.length))' < "$TPL_REAL")"
 check "template real: o deny chega inteiro" "d.permissions.deny.length" "$N_DENY_REAL" "$TMP/out-sa-real.json"
+
+echo "== --sem-ask-de-comando=fora-do-manual: o padrão do kit-setup.sh =="
+# As asks de comando saem, menos para quem fica num modo em que o Claude Code pergunta
+# (Manual, Accept edits, Plan): ali o allow do kit libera git push, find e cat sem elas.
+jsmod "$TMP/kit-sa.json" "$TMP/kit-fm.json" 'd.permissions.defaultMode = "auto"'
+fm() { # fm <modo-inicial|-> [marcador] → "<defaultMode>|<nº de asks de comando>"; saída em $ULTIMO_DIR
+  local dir="$TMP/fm-$RANDOM$RANDOM"; mkdir -p "$dir/kit-vamoo"
+  if [ "$1" = "-" ]; then jsmod "$TMP/mine-sa.json" "$dir/settings.json" 'delete d.permissions.defaultMode'
+  else jsmod "$TMP/mine-sa.json" "$dir/settings.json" "d.permissions.defaultMode = '$1'"; fi
+  [ -n "${2:-}" ] && : > "$dir/kit-vamoo/$2"
+  node "$MERGE" "$TMP/kit-fm.json" "$dir/settings.json" --sem-ask-de-comando=fora-do-manual > "$dir/saida.txt" 2>&1
+  node -e 'const p=require(process.argv[1]).permissions; console.log((p.defaultMode||"(nenhum)")+"|"+(p.ask||[]).filter((r)=>/^(Bash|PowerShell)\(/.test(r)).length)' "$dir/settings.json"
+  ULTIMO_DIR="$dir"
+}
+# mine-sa tem uma ask de comando própria e uma do kit; o template de teste tem três.
+esperado "auto: só a ask de comando da pessoa sobra" "$(fm auto)" "auto|1"
+esperado "Manual sem marcador vira auto e perde as do kit" "$(fm default)" "auto|1"
+esperado "Accept edits sem marcador vira auto e perde as do kit" "$(fm acceptEdits)" "auto|1"
+esperado "bypass perde as do kit" "$(fm bypassPermissions)" "bypassPermissions|1"
+esperado "dontAsk perde as do kit" "$(fm dontAsk)" "dontAsk|1"
+esperado "Manual mantido fica com as asks do kit" "$(fm default manter-modo-manual)" "default|4"
+fm default manter-modo-manual >/dev/null
+saida_tem "…e a saída diz por quê" "$ULTIMO_DIR/saida.txt" "mantive as regras ask de comando do kit"
+esperado "sem modo, mantido pelo marcador, também" "$(fm - manter-modo-manual)" "(nenhum)|4"
+esperado "Accept edits mantido fica com as asks do kit" "$(fm acceptEdits manter-accept-edits)" "acceptEdits|4"
+esperado "plan fica com as asks do kit" "$(fm plan)" "plan|4"
+fm auto >/dev/null
+saida_tem "a saída diz quantas saíram" "$ULTIMO_DIR/saida.txt" "1 tirada(s) do seu settings.json"
+saida_sem "…sem falar em modo sem perguntas, que a pessoa não ligou" "$ULTIMO_DIR/saida.txt" "modo sem perguntas"
+node "$MERGE" "$TMP/kit-fm.json" "$ULTIMO_DIR/settings.json" >/dev/null 2>&1
+check "ida e volta: sem a flag as três do kit voltam, mais a da pessoa" \
+  "d.permissions.ask.filter((r) => /^(Bash|PowerShell)\\(/.test(r)).length" '4' "$ULTIMO_DIR/settings.json"
+node "$MERGE" "$TMP/kit-fm.json" "$TMP/fm-errado.json" --sem-ask-de-comando=talvez >/dev/null 2>&1; rc_fm=$?
+esperado "--sem-ask-de-comando com valor desconhecido sai com 2" "$rc_fm" "2"
 
 echo "== --modo-bypass: o modo sem perguntas põe bypassPermissions como modo padrão =="
 # Pedido do Ruan (11/11/2026): tirar as regras ask não bastava. Quem liga o modo sem perguntas
