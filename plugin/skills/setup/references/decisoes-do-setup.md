@@ -10,29 +10,49 @@ Lido no passo 1, depois do `--dry-run`: o que o setup faz no `settings.json`, pa
   saída diz isso numa linha. No Auto, um segundo modelo (o classificador) revisa cada
   comando antes de rodar no lugar do "Permitir" manual. Se o Auto não estiver
   disponível para a conta ou o modelo, o Claude Code abre a sessão em Manual: não é o
-  setup que falhou. Quem quer ficar no Accept edits cria
+  setup que falhou, mas nesse caso rode o setup com `--com-perguntas`, porque sem as
+  regras `ask` o `git push`, o `find` e o `cat` do `allow` passam sem pergunta. Quem quer ficar no Accept edits cria
   `~/.claude/kit-vamoo/manter-accept-edits`, e a saída ensina isso quando troca.
-  `bypassPermissions`, `plan` e `dontAsk` ficam como estão. Junto vêm allow de git local, `git push` e `gh pr create`, e `ask` para o que
-  não tem volta (force push, push na main, descartar alteração local, `rm -r` fora das
-  pastas descartáveis, listar variáveis de ambiente, ler arquivo de segredo), com espelho
-  em `PowerShell(...)`. Runner de script (`node scripts/*`, `npx tsx`, `npm run`, `awk`)
+  `bypassPermissions`, `plan` e `dontAsk` ficam como estão. Junto vêm allow de git local, `git push` e `gh pr create`. Runner de script (`node scripts/*`, `npx tsx`, `npm run`, `awk`)
   e `ffmpeg` não entram no allow global, e o setup tira de quem já tinha os
   `Bash(awk:*)`, `Bash(npx tsx:*)` e `Bash(npm run:*)` que versões anteriores do kit
   gravaram: o projeto libera o comando exato no próprio `.claude/settings.json`. Quem
   quer o manual de vez cria `~/.claude/kit-vamoo/manter-modo-manual` e o setup não
   troca mais.
-- **Modo sem perguntas (`--sem-perguntas`), só com o sim da pessoa.** A escolha fica em
-  `~/.claude/kit-vamoo/sem-perguntas` e vale nos setups seguintes. O modo faz três coisas, e
-  as três têm de ser ditas:
-  1. **Põe `permissions.defaultMode` em `bypassPermissions`** (no app, **Ignorar
-     permissões**), venha a pessoa de onde vier (Manual, Auto, Accept edits, plan), e grava
-     `skipDangerousModePermissionPrompt` para a CLI não abrir o aviso do modo perigoso. Os
-     marcadores `manter-modo-manual` e `manter-accept-edits` seguram o modo; aí a saída diz
-     que ele não está em bypass.
-  2. **Tira as regras `ask` de comando** (`Bash(...)` e `PowerShell(...)`) que o kit pôs e
-     não as põe de novo nas atualizações. Regra `ask` pergunta em qualquer modo, inclusive no
-     bypass.
-  3. **Reduz o hook de confirmação ao que não tem volta**, em qualquer modo.
+- **Em Auto e em Ignorar permissões (bypass), o kit não pergunta nada.** Diga assim: `DROP` e
+  `TRUNCATE`, `rm -r` fora do projeto, `gh repo delete`, `supabase db reset`, force push em
+  branch que não é a main, push direto na main, DDL, `git reset --hard`, `git clean`,
+  `git add -A`, `gh pr merge` e `find` que apaga **rodam sem aviso**. No Auto, o classificador
+  do próprio Claude Code ainda pode recusar um comando; isso não é o kit.
+- **As regras `ask` de comando saem do `settings.json`**, inclusive de quem já as tinha (regra
+  `ask` pergunta em qualquer modo, bypass incluso). Quem termina o setup em Manual, Accept
+  edits ou Plan **mantém** as regras: ali nada muda e o kit continua perguntando. As `ask` de
+  conector e as que a pessoa escreveu ficam no arquivo, mas não param nem em Auto nem em bypass. Uma regra de comando dela com o texto idêntico ao
+  de uma do kit sai junto: o setup não tem como distinguir. Quem instalou em Auto e depois troca
+  para Manual no seletor do app fica sem as regras: rode o setup com `--com-perguntas`.
+- **O que é negado, sem perguntar:** pelas regras `deny`, force push na main, `supabase db
+  push`, login do Supabase e da Vercel, `supabase link`, leitura de `.env`, de chave SSH,
+  `.pem` e arquivos de credencial, as ferramentas do desktop-commander e `rm -rf` em `/` e na
+  pasta de usuário; pelos hooks, ler ou imprimir `.env` (inclusive `.env.*`), mandar credencial para
+  fora pela rede e commit direto na main. Se a pessoa pediu exatamente a leitura do `.env` ou o
+  envio da credencial, a mensagem do bloqueio diz como repetir (`CAREFUL_OFF=1`). No Auto, o
+  que o Claude Code fosse perguntar (inclusive regra `ask` de conector ou da pessoa) é
+  recusado, e o Claude segue sem aquilo e diz no fim; no bypass é aprovado, menos `rm`
+  recursivo, recusado com o jeito de refazer. A pergunta de múltipla escolha também é
+  recusada: o Claude decide e registra.
+- **Como voltar a ser perguntado:** `--com-perguntas` devolve as regras `ask`, religa as
+  perguntas dos hooks e grava `~/.claude/kit-vamoo/com-perguntas`. `CAREFUL_ON=1` no `env` do
+  `settings.json` religa só as dos hooks. Quem respondeu "não" à oferta do modo sem perguntas
+  numa versão anterior já tem o `com-perguntas` gravado e continua sendo perguntado: para o
+  zero pergunta, apague o arquivo e rode o setup.
+- **Bypass como modo padrão (`--sem-perguntas`), opcional.** A escolha fica em
+  `~/.claude/kit-vamoo/sem-perguntas` e vale nos setups seguintes. Põe `permissions.defaultMode`
+  em `bypassPermissions` (no app, **Ignorar permissões**), venha a pessoa de onde vier, grava
+  `skipDangerousModePermissionPrompt`, tira as `ask` de comando em qualquer modo e os hooks
+  não perguntam nem em Manual. Os marcadores `manter-modo-manual` e `manter-accept-edits`
+  seguram o modo; aí a saída diz que ele não está em bypass. Um setup comum (o da atualização)
+  não força o bypass de novo em quem trocou o modo na mão. `--com-perguntas` devolve também o
+  modo de antes.
 
   **No app de desktop o `settings.json` não basta.** Diga os dois passos, que são da pessoa e
   não dá para fazer por ela: em **Settings > Code**, ligar **Allow bypass permissions mode**
@@ -40,30 +60,19 @@ Lido no passo 1, depois do `--dry-run`: o que o setup faz no `settings.json`, pa
   botão de enviar, escolher **Ignorar permissões** em cada pasta onde já tinha outro modo (o
   seletor é lembrado por pasta e vence o arquivo). Sem isso o app continua pedindo "Permitir"
   e a pessoa conclui que o modo não pegou.
-
-  O que deixa de pedir confirmação: `git push --force`, `--delete`, `--mirror` e `--all` em
-  branch que não é a main, push direto na main, `git reset --hard`, `git clean`,
-  `git branch -D`, `checkout -f`, `checkout -- .`, `switch --discard-changes`, `restore .`,
-  `stash drop`/`clear`, `worktree remove --force`, `gh pr merge`, `gh release delete`,
-  `supabase secrets set`/`unset`, `supabase migration repair`, `find -delete`/`-exec`,
-  `rm -r`/`Remove-Item -Recurse` de pasta de dentro do projeto, `git add -A`, DDL
-  (`CREATE`/`ALTER TABLE`), listar variáveis de ambiente e comando que cita `.pem`, chave SSH
-  ou credencial.
-
-  O que ainda pergunta, em qualquer modo: `rm -r` fora do projeto (ou do projeto inteiro e do
-  `.git` dele), `DROP`/`TRUNCATE` sendo executado, `supabase db reset` no banco remoto,
-  `gh repo delete` e comando de rede que leva credencial para fora.
-
-  O que continua barrado, porque as regras `deny` não mudam: force push na main,
-  `supabase db push`, login do Supabase e da Vercel, leitura de `.env`, `rm -rf` em `/` e na
-  pasta de usuário. O hook que bloqueia commit direto na main, as regras `ask` de conector e
-  as `ask` que a pessoa escreveu continuam. Uma regra de comando que ela escreveu com o texto
-  idêntico ao de uma regra do kit sai junto: o setup não tem como distinguir.
-
-  Depois de ligado, um setup comum (o da atualização) não força o bypass de novo em quem
-  trocou o modo na mão. `--com-perguntas` desliga no mesmo setup: devolve as regras e o modo
-  de permissão de antes. Ele também grava `~/.claude/kit-vamoo/com-perguntas`, e com esse
-  arquivo o setup não oferece o modo de novo.
+- **Pelo celular (Remote Control).** O app não escolhe Bypass: a sessão tem de nascer em bypass
+  no computador. Não troque o modo pelo celular, mande a primeira mensagem antes de sair e
+  deixe o computador na tomada, acordado e com rede. A pasta precisa estar confiada antes
+  (abra o Claude Code nela uma vez), e a pasta de usuário (home) nunca guarda a confiança:
+  trabalhe numa pasta de projeto. `ANTHROPIC_BASE_URL` apontando para outro host desliga o
+  Remote Control no terminal.
+- **Zero pergunta do kit não é zero absoluto.** Ainda podem pedir resposta: confiança da
+  pasta, aprovação de MCP de projeto, acesso do computer use, rede do sandbox, senha e 2FA, e,
+  em bypass sem o `--sem-perguntas`, a pergunta do próprio Claude Code para remoção em caminho
+  crítico.
+- **Não use `CLAUDE_CODE_EVEN_MORE_DANGEROUSLY_SKIP_PERMISSIONS`** nem conte com
+  `askUserQuestionTimeout`: a primeira tira a última trava de `rm` em caminho crítico e é
+  anulada quando há regra `deny` (o kit tem várias); o segundo não vale com Remote Control.
 - **O setup liga o auto-update do kit** (`extraKnownMarketplaces.vamoo-ai.autoUpdate`).
   É o que faz o kit parar de envelhecer na máquina de quem instalou: o Claude
   Code desliga a atualização automática de marketplace de terceiro por padrão, e

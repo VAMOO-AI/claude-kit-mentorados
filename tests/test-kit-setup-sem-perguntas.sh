@@ -7,14 +7,15 @@
 # as do kit: o ask é união, e o setup roda de novo a cada versão marcada com `setup`. O
 # test-merge-settings.sh prova a regra do merge sozinha; este roda o kit-setup.sh de ponta a
 # ponta, com o template de verdade:
-#   (a) setup comum: as regras ask de comando do kit entram e nenhum marcador é gravado;
+#   (a) --com-perguntas traz as regras ask de comando do kit; o setup comum, em quem já as
+#       tinha, tira todas; nenhum marcador é gravado sem pedido; quem fica no Manual as mantém;
 #   (b) --sem-perguntas na mesma máquina: o modo de permissão vira bypassPermissions, as regras
 #       de comando do kit saem, a que a pessoa escreveu e a de conector ficam, o deny não muda,
 #       e a saída diz o que deixa de pedir confirmação, o que ainda pergunta, o que continua
 #       barrado e o que falta fazer no app de desktop;
 #   (c) o setup seguinte, sem opção, mantém o modo (é o caso da atualização);
-#   (d) --com-perguntas devolve as regras e o modo de antes, tira o marcador e registra o "não"
-#       em kit-vamoo/com-perguntas, que sai quando a pessoa liga o modo;
+#   (d) --com-perguntas devolve as regras e o modo de antes, tira o marcador sem-perguntas e
+#       grava kit-vamoo/com-perguntas, que sai quando a pessoa liga o modo;
 #   (e) --dry-run não grava marcador nem mexe no settings; as duas opções juntas saem com 2;
 #   (f) quem troca o modo na mão depois de ligar não é forçado de volta num setup comum;
 #   (g) marcador da 0.93.0 (sem a linha modo=bypass) migra para o bypass uma vez;
@@ -81,21 +82,44 @@ diz() { # diz <home> <texto fixo> <descrição>
   if grep -qF -- "$2" "$1.log"; then ok "$3"; else falha "$3 — a saída não tem: $2"; fi
 }
 
-echo "== (a) setup comum: as regras ask de comando do kit entram =="
+echo "== (a) quem já tinha as asks perde no setup comum, e o --com-perguntas as traz de volta =="
 A="$TMP/a"; mkdir -p "$A/.claude"
 cat > "$A/.claude/settings.json" <<'JSON'
 { "permissions": { "defaultMode": "auto",
     "ask": ["Bash(meu-deploy-perigoso *)", "mcp__meu-conector__enviar"],
     "deny": ["Bash(meu-deny:*)"] } }
 JSON
-roda_setup "$A" || falha "setup saiu com erro: $(tail -5 "$A.log")"
+roda_setup "$A" --com-perguntas || falha "setup --com-perguntas saiu com erro: $(tail -5 "$A.log")"
 N_CMD="$(conta "$A" '(p.ask || []).filter(cmd).length')"
 N_DENY="$(conta "$A" '(p.deny || []).length')"
 DENY_A="$(conta "$A" 'JSON.stringify(p.deny)')"
-[ "$N_CMD" -gt 100 ] && ok "o template traz as regras ask de comando ($N_CMD com a da pessoa)" \
+[ "$N_CMD" -gt 100 ] && ok "o --com-perguntas traz as regras ask de comando ($N_CMD com a da pessoa)" \
   || falha "esperava mais de 100 regras ask de comando, veio $N_CMD"
-[ ! -e "$A/$MARCA" ] && ok "sem a opção, nenhum marcador é gravado" || falha "o setup comum gravou o marcador"
-grep -q 'sem perguntas' "$A.log" && falha "o setup comum fala do modo sem perguntas" || ok "o setup comum não fala do modo"
+# Máquina de quem instalou antes: tem as asks e nenhum marcador.
+rm -f "$A/$NAO"
+roda_setup "$A" || falha "setup comum saiu com erro: $(tail -5 "$A.log")"
+igual "setup comum: só a ask de comando da pessoa sobra" "$(conta "$A" 'JSON.stringify((p.ask || []).filter(cmd))')" '["Bash(meu-deploy-perigoso *)"]'
+igual "…a de conector fica" "$(conta "$A" '(p.ask || []).includes("mcp__meu-conector__enviar")')" 'true'
+igual "…o deny não muda" "$(conta "$A" 'JSON.stringify(p.deny)')" "$DENY_A"
+igual "…e o modo continua auto" "$(conta "$A" 'p.defaultMode')" 'auto'
+[ ! -e "$A/$MARCA" ] && [ ! -e "$A/$NAO" ] && ok "sem a opção, nenhum marcador é gravado" || falha "o setup comum gravou marcador"
+grep -q 'Modo sem perguntas LIGADO' "$A.log" && falha "o setup comum anuncia o bypass" || ok "o setup comum não anuncia o bypass"
+for t in 'o kit não pergunta nada' 'DROP' 'fora do projeto' 'gh repo delete' 'sem aviso' 'Negado' '.env' 'db push' 'supabase link' 'chave SSH' '.pem' 'credenciais' 'desktop-commander' '--com-perguntas' 'CAREFUL_ON=1'; do
+  diz "$A" "$t" "o setup comum diz: $t"
+done
+
+# Sem o Auto a sessão abre em Manual, já sem as asks: o allow do kit liberaria push calado.
+AVISO_SEM_AUTO='Sem o Auto na sua conta ou no modelo, rode o setup com --com-perguntas'
+diz "$A" "$AVISO_SEM_AUTO" "o setup comum diz o que fazer sem o Auto"
+
+A2="$TMP/a2"; mkdir -p "$A2/.claude/kit-vamoo"
+echo '{ "permissions": { "defaultMode": "default" } }' > "$A2/.claude/settings.json"
+: > "$A2/.claude/kit-vamoo/manter-modo-manual"
+roda_setup "$A2" || falha "setup no Manual saiu com erro: $(tail -5 "$A2.log")"
+igual "quem fica no Manual mantém as asks do kit" "$(conta "$A2" '(p.ask || []).filter(cmd).length')" "$((N_CMD - 1))"
+diz "$A2" 'mantive as regras ask de comando do kit' "…e a saída diz por quê"
+grep -qF -- "$AVISO_SEM_AUTO" "$A2.log" && falha "com as asks mantidas, manda rodar --com-perguntas" || ok "com as asks mantidas, não manda rodar --com-perguntas"
+grep -q 'o kit não pergunta nada' "$A2.log" && ! grep -qF 'Em "default", o seu modo' "$A2.log" && falha "no Manual a saída só fala do zero pergunta" || ok "no Manual a saída diz que ali o kit pergunta"
 
 echo "== (b) --sem-perguntas: as de comando do kit saem, o resto fica =="
 roda_setup "$A" --sem-perguntas || falha "setup --sem-perguntas saiu com erro: $(tail -5 "$A.log")"
@@ -112,14 +136,12 @@ diz "$A" 'Modo sem perguntas LIGADO' "a saída diz que o modo está ligado"
 for t in 'bypassPermissions' 'Ignorar permissões' 'Allow bypass permissions mode' 'seletor'; do
   diz "$A" "$t" "diz o que falta no app de desktop: $t"
 done
-for t in 'fora do projeto' 'DROP' 'db reset' 'gh repo delete'; do
-  diz "$A" "$t" "diz o que ainda pergunta: $t"
+for t in 'fora do projeto' 'DROP' 'db reset' 'gh repo delete' 'sem aviso'; do
+  diz "$A" "$t" "diz o que roda sem aviso: $t"
 done
-for t in 'push --force' 'checkout -f' 'restore .' 'stash drop' 'supabase secrets set' 'migration repair' '.pem'; do
-  diz "$A" "$t" "diz que deixa de pedir confirmação: $t"
-done
-for t in 'force push na main' 'db push' 'login' '.env'; do
-  diz "$A" "$t" "diz o que continua barrado: $t"
+grep -qi 'ainda pergunta' "$A.log" && falha "a saída ainda promete pergunta no modo sem perguntas" || ok "não promete pergunta no modo sem perguntas"
+for t in 'force push na main' 'db push' 'login' '.env' 'credencial para fora'; do
+  diz "$A" "$t" "diz o que é negado: $t"
 done
 diz "$A" '--com-perguntas' "ensina a desligar"
 
@@ -141,8 +163,9 @@ igual "o modo de permissão volta ao de antes" "$(conta "$A" 'p.defaultMode')" '
 igual "o skip que o kit pôs sai" "$(topo "$A" 's.skipDangerousModePermissionPrompt === undefined')" 'true'
 igual "o deny continua o mesmo" "$(conta "$A" 'JSON.stringify(p.deny)')" "$DENY_A"
 roda_setup "$A"
+diz "$A" 'com-perguntas' "o setup seguinte diz que as perguntas estão ligadas"
 igual "o setup seguinte fica com as perguntas" "$(conta "$A" '(p.ask || []).filter(cmd).length')" "$N_CMD"
-[ -f "$A/$NAO" ] && ok "…e o não continua registrado" || falha "o setup seguinte apagou o registro do não"
+[ -f "$A/$NAO" ] && ok "…e o marcador com-perguntas continua" || falha "o setup seguinte apagou o com-perguntas"
 grep -q 'Modo sem perguntas LIGADO' "$A.log" && falha "desligado, a saída ainda diz LIGADO" || ok "desligado, a saída não diz LIGADO"
 
 echo "== (e) instalação nova, --dry-run e opções em conflito =="
@@ -203,6 +226,15 @@ roda_setup "$H" --sem-perguntas || falha "--sem-perguntas em H saiu com erro: $(
 roda_setup "$H" --com-perguntas || falha "--com-perguntas em H saiu com erro: $(tail -5 "$H.log")"
 igual "bypass que já era da pessoa fica depois do --com-perguntas" "$(conta "$H" 'p.defaultMode')" 'bypassPermissions'
 igual "…e o skip dela também" "$(topo "$H" 's.skipDangerousModePermissionPrompt')" 'true'
+
+echo "== (j) com-perguntas vence o sem-perguntas quando os dois existem =="
+J="$TMP/j"; mkdir -p "$J/.claude/kit-vamoo"
+echo '{ "permissions": { "defaultMode": "bypassPermissions" } }' > "$J/.claude/settings.json"
+printf 'modo=bypass\n' > "$J/$MARCA"; : > "$J/$NAO"
+roda_setup "$J" || falha "setup com os dois marcadores saiu com erro: $(tail -5 "$J.log")"
+igual "as asks de comando do kit ficam" "$(conta "$J" '(p.ask || []).filter(cmd).length')" "$((N_CMD - 1))"
+igual "…e o modo não é mexido" "$(conta "$J" 'p.defaultMode')" 'bypassPermissions'
+grep -q 'Modo sem perguntas LIGADO' "$J.log" && falha "anunciou sem perguntas com o com-perguntas presente" || ok "não anuncia o modo sem perguntas"
 
 echo "== (i) manter-modo-manual segura o modo =="
 I="$TMP/i"; mkdir -p "$I/.claude/kit-vamoo"
