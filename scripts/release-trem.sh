@@ -280,16 +280,21 @@ git -C "$DIR" commit -q -m "chore(release): $V ($lista)" || erro "commit do bump
 
 CORPO="$(git -C "$DIR" rev-parse --git-dir)/release-trem-$V.md"
 python3 - "$TMP" "$V" "$CORPO" $PRS <<'PY'
-import json, os, sys
+import json, os, re, sys
 tmp, v, saida = sys.argv[1:4]; prs = sys.argv[4:]
+replay = []
 l = [f"Release que junta {len(prs)} PR(s) já revisados num ciclo de CI só (scripts/release-trem.sh).", "", "**PRs incluídos:**"]
 for n in prs:
     d = json.load(open(os.path.join(tmp, f"pr-{n}.json")))
     l.append(f"- #{n} ({d['title']})")
+    # O validate do release roda o mesmo replay e só aceita a mudança declarada neste corpo.
+    m = re.search(r"(?ms)^## Divergências do replay\s*?\n(.*?)(?=^#{1,2}\s|^🤖|\Z)", (d.get("body") or "").replace("\r\n", "\n"))
+    if m: replay += [f"Do #{n}:", "", m.group(1).strip(), ""]
 l += ["", f"Versão {v} nos 5 lugares, com o CHANGELOG e o novidades montados do corpo de cada PR.", "",
       "Depois do merge, o workflow release fecha os PRs incluídos e apaga o branch deles",
       "(o squash do release não os fecha). Se ele falhar, rode à mão:", "```",
       "bash scripts/release-trem.sh --fechar <número deste PR>", "```", ""]
+if replay: l += ["## Divergências do replay", ""] + replay
 open(saida, "w", encoding="utf-8").write("\n".join(l))
 PY
 

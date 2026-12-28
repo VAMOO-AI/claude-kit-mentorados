@@ -439,7 +439,8 @@ jobs:
         # corpus aqui é o sintético de tests/corpus/; o real (seus transcripts) só roda na sua
         # máquina, com `bash scripts/replay-corpus.sh --base origin/main`, e no PR vão as
         # contagens. Mudança de decisão de propósito: seção "## Divergências do replay" no corpo
-        # do PR. Editar o corpo não dispara o CI: depois de editar, rode o job de novo.
+        # do PR. Editar o corpo não dispara o CI, e rodar o job de novo relê o corpo antigo: depois
+        # de editar, empurre um commit.
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.base_ref }}

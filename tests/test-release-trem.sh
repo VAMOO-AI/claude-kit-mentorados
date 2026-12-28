@@ -75,7 +75,7 @@ ramo_pr() {
 echo "== três PRs no trem =="
 R="$T/a"; novo_repo "$R"
 ramo_pr "$R" 11 onze.txt onze; ramo_pr "$R" 12 doze.txt doze; ramo_pr "$R" 13 treze.txt treze
-pr 11 OPEN "feat: onze" "$(printf 'Resumo.\n\n## Para o CHANGELOG\n### Adicionado\n- **onze**: novo.\n\n### Corrigido\n- onze conserta.\n\n## Para o novidades\nAgora tem o onze.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n')"
+pr 11 OPEN "feat: onze" "$(printf 'Resumo.\n\n## Para o CHANGELOG\n### Adicionado\n- **onze**: novo.\n\n### Corrigido\n- onze conserta.\n\n## Divergências do replay\nbloqueia → passa  cd x\n\n## Para o novidades\nAgora tem o onze.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n')"
 pr 12 OPEN "feat: doze" "$(printf '## Para o CHANGELOG\n- doze muda | com barra.\n\n## Para o novidades\no doze | mudou\nsetup\n')"
 pr 13 OPEN "feat: treze" "$(printf '## Para o CHANGELOG\n### Adicionado\n- treze também.\n\n## Teste\nnão é changelog\n')"
 : > "$FIX/falha-11"
@@ -101,6 +101,8 @@ check "novidades: 0.3.0 no topo, PRs juntos, '|' do texto trocado e setup no 3º
 check "nada foi enviado ao origin (main igual e sem branch release)" "$([ "$(git -C "$R/origin.git" rev-parse main)" = "$main_antes" ] && ! git -C "$R/origin.git" show-ref -q --verify refs/heads/release/0.3.0 && echo ok || echo fail)"
 check "o worktree ficou limpo, com o bump commitado" "$([ -z "$(git -C "$W" status --porcelain)" ] && git -C "$W" log -1 --format=%s | grep -q '^chore(release): 0.3.0 (#11 #12 #13)' && echo ok || echo fail)"
 corpo="$(git -C "$W" rev-parse --git-dir)/release-trem-0.3.0.md"
+check "o corpo leva as divergências do replay do PR que as declarou (sem elas o validate do release reprova)" \
+  "$([ "$(grep -c '^## Divergências do replay$' "$corpo")" = 1 ] && grep -A3 '^## Divergências do replay$' "$corpo" | grep -q '#11' && grep -q '^bloqueia → passa  cd x$' "$corpo" && echo ok || echo fail)"
 check "o corpo do PR lista os PRs e o --fechar de reserva" "$(grep -q '^- #12 (feat: doze)' "$corpo" && grep -q 'release-trem.sh --fechar' "$corpo" && echo ok || echo fail)"
 check "a saída diz que nada foi enviado e mostra o push" "$(grep -q 'Nada foi enviado' <<< "$out" && grep -q 'push -u origin release/0.3.0' <<< "$out" && echo ok || echo fail)"
 
