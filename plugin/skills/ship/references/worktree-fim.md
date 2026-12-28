@@ -22,8 +22,7 @@ Não troque a guarda do `headRefOid` por `git diff origin/main`: é a armadilha 
 2-base, e basta a `main` andar depois do squash para o diff sair não-vazio.
 
 - **Alguma guarda falhou** → não remova. Relatório: `worktree: mantido (motivo)`.
-- **Todas verdes, sem pedido de limpeza** → relatório: `worktree: removível (prova verde)`, e
-  pergunte.
+- **Todas verdes, sem pedido de limpeza** → relatório: `worktree: removível (prova verde)`.
 - **Todas verdes, com o pedido** (a pessoa disse "ship e limpa", ou o `CLAUDE.md` dela ou o
   `AGENTS.md`/`deploy.md` do projeto diz que a ship fecha o worktree) → remova via `ExitWorktree`
   com `action: "remove"`.

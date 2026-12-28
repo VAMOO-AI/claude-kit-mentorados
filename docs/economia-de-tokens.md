@@ -36,9 +36,9 @@ Não foi excesso de uso — foi a conversa acumulando peso.
    (aquele arquivo de 800 linhas lido há uma hora) continua sendo relido a
    cada passo; a sessão nova zera a conta, e seu `CLAUDE.md`, o `AGENTS.md`
    do projeto e a memória em `.context/memoria/` recuperam o contexto
-   necessário — barato. Evite o `/clear`:
-   no Claude Code desktop ele apaga o histórico da sessão, e a sessão nova
-   deixa a anterior guardada na lista pra você consultar.
+   necessário — barato. No app de desktop, evite o `/clear`: ele apaga o
+   histórico da sessão, e a sessão nova deixa a anterior guardada na lista pra
+   você consultar. No terminal ele serve: a anterior volta por `/resume`.
 
 2. **`/compact` quando o `ctx:` da barra ficar amarelo (~150k tokens).** Ele
    resume a conversa e libera espaço. Conte em número absoluto, não em %: com

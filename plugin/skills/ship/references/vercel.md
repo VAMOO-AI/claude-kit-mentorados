@@ -26,8 +26,8 @@ Nesta ordem:
 
    Sem production `success` do SHA, nada de loop em foreground: confira uma vez e deixe
    `Pendente`, ou rode um único `sleep 300; gh api …` (o primeiro comando acima) em `Bash` com
-   `run_in_background`. Se ainda não apareceu, `Pendente` no relatório e pergunte; não troque de
-   estratégia sozinho.
+   `run_in_background`. Se ainda não apareceu, `Pendente` no relatório; não troque de estratégia
+   sozinho.
 
    Sem `deploy.md`, faça essa mesma conferência antes dos itens 2 e 3: production com `success`
    do SHA quer dizer que a integração Git está deployando, e é só confirmar.
@@ -94,7 +94,7 @@ gh run list --workflow <arquivo do workflow> --branch <branch padrão> --commit 
 
 Confirme que `headSha` é o `DEPLOY_SHA`. Cada chamada do Bash começa sem as variáveis da anterior:
 os valores vão por extenso. Espere em background, **só o workflow de deploy** (no CI do PR é o
-`gh pr checks --watch --fail-fast` do 2b):
+`espera-ci.sh` do 2b):
 
 ```bash
 gh run watch <RUN_ID> --exit-status > /tmp/deploy-<RUN_ID>.log 2>&1
