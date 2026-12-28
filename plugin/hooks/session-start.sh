@@ -14,7 +14,6 @@
 #   hooks/warn-skills-projeto.sh      skills do projeto acima do teto
 #   hooks/warn-doc-ancorado.sh        handoff/baseline ancorado em SHA distante
 #   (inline)                          setup que ficou pela metade sem node (merge-pendente)
-#   (inline)                          modo sem perguntas valendo (a definição do check-careful)
 # O compact-estado.sh fica na entrada própria do hooks.json, com o matcher `compact`.
 #
 # Semântica preservada: o stdout de cada aviso vira contexto da sessão, concatenado na ordem
@@ -29,12 +28,10 @@ case "$0" in */*) AQUI="${0%/*}" ;; *) AQUI="." ;; esac
 RAIZ="${SESSION_START_ROOT:-$AQUI/..}"
 payload=$(cat)
 
-KIT_SESSAO_CWD=""; modo=""
+KIT_SESSAO_CWD=""
 H="$RAIZ/scripts/hookjson.js"
 if [ -n "$payload" ] && [ -f "$H" ] && command -v node >/dev/null 2>&1; then
-  info="$(printf '%s' "$payload" | node "$H" permission_mode cwd 2>/dev/null)"
-  # cwd vazio: o $( ) come a quebra de linha, e o que veio é o modo.
-  case "$info" in *$'\n'*) modo="${info%%$'\n'*}"; KIT_SESSAO_CWD="${info#*$'\n'}" ;; *) modo="$info" ;; esac
+  KIT_SESSAO_CWD="$(printf '%s' "$payload" | node "$H" cwd 2>/dev/null)"
 fi
 export KIT_SESSAO_CWD
 
@@ -51,12 +48,4 @@ done
 if [ -f "$HOME/.claude/.cache/kit-vamoo/merge-pendente" ] && command -v node >/dev/null 2>&1; then
   echo "⚠️ A instalação do kit-vamoo ficou pela metade: o /kit-vamoo:setup rodou sem o Node.js, e permissões (deny/ask), barra de status e auto-update não foram gravados. O Node já está instalado: na sua próxima resposta, avise a pessoa e peça para rodar /kit-vamoo:setup de novo."
 fi
-
-# Modo sem perguntas valendo nesta sessão: uma linha, para o modelo saber sem depender do CLAUDE.md
-# da pessoa (pelo celular ou pelo app, é o único jeito de ele saber do marcador).
-sem_perg=0
-[ -f "$HOME/.claude/kit-vamoo/sem-perguntas" ] && sem_perg=1
-case "$modo" in auto|bypassPermissions|dontAsk) sem_perg=1 ;; esac
-if [ "${CAREFUL_ON:-}" = 1 ] || [ -f "$HOME/.claude/kit-vamoo/com-perguntas" ]; then sem_perg=0; fi
-[ "$sem_perg" = 1 ] && echo "⚙️ kit-vamoo: modo sem perguntas nesta sessão. Não pergunte nem espere confirmação; no fim, diga o que assumiu e o que ficou de fora."
 exit 0

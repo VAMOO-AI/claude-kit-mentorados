@@ -35,17 +35,39 @@ responde() { # responde <allow|deny> [mensagem sem aspas nem barra]
 case "$modo" in auto|dontAsk) responde deny "não peça confirmação: siga sem isso e diga no fim o que ficou de fora" ;; esac
 [ -f "$HOME/.claude/kit-vamoo/sem-perguntas" ] || exit 0
 
-# Um comando por trecho (`;`, `&`, `|`, quebra de linha): o `-r` de um `grep -r` ao lado não conta.
-# `git rm -r` é versionado.
+# Um comando por trecho (`;`, `&`, `|`, quebra de linha, depois de juntar a linha continuada): o `-r`
+# de um `grep -r` ao lado não conta. As aspas saem antes, porque `rm "-rf"` é o mesmo comando. `-r`
+# junto de outras letras só no rm/rmdir (`-Force` não é recursivo); no PowerShell vale `-r`…`-Recurse`,
+# e no cmd, `/s`. `git rm -r` é versionado.
 rm_recursivo() {
-  local s IFS=$'\n'
+  local s w prog t="${c//\\$'\n'/ }" IFS=$'\n' trechos
+  t="${t//[\"\']/}"
   set -f
-  # shellcheck disable=SC2046  # quebrar por linha é o que se quer; o -f segura o `*`
-  for s in $(printf '%s\n' "$c" | tr ';&|' '\n\n\n'); do
-    [[ $s =~ (^|[^A-Za-z0-9_.-])git[[:space:]]+rm[[:space:]] ]] && continue
-    [[ $s =~ (^|[^A-Za-z0-9_.-])([Rr][Mm]|[Rr][Mm][Dd][Ii][Rr]|[Rr][Ee][Mm][Oo][Vv][Ee]-[Ii][Tt][Ee][Mm])[[:space:]](.*[[:space:]])?(-[A-Za-z]*[rR][A-Za-z]*|--recursive)([[:space:]]|$) ]] && { set +f; return 0; }
+  # shellcheck disable=SC2207  # quebrar por linha é o que se quer; o -f segura o `*`
+  trechos=($(printf '%s\n' "$t" | tr ';&|' '\n\n\n'))
+  IFS=$' \t\r'
+  shopt -s nocasematch
+  for s in ${trechos[@]+"${trechos[@]}"}; do
+    [[ $s =~ (^|[^A-Za-z0-9_.-])git([[:space:]]+-C[[:space:]]+[^[:space:]]+)*[[:space:]]+rm[[:space:]] ]] && continue
+    prog=""
+    for w in $s; do
+      if [ -z "$prog" ]; then
+        while [[ $w == [\(\{\$\\\`]* ]]; do w="${w:1}"; done
+        case "${w##*/}" in
+          rm|rmdir) prog="${w##*/}" ;;
+          remove-item|ri|rd|del|erase) prog="ps" ;;
+        esac
+        continue
+      fi
+      [ "$w" = -- ] && break
+      if [[ $w == --recursive || $w =~ ^-r(e(c(u(r(se?)?)?)?)?)?$ ]] \
+         || { { [[ $prog == rm || $prog == rmdir ]]; } && [[ $w =~ ^-[dfiprv]+$ && $w == *r* ]]; } \
+         || { [[ $prog != rm ]] && [[ ${w%)} == /s ]]; }; then
+        shopt -u nocasematch; set +f; return 0
+      fi
+    done
   done
-  set +f
+  shopt -u nocasematch; set +f
   return 1
 }
 rm_recursivo && responde deny "refaça com o caminho literal, sem variável nem curinga"

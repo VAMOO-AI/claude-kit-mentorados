@@ -101,26 +101,5 @@ case "$out" in *"1 commit(s) atrás"*) ok "o aviso de branch atrás do upstream 
 case "$out" in *"doc ancorado em SHA distante"*) ok "o aviso de doc ancorado chega" ;; *) falha "sem o aviso de doc ancorado (out=$out)" ;; esac
 case "$out" in *"atrás de origin/main"*"doc ancorado"*) ok "na ordem da lista" ;; *) falha "fora de ordem (out=$out)" ;; esac
 
-echo "== modo sem perguntas: um aviso curto na abertura, só quando o modo vale =="
-R="$(raiz "$TMP/r5")"
-modo_out() { # modo_out <home> <permission_mode> [CAREFUL_ON]
-  M="$2" node -e 'process.stdout.write(JSON.stringify({session_id:"s1",hook_event_name:"SessionStart",permission_mode:process.env.M||undefined,cwd:"/x"}))' \
-    | ( cd "$TMP" && HOME="$1" CAREFUL_ON="${3:-}" SESSION_START_ROOT="$R" bash "$HOOK" 2>&1 )
-}
-H0="$TMP/h0"; H1="$TMP/h1"; H2="$TMP/h2"; mkdir -p "$H0" "$H1/.claude/kit-vamoo" "$H2/.claude/kit-vamoo"
-: > "$H1/.claude/kit-vamoo/sem-perguntas"; : > "$H2/.claude/kit-vamoo/sem-perguntas"; : > "$H2/.claude/kit-vamoo/com-perguntas"
-AVISO="kit-vamoo: modo sem perguntas"
-tem_aviso() { case "$2" in *"$AVISO"*) ok "$1" ;; *) falha "$1 (saída: $2)" ;; esac; }
-tem_aviso "marcador sem-perguntas, sem permission_mode no payload" "$(modo_out "$H1" "")"
-tem_aviso "marcador sem-perguntas em default" "$(modo_out "$H1" default)"
-for m in auto bypassPermissions dontAsk; do tem_aviso "sem marcador, modo $m" "$(modo_out "$H0" "$m")"; done
-igual "" "$(modo_out "$H0" default)"     "sem marcador em default: calado"
-igual "" "$(modo_out "$H0" "")"          "sem marcador e sem modo: calado"
-igual "" "$(modo_out "$H2" auto)"        "com-perguntas: calado"
-igual "" "$(modo_out "$H1" auto 1)"      "CAREFUL_ON=1: calado"
-tem_aviso "payload com o modo e sem cwd" "$(printf '{"permission_mode":"auto"}' | ( cd "$TMP" && HOME="$H0" SESSION_START_ROOT="$R" bash "$HOOK" 2>&1 ))"
-n="$(modo_out "$H1" auto | wc -l | tr -d ' ')"
-igual 1 "$n" "o aviso é uma linha só"
-
 echo
 if [ "$falhas" -eq 0 ]; then echo "tudo verde"; else echo "$falhas falha(s)"; exit 1; fi

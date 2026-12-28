@@ -63,6 +63,17 @@ caso deny "$SEM" acceptEdits       "rm -r na linha de baixo"  $'echo a\nrm -rf /
 caso deny "$SEM" acceptEdits       "xargs rm -rf"             'find . -name x | xargs rm -rf'
 caso deny "$SEM" acceptEdits       "PowerShell Remove-Item -Recurse" 'Remove-Item -Recurse -Force $alvo' PowerShell
 caso deny "$SEM" acceptEdits       "PowerShell rmdir -r"      'rmdir -r pasta' PowerShell
+caso deny "$SEM" acceptEdits       "linha continuada com barra" $'rm \\\n -rf "$X"'
+caso deny "$SEM" acceptEdits       "opção entre aspas"        'rm "-rf" $X'
+caso deny "$SEM" acceptEdits       "PowerShell ri -Recurse"   'ri -Recurse C:\x' PowerShell
+caso deny "$SEM" acceptEdits       "PowerShell del -Recurse"  'del -Recurse pasta' PowerShell
+caso deny "$SEM" acceptEdits       "cmd rd /s /q"             'rd /s /q C:\x' PowerShell
+caso deny "$SEM" acceptEdits       "cmd erase /s"             'erase /S pasta' PowerShell
+caso deny "$SEM" acceptEdits       "Remove-Item -r"           'Remove-Item -r pasta' PowerShell
+caso allow "$SEM" acceptEdits      "Remove-Item -Force não é recursivo" 'Remove-Item -Force x' PowerShell
+caso allow "$SEM" acceptEdits      "rm -Force do PowerShell não é recursivo" 'rm -Force x' PowerShell
+caso allow "$SEM" acceptEdits      "git -C <dir> rm -r é versionado" 'git -C /x rm -r a'
+caso allow "$SEM" acceptEdits      "-r depois de -- é nome de arquivo" 'rm -f -- -r'
 echo "== sem o marcador, fora do auto: calado =="
 for m in default acceptEdits plan bypassPermissions; do
   caso calado "$NADA" "$m" "não decide"              'git push --force origin feat/x'

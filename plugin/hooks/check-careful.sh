@@ -53,8 +53,17 @@
 #     find que apaga) passa calado e fica no decisoes.tsv como `passou`;
 #   • só são negados ler ou imprimir um `.env` e mandar credencial pela rede. A mensagem diz a
 #     saída: CAREFUL_OFF=1 na frente, quando o usuário pediu exatamente aquilo.
+# Passam de propósito ou por limite do leitor, e o deny não promete cobrir: corpo de heredoc (`bash <<EOF`
+# com `cat .env`), segredo guardado em variável e usado depois (`X=$(cat .env); curl -d "$X"`) e a captura
+# numa variável sem rede no mesmo trecho.
 # Fora dele (default, acceptEdits, plan sem o marcador) o hook pergunta, como sempre.
 # A suíte liga e desliga o marcador por CHECK_CAREFUL_SEM_PERGUNTAS (1/0).
+#
+# No modo sem pergunta o `.env` entre aspas só é absolvido para quem procura ou guarda texto (grep, rg,
+# jq, yq, git grep e commit, gh, echo, printf), e nunca com `$(` ou crase entre aspas nem quando o trecho
+# entre aspas é um caminho. Quem executa o que recebe (bash -c, eval, python, node, ssh, docker exec,
+# pwsh -c…) é negado. O comando de rede só passa para o bloco de rede quando é o programa do trecho (ou
+# é texto citado, sem executor no comando) e não há `$(`, crase ou `<(` com `.env` dentro.
 #
 # No modo sem pergunta a regra de rede + credencial só conta com o comando de rede em POSIÇÃO DE
 # COMANDO, porque ali o resultado é negar: `curl -d @.env` citado numa lista de casos de teste, em
@@ -537,26 +546,44 @@ SEGREDO='(^|[^A-Za-z0-9_])\.env(\.[A-Za-z0-9_-]+)*($|[^A-Za-z0-9_.-])|[A-Za-z0-9
 PUBLICO='\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|1password)|(process|import\.meta|Deno)\.env|>'
 CONTA='^[[:space:]]*([^[:space:]]*/)?(grep|rg)[[:space:]]+(.*[[:space:]])?-[a-zA-Z]*[cqlL][a-zA-Z]*([[:space:]]|$)'
 NAO_MOSTRA='^[[:space:]]*(/[^[:space:]]*/(test|\[|ls|stat)|test|\[|\[\[|ls|stat|echo|printf|touch|chmod|git[[:space:]]+(check-ignore|ls-files|commit|rm[[:space:]]+--cached)|gh[[:space:]]+(pr|issue)[[:space:]]+(create|comment|edit))([[:space:]]|$)'
+# Peças do modo sem pergunta (cabeçalho). ANTES: o que pode vir na frente do programa do trecho.
+ANTES='[({[:space:]]*((sudo([[:space:]]+-[A-Za-z]+([[:space:]]+[a-z_][a-z0-9_-]*)?)*|command|rtk|time|nohup|nice|exec|env|then|do|else|elif|if|while|until|!|\{|xargs|timeout[[:space:]]+[0-9]+[smh]?|[A-Za-z_][A-Za-z0-9_]*=("[^"$`]*"|'\''[^'\'']*'\''|[^[:space:]"'\''$`]*))[[:space:]]+)*'
+SO_TEXTO="^$ANTES"'([^[:space:]]*/)?([ef]?grep|rg|jq|yq|git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+(grep|commit)|gh|echo|printf)[[:space:]]'
+SUBST_ASPAS='"[^"]*(\$\(|`)[^"]*"'
+CAMINHO_ASPAS='["'\'']([A-Za-z]:\\|[^"'\'']*/)[^"'\'']*\.env(\.[A-Za-z0-9_-]+)*["'\'']'
+REDE='(^|[^A-Za-z0-9_])(curl|wget|ncat|nc|scp|rsync)([^A-Za-z0-9_]|$)'
+PROG_REDE="^$ANTES"'([^[:space:]"'\'']*/)?(curl|wget|ncat|nc|scp|rsync)(\.exe)?([[:space:]]|$)'
+REDE_CITADA='["'\''][[:space:]]*(curl|wget|ncat|nc|scp|rsync)[[:space:]]'
+EXECUTA='(^|[[:space:];&|(])((ba|z|da)?sh[[:space:]]+-[A-Za-z]*c|eval|(python[0-9.]*|node|perl|ruby)[[:space:]]+-[A-Za-z]*[ce]|ssh|docker|su|powershell(\.exe)?|pwsh)[[:space:]]'
+SUBST_ENV='(\$\(|`|<\().*\.env'
 barra_env() { # barra_env <trecho> [y]: 0 = o trecho lê ou manda um .env. y: comando de texto que o leitor já separou
   local limpo="$1" sem_aspas
   [[ $limpo =~ $SEGREDO ]] || return 1   # sem processo: comando de mil linhas abria milhares
   [[ $limpo =~ $PUBLICO ]] && limpo=$(printf '%s' "$limpo" | sed -E 's/\.env(\.[A-Za-z0-9_-]+)*\.(example|sample|template|1password)//g; s/(process|import\.meta|Deno)\.env//g; s/>>?[[:space:]]*[^[:space:]]+//g')
   [[ $limpo =~ $SEGREDO ]] || return 1
-  # No modo sem pergunta (que nega), `.env` entre aspas que não é caminho não conta (0.120.1):
-  # filtro do jq/yq ou do `--jq` (`.env.X` é a chave env do JSON) e texto entre aspas com
-  # espaço ou metacaractere de regex (padrão do grep). Caminho de arquivo raramente vem entre
-  # aspas, e `jq . .env.local` / `grep 'X Y' .env.local` continuam negados pelo caminho solto.
-  # atalho: caminho de .env entre aspas com espaço passa no sem pergunta; revisitar se aparecer no ledger de ask.
-  if [ "$sem_perg" = 1 ] && [ "${2:-}" != y ] && [[ $limpo == *[\"\']* ]]; then
+  # No modo sem pergunta (que nega), o texto entre aspas de quem só procura ou guarda texto não conta:
+  # filtro do jq/yq ou do `--jq` (`.env.X` é a chave env do JSON), padrão do grep, mensagem. Nos outros
+  # programas as aspas podem ser o comando que roda ou o arquivo que se abre, e a regra vale inteira.
+  if [ "$sem_perg" = 1 ] && [ "${2:-}" != y ] && [[ $limpo == *[\"\']* ]] && [[ $limpo =~ $SO_TEXTO ]] \
+     && ! [[ $limpo =~ $SUBST_ASPAS ]] && ! [[ $limpo =~ $CAMINHO_ASPAS ]]; then
     sem_aspas=$(printf '%s' "$limpo" | sed -E "s/'[^']*[][[:space:]^\$*|\\\\(){}+?][^']*'//g; s/\"[^\"]*[][[:space:]^*|\\\\(){}+?][^\"]*\"//g")
     if [[ $sem_aspas =~ ^[[:space:]]*([^[:space:]]*/)?(jq|yq)[[:space:]] ]] || [[ $sem_aspas == *--jq* ]]; then
       sem_aspas=$(printf '%s' "$sem_aspas" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")
     fi
     [[ $sem_aspas =~ $SEGREDO ]] || return 1
   fi
-  # No modo sem pergunta, comando de rede com .env fica com o bloco de rede lá embaixo (que
-  # nega se a credencial vai para terceiro e cala na cópia local e no --exclude).
-  [ "$sem_perg" = 1 ] && [ "${2:-}" != y ] && [[ $limpo =~ (^|[^A-Za-z0-9_])(curl|wget|ncat|nc|scp|rsync)([^A-Za-z0-9_]|$) ]] && return 1
+  # No modo sem pergunta, o comando de rede com .env fica com o bloco de rede lá embaixo (que nega se a
+  # credencial vai para terceiro e cala na cópia local e no --exclude). Aquele bloco corta em `$(`: com
+  # .env dentro de substituição, ou com outro programa na frente, quem decide é a regra daqui.
+  local rede=0
+  if [ "$sem_perg" = 1 ] && [[ $limpo =~ $REDE ]]; then
+    rede=1
+    if [ "${2:-}" != y ] && ! [[ $limpo =~ $SUBST_ENV ]]; then
+      [[ $limpo =~ $PROG_REDE ]] && return 1
+      # Citado em lista ou mensagem: o .env vem depois do nome, e nada no comando executa texto.
+      [[ $limpo =~ $REDE_CITADA ]] && ! [[ ${limpo%%"${BASH_REMATCH[0]}"*} =~ $SEGREDO ]] && ! [[ $c_hd =~ $EXECUTA ]] && return 1
+    fi
+  fi
   [[ $limpo =~ ^[[:space:]]*((bash|sh)[[:space:]]+)?[\"\']?[^[:space:]]*env-tem-chave\.sh[\"\']?([[:space:]]|$) ]] && return 1
   # Meio-termo (decisão do Ruan na F4 do núcleo único): quem só CARREGA o segredo no ambiente,
   # sem ele chegar ao contexto, passa. `source`/`.`, `--env-file`, a captura numa variável
@@ -564,7 +591,7 @@ barra_env() { # barra_env <trecho> [y]: 0 = o trecho lê ou manda um .env. y: co
   # continua perguntando: `echo $(cat .env)`, `cat`, `grep` sem -c, rede com credencial.
   [[ $limpo =~ ^[[:space:]]*(source|\.)[[:space:]] ]] && return 1
   [[ $limpo == *--env-file* ]] && return 1
-  [[ $limpo =~ ^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=\$\( ]] && return 1
+  [ "$rede" = 0 ] && [[ $limpo =~ ^[[:space:]]*(export[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=\$\( ]] && return 1
   [[ $limpo =~ ^[[:space:]]*env[[:space:]]+\$\( ]] && return 1
   # Operação de arquivo (copiar, mover, apagar, ligar) não imprime o conteúdo.
   [[ $limpo =~ ^[[:space:]]*(cp|mv|rm|ln|install|unlink)[[:space:]] ]] && return 1

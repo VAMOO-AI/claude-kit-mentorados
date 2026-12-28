@@ -207,6 +207,29 @@ espera_rc 0 "$rc" "bug no primeiro hook: a cadeia sai 0"
 tem 'seguinte-rodou' "$(json hookSpecificOutput.additionalContext)" "o hook seguinte roda e chega ao modelo"
 
 echo
+echo "== modo sem perguntas: uma linha ao modelo, uma vez por sessão =="
+# O payload de SessionStart não traz permission_mode (capturado na 2.1.358); o de UserPromptSubmit traz.
+AVISO="kit-vamoo: modo sem perguntas"
+prompt() { # prompt <home> <sid> <modo> [CAREFUL_ON]
+  printf '{"session_id":"%s","cwd":"%s","transcript_path":"%s","permission_mode":"%s","hook_event_name":"UserPromptSubmit","prompt":"oi \\"permission_mode\\":\\"auto\\""}' "$2" "$REPO" "$TMP/vazio.jsonl" "$3" \
+    | HOME="$1" CAREFUL_ON="${4:-}" "$BASH_BIN" "$HOOK" 2>&1
+}
+: > "$TMP/vazio.jsonl"
+H0="$TMP/h0"; H1="$TMP/h1"; H2="$TMP/h2"; mkdir -p "$H0" "$H1/.claude/kit-vamoo" "$H2/.claude/kit-vamoo"
+: > "$H1/.claude/kit-vamoo/sem-perguntas"; : > "$H2/.claude/kit-vamoo/sem-perguntas"; : > "$H2/.claude/kit-vamoo/com-perguntas"
+for m in auto bypassPermissions dontAsk; do
+  tem "$AVISO" "$(prompt "$H0" "m-$m" "$m")" "sem marcador, modo $m: avisa"
+done
+tem "$AVISO" "$(prompt "$H1" m1 default)" "marcador em default: avisa"
+igual "" "$(prompt "$H1" m1 default)" "segundo prompt da mesma sessão: calado"
+tem "$AVISO" "$(prompt "$H1" m2 default)" "sessão nova: avisa de novo"
+igual "" "$(prompt "$H0" m3 default)" "sem marcador em default: calado (o texto do prompt não conta)"
+tem "$AVISO" "$(prompt "$H0" m3 auto)" "a sessão que passou para auto é avisada"
+igual "" "$(prompt "$H2" m4 auto)" "com-perguntas: calado"
+igual "" "$(prompt "$H1" m5 auto 1)" "CAREFUL_ON=1: calado"
+igual 1 "$(prompt "$H1" m6 auto | wc -l | tr -d ' ')" "o aviso é uma linha só"
+
+echo
 echo "== fail-open =="
 rc=$(printf '' | bash "$HOOK" >/dev/null 2>&1; echo $?)
 espera_rc 0 "$rc" "payload vazio sai 0"
