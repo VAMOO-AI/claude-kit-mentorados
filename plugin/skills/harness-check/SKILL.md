@@ -106,8 +106,8 @@ Skill que você só chama na mão sai da listagem com `"skillOverrides": {"minha
 
 Em ordem de impacto medido:
 
-1. **Sessão-maratona.** Sessão nova ao trocar de assunto (não `/clear`, que apaga o
-   histórico) e `/compact` por volta de 150K: em janela de 1M o auto-compact só age perto
+1. **Sessão-maratona.** Sessão nova ao trocar de assunto (no app, não `/clear`, que
+   apaga o histórico; no terminal ele volta por `/resume`) e `/compact` por volta de 300K: em janela de 1M o auto-compact só age perto
    do teto, e aí custa 100–200K tokens de uma vez.
 2. **Modelo caro como padrão.** Modelo que você não escolheu no `ccusage daily` quase
    sempre vem de subagente ou da barra de status.
