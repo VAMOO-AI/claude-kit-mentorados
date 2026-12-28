@@ -10,6 +10,45 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.125.0] — 2026-12-28
+
+### Adicionado
+
+- **`permission-request.sh`** (PermissionRequest) e **`pergunta-em-auto.sh`** (PreToolUse de `AskUserQuestion`): respondem no modo sem pergunta.
+- **`kit-setup.sh`**: aviso para Claude Code anterior à 2.1.354.
+- **`merge-settings.js`**: `--sem-ask-de-comando=fora-do-manual` e aviso de `ANTHROPIC_BASE_URL` (no settings ou no shell, sem imprimir o valor).
+- **`scripts/espera-ci.sh`**: espera o CI do PR ou do commit, sai no primeiro vermelho e refaz só o job que o GitHub cancelou sem máquina.
+- **`ship`**: o corpo do PR leva a seção "Em aberto".
+
+### Mudado
+
+- **`check-careful`**: em `auto`, `bypassPermissions`, `dontAsk` e com `sem-perguntas`, nada pergunta; só `.env` para a conversa e credencial para fora são negados. O que passa fica no `decisoes.tsv` como `passou`.
+- **Aviso do modo sem perguntas**: uma linha no primeiro prompt da sessão.
+- **`session-start`**: o fetch do aviso de branch roda em segundo plano (o aviso pode chegar uma sessão depois).
+- **`session-size-guard`**: avisos em 300K e 500K.
+- **Setup**: zero pergunta é o padrão em Auto e bypass; as `ask` de comando do kit saem do `settings.json` (ficam em Manual, Accept edits e Plan; `--com-perguntas` devolve). `--sem-perguntas` passa a ser só o bypass como padrão e o zero pergunta também em Manual.
+- **`CLAUDE-global.md` e `subagentes.md`**: zero pergunta em Auto, Ignorar permissões e no modo sem perguntas; em Manual e Accept edits, confirmação só da lista nomeada.
+- **`grilling`**: no modo sem perguntas, decide e declara.
+- **`ship`**: os passos que esperavam resposta vão para `Pendente`.
+- **`test-lint-instrucoes`**: regra R5 para o zero pergunta nos templates.
+- **Skills**: onde havia parada para pergunta e existe caminho seguro, a skill segue e deixa o resto em `PENDENTE:`.
+- **`limpeza-mac`**: um OK só para o plano; no modo sem perguntas, só o que se refaz ou tem ledger.
+- **`orquestracao`**: quando usar `haiku`, `sonnet` e `opus`, e o brief leva objetivo e restrições globais.
+- **`n8n-workflow-agent`**: simulador de conversa no Opus 5.6. Organização com zero data retention usa `modelo: "claude-opus-5-5"`.
+
+### Corrigido
+
+- `curl.exe` com `.env` no modo sem pergunta.
+- `test-pre-bash` não grava mais no `decisoes.tsv` de quem roda.
+- Aviso de `DISABLE_TELEMETRY`/`DO_NOT_TRACK` não diz mais que desliga o Remote Control; seção citada pelo setup com o nome certo.
+- **`ship`**: a espera do CI não usa mais `gh pr checks --watch`, que sai 0 com job cancelado.
+- **`audit-multidim`**: subagente que morre não sai mais como área limpa, finding rejeitado ou cobertura completa.
+- **`n8n-workflow-agent`**: resposta fora do schema é reenviada uma vez e depois vira erro de infra.
+
+### Removido
+
+- **`block-cd-leitura-relativa`**: o Claude Code 2.1.354 corrigiu o pedido de aprovação que ele evitava.
+
 ## [0.124.2] — 2026-12-25
 
 ### Mudado
