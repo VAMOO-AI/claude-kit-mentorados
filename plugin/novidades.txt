@@ -7,6 +7,7 @@
 # linha torta antes do release é o tests/test-versao-changelog.sh (2 ou 3 campos).
 # Podar as linhas de baixo é seguro: quem vem de uma versão mais velha que a última linha
 # que sobrou recebe o pedido de rodar o setup, porque a linha podada podia ser `setup`.
+0.126.0|O git-sync parou de acusar aviso da equipe quando o mural só diz "(nenhum)"; O ship lê os comentários do PR antes do merge, e o revisor confere os valores de limite e o mock que não imita o serviço real
 0.125.0|Em Auto e em Ignorar permissões o kit não te pergunta mais nada: DROP, rm fora do projeto e gh repo delete rodam sem aviso, e só ler o `.env` e mandar chave para fora são barrados; o que o seu pedido não cobre fica listado no fim. Para voltar a ser perguntado, rode /kit-vamoo:setup --com-perguntas; se já tem um CLAUDE.md seu, traga o bloco "Como agir" do CLAUDE.kit.md; A auditoria agora avisa quando uma área não foi medida|setup
 0.124.2|No Mac, worktree novo quase não gasta disco com node_modules, e a limpeza agora acha as imagens e os volumes que o Docker deixou para trás
 0.124.1|Com o disco do Mac cheio, o guard volta a perguntar antes de apagar pasta de fora do projeto, ler o `.env` ou mandar para a main; antes ele deixava passar calado
@@ -18,7 +19,6 @@
 0.120.0|A memória do projeto agora confere credencial antes de cada commit e não vai para repositório público sem você confirmar; Se o seu CLAUDE.md diz que limpar worktree com prova de merge é permanente, o Claude para de perguntar toda vez; sem Node.js o setup avisa que ficou pela metade em vez de dizer "Pronto."; os hooks de main e de segredo não se contornam mais trocando a forma do comando (sudo, caminho do binário, git -C, update-ref)|setup
 0.119.0|A verificação ensina a fazer QA de uma URL pelo shell com o agent-browser, inclusive QA exploratório em subagente
 0.118.0|A baseline não trava mais com `maxAge` escrito como potência no repo analisado
-0.117.0|A limpeza do Mac agora avisa que as conversas do app desktop só são apagadas se você configurar `desktopSessionCleanupPeriodDays`
 
 
 

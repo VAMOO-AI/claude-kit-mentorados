@@ -10,6 +10,17 @@ NÃO cobre.
 
 Mantém o kit? O passo a passo de versão está no [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## [0.126.0] — 2026-12-29
+
+### Adicionado
+
+- **`ship`**: antes do merge, ler comentários e reviews do PR. Comentário pode segurar o merge, nunca liberar.
+- **`revisor`**: confere os dois lados de cada limite e aponta mock que diverge do comportamento real da dependência.
+
+### Corrigido
+
+- **`git-sync`**: mural da equipe que só diz `(nenhum)` sob `## Ativos` conta como vazio e não gera mais aviso. Recado que contém a palavra "nenhum" continua avisando.
+
 ## [0.125.0] — 2026-12-28
 
 ### Adicionado
