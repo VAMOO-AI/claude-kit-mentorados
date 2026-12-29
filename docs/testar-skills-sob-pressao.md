@@ -160,6 +160,24 @@ o teste marcou vermelho. Antes de culpar o texto, releia o que ele diz.
 confere o que ele fez, não a letra que escolheu. A múltipla escolha remove justamente o que
 interessa — o custo de mudar de rumo quando o trabalho já está quase pronto.
 
+## Medir se a skill ganha do pedido simples
+
+Skill de cobertura (`secscan`, review) não se prova com cenário de pressão: compare com o pedido
+simples, no mesmo modelo e com o mesmo `CLAUDE.md`. A `secscan` empatou duas vezes, em 16 runs
+([#399](https://github.com/VAMOO-AI/claude-kit-mentorados/issues/399)). O que ficou de regra:
+
+1. **Gabarito selado.** Falha que já virou check não mede a skill: ela estudou para a prova. No
+   próximo pentest, os achados vão primeiro para um gabarito com o commit de antes da correção; os
+   dois braços rodam contra esse commit; só depois o achado vira check. Dois pentests de 11/2026
+   se perderam porque o check nasceu antes da medição.
+2. **Regra de decisão escrita antes das runs**, com juiz cego e mais de uma rodada por célula. A
+   variação entre rodadas do mesmo braço foi maior que a diferença entre os braços.
+3. **Compare pelo mesmo custo.** O gstack mediu o `/review` dele em 19 PRs: 35 problemas sérios
+   por US$ 1,33, contra 25 por US$ 0,46 do pedido simples. Quatro pedidos simples juntos acharam 44
+   por US$ 1,84, e eles chamam essa comparação de incerta.
+4. **Empate manda enxugar**, não apagar: fica o que tem razão de segurança declarada (só leitura,
+   segredo mascarado, scanner com versão fixa, regra contra fabricar achado).
+
 ## O que não testar assim
 
 Skill de referência (n8n-api, uazapi, find-docs) não tem regra pra furar; testa-se

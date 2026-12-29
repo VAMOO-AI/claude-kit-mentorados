@@ -911,8 +911,10 @@ if [[ -n "$MURAL" ]]; then
   else
     _corpo="$(cat "$ROOT/$MURAL")"
   fi
-  # Só espaço em branco não é conteúdo: mural vazio não vira aviso.
-  if [[ -n "$(printf '%s' "$_corpo" | tr -d '[:space:]')" ]]; then
+  # Só espaço em branco não é conteúdo, nem um "(nenhum)" sozinho (com ou sem parênteses,
+  # ênfase, marcador de lista ou ponto): mural vazio não vira aviso.
+  _resto="$(printf '%s' "$_corpo" | tr -d '[:space:]()*_.-' | tr '[:upper:]' '[:lower:]')"
+  if [[ -n "$_resto" && "$_resto" != "nenhum" ]]; then
     while IFS= read -r _l; do MURAL_LINHAS+=("$_l"); done <<< "$_corpo"
     WARNINGS+=("mural da equipe em $MURAL tem aviso ativo — leia antes de codar (seção '### mural da equipe').")
   fi

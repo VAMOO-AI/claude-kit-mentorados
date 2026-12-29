@@ -19,19 +19,19 @@
     },
     {
       "repo": "garrytan/gstack",
-      "lido_em": "2026-12-02T20:00:00Z",
-      "lido_versao": "v1.106.4.0",
+      "lido_em": "2026-12-29T17:30:00Z",
+      "lido_versao": "v1.116.1.0",
       "tag": "",
       "commits_minimo": 40,
-      "que_trouxemos": "Checklist de migration (data-migration). 1.104: grep de marcador de conflito antes do push e nunca --auto no merge (ship); verde com 0 testes rodados não é verde (verificacao). 1.106: docs/cut-skills.md publica a eval do /cso (pedido simples achou 12/51 contra 8/51), o mesmo empate do nosso A/B do secscan (#399). Aberto para o #399: Stage-0 do /eval-plan (skill usada sozinha em >=50% e baseline <75% antes de eval cara) e achado só com guarda do caller conferida e dano nomeado (1.106.3/1.106.4, falso-positivo.md do secscan). Descartados: trava de causa raiz por hook, 'Use when'/'Done means', core-10, crew, receipt, Capy (infra deles). O CHANGELOG anda sem tag: a contagem de commits é o sinal."
+      "que_trouxemos": "Checklist de migration (data-migration). 1.104: grep de marcador de conflito antes do push e nunca --auto no merge (ship); verde com 0 testes rodados não é verde (verificacao). 1.106: docs/cut-skills.md publica a eval do /cso (pedido simples achou 12/51 contra 8/51), o mesmo empate do nosso A/B do secscan (#399). Não trazidos por falta de medição: Stage-0 do /eval-plan (skill usada sozinha em >=50% e baseline <75% antes de eval cara) e achado só com guarda do caller conferida e dano nomeado (1.106.3/1.106.4). Descartados: trava de causa raiz por hook, 'Use when'/'Done means', core-10, crew, receipt, Capy (infra deles). 1.116: ler comentário e review do PR antes do merge (ship) e comparar skill com pedidos simples pelo mesmo custo (docs/testar-skills-sob-pressao.md). Descartados na 1.116: segundo olhar 10 min depois do deploy e re-review só do patch (sem medição do ganho); DELETE sem WHERE no hook (1.114; contra o zero pergunta da 0.125). O CHANGELOG anda sem tag: a contagem de commits é o sinal."
     },
     {
       "repo": "DietrichGebert/ponytail",
-      "lido_em": "2026-11-27T01:33:50Z",
-      "lido_versao": "v5.3.3",
+      "lido_em": "2026-12-29T17:30:00Z",
+      "lido_versao": "v5.4.0",
       "tag": "^v",
       "commits_minimo": 0,
-      "que_trouxemos": "Convenção // atalho: <teto>; <quando revisitar> (ponytail-debt). 5.3.3 só mexe na band: nada a trazer. Persona always-on descartada."
+      "que_trouxemos": "Convenção // atalho: <teto>; <quando revisitar> (ponytail-debt). 5.3.3 só mexe na band: nada a trazer. Persona always-on descartada. 5.4.0: conferir os dois lados de cada limite → revisor item 7. /ponytail-task-to-pr fora: ship, worktrees e revisor já cobrem, e ele posta review no GitHub."
     },
     {
       "repo": "JuliusBrussee/caveman",
@@ -43,27 +43,27 @@
     },
     {
       "repo": "Graphify-Labs/graphify",
-      "lido_em": "2026-12-02T20:00:00Z",
-      "lido_versao": "v0.9.125",
+      "lido_em": "2026-12-29T17:30:00Z",
+      "lido_versao": "v0.9.137",
       "tag": "^v",
       "commits_minimo": 0,
-      "que_trouxemos": "CLI fixado em graphifyy[sql]==0.9.121 (era 0.8.36), recorte affected/explain, sempre com GRAPHIFY_NO_AUTO_REFRESH=1. Sem [sql] o SQL some só com warning. Skill fora (ainda traz 'MANDATORY'). Aberto no kit do time: subir o pin para 0.9.124 (corrige perda silenciosa no incremental, Bash e Actions no grafo; sem breaking, o cache re-extrai uma vez), com smoke de .sql antes. Guia: docs/historico/graphify-avaliacao-2026-08-28.md do kit do time."
+      "que_trouxemos": "CLI fixado em graphifyy[sql]==0.9.121 (era 0.8.36), recorte affected/explain, sempre com GRAPHIFY_NO_AUTO_REFRESH=1. Sem [sql] o SQL some só com warning. Skill fora (ainda traz 'MANDATORY'). O kit não instala mais: a versão vive só no guia. Guia: docs/historico/graphify-avaliacao-2026-08-28.md do kit do time. 0.9.126 a 0.9.137: resolução de chamada em TS/JS melhor e comandos def/callers/importers; nada a trazer sem uso medido. Quem usa pode subir, com smoke de .sql antes: o cache re-extrai uma vez."
     },
     {
       "repo": "anthropics/skills",
-      "lido_em": "2026-12-02T20:00:00Z",
-      "lido_versao": "6e83444",
+      "lido_em": "2026-12-29T17:30:00Z",
+      "lido_versao": "719bc4d",
       "tag": "^v",
       "commits_minimo": 1,
-      "que_trouxemos": "Nada vendorizado: o host entrega skill-creator, mcp-builder, claude-api, frontend-design e as de Office (Apache 2.0 desde 06/11). 6e83444 só atualiza a claude-api (Fable 5.2, API 2026-10-21)."
+      "que_trouxemos": "Nada vendorizado: o host entrega skill-creator, mcp-builder, claude-api, frontend-design e as de Office (Apache 2.0 desde 06/11). 6e83444 só atualiza a claude-api (Fable 5.2, API 2026-10-21). c82f95b e 719bc4d também só mexem na claude-api (Opus 5.6, Sonnet 5.6)."
     },
     {
       "repo": "mattpocock/skills",
-      "lido_em": "2026-12-09T09:28:51Z",
-      "lido_versao": "1fffdf0",
+      "lido_em": "2026-12-29T17:30:00Z",
+      "lido_versao": "558baad",
       "tag": "^v",
       "commits_minimo": 30,
-      "que_trouxemos": "1.3.2 (19/11, abeeaf9): diagnosing-bugs → verificacao 'Bug difícil' + references/diagnostico-de-bug.md; tdd → revisor item 12 e executor; writing-for-agents → skills-projeto/references/rotear.md; wizard + template.sh → vamoo-infra (kit do time #488). 1fffdf0 (09/12): falta portar o tput dim do wizard (#1540); grilling #1574 e handoff datado já cobertos. Plugin não instalado (colisão handoff/grilling/code-review); to-spec/to-tickets/implement*/setup e in-progress/* fora. O CHANGELOG só anda na release: entre releases, leia .changeset/*.md. Reabrir só por skill nova fora de in-progress ou mudança nas 4 portadas."
+      "que_trouxemos": "1.3.2 (19/11, abeeaf9): diagnosing-bugs → verificacao 'Bug difícil' + references/diagnostico-de-bug.md; tdd → revisor item 12 e executor; writing-for-agents → skills-projeto/references/rotear.md; wizard + template.sh → vamoo-infra (kit do time #488). 1fffdf0 (09/12): tput dim do wizard (#1540) portado; grilling #1574 e handoff datado já cobertos. 558baad (28/12): mock que diverge do real (tdd #1580) → revisor item 12; wizard que apagava valor ilegível do .env (#1504) → kit do time #579. Fora: qualificar substantivo genérico (domain-modeling, que não portamos) e review sem teto de palavras. Plugin não instalado (colisão handoff/grilling/code-review); to-spec/to-tickets/implement*/setup e in-progress/* fora. O CHANGELOG só anda na release: entre releases, leia .changeset/*.md. Reabrir só por skill nova fora de in-progress ou mudança nas 4 portadas."
     }
   ]
 }
