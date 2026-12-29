@@ -10,6 +10,8 @@
 # Os ramos que importam:
 #   - repo sem mural: a seção não aparece (quem não adotou não paga nada);
 #   - mural com '## Ativos' vazio: não vira aviso (mural zerado é mural em paz);
+#   - mural que só diz "(nenhum)": também é mural zerado, mas recado que contém a
+#     palavra "nenhum" continua avisando;
 #   - mural com entrada ativa: sai na seção, entra no contador de avisos, e o que está
 #     sob '## Resolvidos' NÃO vaza junto;
 #   - AVISOS.md na raiz também é mural.
@@ -69,6 +71,29 @@ check  'nao mexa no arquivo X' 'entrada ativa sai no relatório' "$out"
 refute 'coisa antiga' 'o que já foi resolvido não vaza junto' "$out"
 check  '! mural da equipe em .context/docs/avisos-da-equipe.md' 'entra na seção de avisos' "$out"
 check  'ATENÇÃO: [0-9]+ aviso' 'conta no total que bloqueia o início' "$out"
+
+# Quem zera o mural à mão costuma escrever "(nenhum)" em vez de deixar em branco.
+ativos() { # <corpo sob '## Ativos'>
+  printf '# Avisos da equipe\n\n## Ativos\n\n%s\n\n## Resolvidos\n\n### 01/01 — alguem — coisa antiga\n' "$1" \
+    > "$CLONE/.context/docs/avisos-da-equipe.md"
+  publicar "ativos: $1"
+}
+
+echo "== mural que só diz que não há recado =="
+for vazio in '(nenhum)' 'nenhum' 'Nenhum.' '_(nenhum)_' '- **NENHUM**'; do
+  ativos "$vazio"
+  out="$(rodar)"
+  refute 'mural da equipe' "'$vazio' não vira seção nem aviso" "$out"
+  check  'nenhum — pode trabalhar' "'$vazio' deixa trabalhar" "$out"
+done
+
+echo "== recado de verdade que contém 'nenhum' =="
+for recado in 'nenhum deploy ate segunda' '### 17/09 — fulano — nenhum' $'(nenhum)\n\n### 17/09 — fulano — nao mexa no arquivo Y'; do
+  ativos "$recado"
+  out="$(rodar)"
+  check '! mural da equipe em .context/docs/avisos-da-equipe.md' "continua avisando: ${recado##*$'\n'}" "$out"
+  check "^  ${recado##*$'\n'}" 'e o recado sai no relatório' "$out"
+done
 
 echo "== caminho alternativo AVISOS.md na raiz =="
 rm "$CLONE/.context/docs/avisos-da-equipe.md"
